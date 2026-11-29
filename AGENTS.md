@@ -6,9 +6,33 @@ NovaNN is a deep learning ecosystem built from scratch. Its goal is to be a unif
 
 API design inspired by PyTorch. The ecosystem NovaNN aims to become is something like this: *torch + torchvision + transformers + datasets + PEFT + bitsandbytes + TRL*, NovaNN aims to provide everything in a single tool with a modern design, leveraging C23, C++23 and Rust for the high-performance core, with Cython as a bridge to a clean Python API.
 
-```
-Pretraining → SFT → DPO → Quantization (NF4, FP8) → PEFT (LoRA/QLoRA) → Forward → Deployment
-                                  ── all in NovaNN ──
+```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    fontSize: 0.8em
+  flowchart:
+    nodeSpacing: 25
+    rankSpacing: 30
+    wrappingWidth: 220
+---
+flowchart TB
+    DATA["DATA PIPELINE<br/>Datasets · Tokenizers<br/>Preprocessing"]
+    PT["PRETRAINING<br/>Base model training"]
+    FT["FINE-TUNING<br/>SFT<br/>DPO / preference training"]
+    FULL["FULL FINE-TUNING<br/>All parameters"]
+    PEFT["PEFT<br/>LoRA / QLoRA"]
+    OPT["MODEL OPTIMIZATION<br/>Quantization<br/>INT8 / FP4<br/>Weight conversion"]
+    INF["INFERENCE<br/>Forward · Generation<br/>KV cache · Sampling"]
+    DEP["DEPLOYMENT"]
+
+    DATA --> PT --> FT
+    FT --> FULL
+    FT --> PEFT
+    FULL --> OPT
+    PEFT --> OPT
+    OPT --> INF --> DEP
 ```
 
 ---
@@ -131,7 +155,7 @@ tensor([[-0.1367, -1.3516, -3.4062, ..., -3.3906, -3.8750, -4.6875],
 ```
 
 ### Dtypes (Reduced Types)
-Soft-float implementation for low-precision types (FP4 E2M1, FP8 E4M3/E5M2, FP16, BF16) with conversions to float32 and native compiler support when available (`_Float16`, `__bf16`).
+Soft-float implementation for low-precision types (FP4 E2M1, FP8 E4M3/E5M2/E8M0, FP16, BF16) with conversions to float32 and native compiler support when available (`_Float16`, `__bf16`).
 
 ### Launch Heuristics
 GPU grid/block sizing in `ncore/include/ncore/headeronly/heuristics/kernels/`: one strictly-typed parameter struct per execution pattern (element-wise, reduction, layout, scan, sort/histogram, stencil, GEMM, gather/scatter, fused) inheriting `LaunchParamsBase`, resolved through `resolveLaunchConfig()`.
@@ -165,33 +189,45 @@ The stream handle of each runtime is declared once, in `ncore/include/ncore/head
 
 `ncore_memory` is the Rust crate acting as the official memory allocator. All buffer allocation and deallocation goes through Rust.
 
-```
-C/C++ calls:  reserve() / retain() / release() / resize() / empty_cache()
+```mermaid
+---
+config:
+  theme: base
+  themeVariables:
+    fontSize: 0.8em
+  flowchart:
+    nodeSpacing: 25
+    rankSpacing: 30
+    wrappingWidth: 220
+---
+flowchart TB
+    CALL["C / C++ core<br/>reserve() · retain() · release()<br/>resize() · empty_cache()"]
+    FFI["ncore_memory · ffi/<br/>extern &quot;C&quot; exports"]
+    MGR["manager<br/>HashMap&lt;ID, RustStorage&gt; + Mutex"]
+    HANDLE["RustHandle<br/>id · size · align · repr(C)"]
+    STORAGE["storage<br/>allocate() / deallocate()"]
+    CPU["CPU heap<br/>std::alloc"]
+    BUF["memorycsrc<br/>deviceReserve() / deviceRelease() / deviceResize()"]
+    COPY["memorycsrc<br/>deviceTransfer()<br/>src → dst · stream · non_blocking"]
+    API["Backend runtime API<br/>CUDA / HIP · detected at runtime"]
+    GPU["GPU pool<br/>CUDA / HIP"]
 
-                      │
-                      ▼
-              ┌────────────────┐
-              │  ncore_memory  │  (Rust staticlib)
-              │  ┌──────────┐  │
-              │  │ manager  │  │  HashMap<ID, RustStorage> with Mutex
-              │  │ storage  │  │  allocate/deallocate CPU (std::alloc) or GPU (via bridge)
-              │  │ handle   │  │  RustHandle [id, size, align] in repr(C)
-              │  │ ffi/     │  │  externally exported "C" functions
-              │  └──────────┘  │
-              └───────┬────────┘
-                      │
-              ┌───────▼──────────────────────────────────────────────────────────┐
-              │   memorycsrc      (C++ staticlib bridge)                         │
-              │   deviceReserve / deviceRelease / deviceResize / deviceTransfer  │
-              │   → CUDA API or HIP API depending on detected backend            │
-              └──────────────────────────────────────────────────────────────────┘
+    CALL --> FFI --> MGR
+    MGR --> HANDLE
+    MGR --> STORAGE
+    STORAGE --> CPU
+    STORAGE --> BUF
+    STORAGE --> COPY
+    BUF --> API
+    COPY --> API
+    API --> GPU
 ```
 
 `empty_cache(device_id, min_bytes_to_keep)` returns the reclaimable backing of the device pool to the runtime. The memory that live allocations hold stays reserved, so the trim never invalidates a buffer. The Rust layer reaches the backend through the same bridge, and the backend drains the device engine stream first: a free still queued there keeps its block counted as used.
 
 Backend primitives (`cudaReserve/Release/Resize/Transfer` and HIP mirrors) are the only place where a stream handle crosses the native border, as a trailing nullable argument. Null selects the device engine stream; a given stream enqueues without synchronizing so allocations, copies, and kernels chain in stream order. The caller owns ordering across streams. Every buffer remembers the stream its allocation ran on, and releasing or resizing it on a different stream is rejected: crossing streams requires an explicit event dependency.
 
-The C ABI carries no stream at all: `reserve`, `release`, and `resize` take no stream argument, and `launchContiguousKernel(src, dst)` resolves the engine stream of the active device before dispatching. A pipeline therefore cannot mix the engine stream with a caller stream by accident. On HIP/ROCm, async H2D into a freshly pool-allocated buffer is not always observed by a subsequent kernel on the same stream, so callers that mix H2D with dependent device work must synchronize the stream at that boundary; CUDA does not require it. Mixing the engine stream with a caller stream in one pipeline breaks ordering and is not supported.
+The Rust-facing allocator ABI takes no stream: `reserve`, `release`, and `resize` are Rust exports with no stream argument, and `launchContiguousKernel(src, dst)` resolves the engine stream of the active device before dispatching. The C++ FFI in `ffi.hpp` does accept an opaque stream on `deviceReserve`, `deviceRelease`, `deviceResize`, and `deviceTransfer`; null selects the device engine stream. `deviceTransfer` also takes `non_blocking`: host-involving copies wait on the stream when false and only enqueue when true, while device-to-device copies never wait and rely on stream order. On HIP/ROCm, async H2D into a freshly pool-allocated buffer is not always observed by a subsequent kernel on the same stream, so callers that mix H2D with dependent device work must synchronize the stream at that boundary; CUDA does not require it. Mixing the engine stream with a caller stream in one pipeline breaks ordering and is not supported.
 
 ---
 
@@ -204,7 +240,7 @@ The C ABI carries no stream at all: `reserve`, `release`, and `resize` take no s
 | **GPU Backends** | `-DUSE_CUDA=ON` (Windows/Linux) or `-DUSE_HIP=ON` (Linux only, mutually exclusive with CUDA) |
 | **SIMD** | Automatic detection: SSE4.2, AVX/AVX2, AVX-512, AVX10, AMX |
 | **Optimizations** | LTO enabled by default, hardening linker flags |
-| **Sanitizers** | ASan and UBSan (`-DUSE_ASAN=ON` / `-DUSE_UBSAN=ON`) |
+| **Sanitizers** | ASan and UBSan (Linux-only) (`-DUSE_ASAN=ON` / `-DUSE_UBSAN=ON`) |
 | **Tests** | GoogleTest + CTest (C/C++), pytest (Python) |
 
 ### Main Targets
@@ -316,20 +352,6 @@ scripts/run-tests.sh cuda -- -R 'MemoryAllocator.*'  # run a filtered test set
 - Core runtime (tensor, storage, device, dtype, repr) is advanced. CPU backends with complete SIMD for dtype casting. GPU backends with base infrastructure plus tiered launch heuristics. Threading runs stratified worker pools with manual/auto modes; repr reports through `novaStatus_t`.
 - CI is active in `.github/workflows/`. `ci.yml` is the required gate for every PR into `dev` or `main`; `branch-policy.yml` requires PRs into `main` to come from `dev`; `gpu-sim.yml` adds optional CUDA/HIP coverage on simulated GPUs; `nightly.yml` sweeps all CPU presets. CD is not implemented yet.
 
-### Roadmap (overview)
-
-```
-v4.0.4             v5.0.0-alpha              v5.0.0-beta               v5.0.0
-  │                     │                         │                       │
-  ▼                     ▼                         ▼                       ▼
-  ┴─────────────────────┴─────────────────────────┴───────────────────────▶
-
-Python+NumPy      Native C core              Autograd C++              Ecosystem
-(legacy)          Backends CPU/CUDA/HIP      Cython Bindings           Hub (models)
-                  Dtypes, repr,              Arithmetic ops            PEFT, NF4
-                  Memory (Rust)              Native Python API         SFT/DPO trainers
-```
-
 ---
 
 ## Agent Guidelines
@@ -346,14 +368,14 @@ exists because skipping it caused a concrete failure during development.
   code); HIP presets use Clang. Assuming the opposite misattributes bugs to
   the wrong toolchain.
 - Before implementing anything that depends on documented semantics
-  (intrinsics, ISA behavior, compiler flags, sanitizer options), fetch the
+  (intrinsics, ISA behavior, compiler flags, sanitizer options, etc), fetch the
   official source online: Intel SDM / Intrinsics Guide, GCC and Clang
-  manuals, LLVM sanitizer documentation. Memorized semantics have been
+  manuals, LLVM sanitizer documentation, etc. Memorized semantics have been
   wrong here; cited references are part of the deliverable.
 
 ### Investigate before designing
 
-- When a case looks unsupported (a dtype the API rejects, a device without
+- When a case looks unsupported (e.g: a dtype the API rejects, a device without
   storage, an edge the current code refuses, etc), the first move is to find out
   how it *should* work: read the tree for the established convention, and
   when the behavior is defined outside this project (IEEE-754 rounding,
