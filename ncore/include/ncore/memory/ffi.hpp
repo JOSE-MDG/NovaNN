@@ -205,12 +205,16 @@ novaStatus_t deviceResize(deviceBuffer_t *buf, std::size_t new_bytes,
  * reports @c novaBackendNotCompiled, and a system with no GPU reports
  * @c novaDeviceNotAvailable.
  *
- * @param[in]  src   Source pointer.
- * @param[out] dst   Destination pointer.
- * @param[in]  kind  Copy direction (@ref TransferKind).
- * @param[in]  bytes Number of bytes to copy.
- * @param[in]  stream Caller stream for ordering with surrounding work,
- *                 or null to select the device engine stream.
+ * Host-involving copies wait on the stream unless @p non_blocking is true.
+ * Device-to-device copies ignore the flag and stay enqueued in stream order.
+ * A null @p stream selects the device engine stream.
+ *
+ * @param[in]  src           Source pointer.
+ * @param[out] dst           Destination pointer.
+ * @param[in]  kind          Copy direction (@ref TransferKind).
+ * @param[in]  bytes         Number of bytes to copy.
+ * @param[in]  stream        Caller stream, or null for the device engine stream.
+ * @param[in]  non_blocking  Skip the host wait on host-involving copies.
  *
  * @return @ref novaStatus_t with @c err = novaSuccess on success.
  *
@@ -225,7 +229,8 @@ novaStatus_t deviceResize(deviceBuffer_t *buf, std::size_t new_bytes,
  * @see hipTransfer()   HIP backend entry point.
  */
 novaStatus_t deviceTransfer(const void *src, void *dst, TransferKind kind,
-                            size_t bytes, void *stream = nullptr);
+                            size_t bytes, void *stream = nullptr,
+                            bool non_blocking = false);
 
 /**
  * @brief Trims reclaimable backing from one backend device pool.

@@ -43,7 +43,7 @@ public:
 
   /// D2H copy after a device fill.
   void fetch() {
-    st = transf_tensor_from_device(&devTen(), &homeTen());
+    st = transf_tensor_from_device(&devTen(), &homeTen(), false);
     EXPECT_EQ(st.err, novaSuccess) << (st.message != nullptr ? st.message : "");
   }
 

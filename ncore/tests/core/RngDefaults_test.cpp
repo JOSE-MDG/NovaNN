@@ -114,7 +114,8 @@ TEST(RngDefaults, GpuDefaultFillAdvancesTheSharedStream) {
   {
     Tensor devTen = dev.mutableCTensor();
     Tensor homeTen = home.mutableCTensor();
-    expectOk(transf_tensor_from_device(&devTen, &homeTen), "fetch first");
+    expectOk(transf_tensor_from_device(&devTen, &homeTen, false),
+             "fetch first");
     const uint32_t *homePtr = homeTen.data.u32;
     EXPECT_EQ(0, std::memcmp(homePtr, refWhole, kN * sizeof(uint32_t)))
         << "first device draw must reproduce the host reference";
@@ -124,7 +125,8 @@ TEST(RngDefaults, GpuDefaultFillAdvancesTheSharedStream) {
   {
     Tensor devTen = dev.mutableCTensor();
     Tensor homeTen = home.mutableCTensor();
-    expectOk(transf_tensor_from_device(&devTen, &homeTen), "fetch second");
+    expectOk(transf_tensor_from_device(&devTen, &homeTen, false),
+             "fetch second");
     const uint32_t *homePtr = homeTen.data.u32;
     EXPECT_EQ(0, std::memcmp(homePtr, refWhole + kN, kN * sizeof(uint32_t)))
         << "second device draw must continue the stream";

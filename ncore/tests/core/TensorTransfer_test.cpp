@@ -19,6 +19,7 @@
 #include <ncore/core/dtype.h>
 #include <ncore/core/status.h>
 #include <ncore/headeronly/wrappers/tensor.hh>
+#include <ncore/memory/ffi.hpp>
 #include <ncore/tensor.h>
 
 #include <tests/common/Gpu.hpp>
@@ -32,10 +33,6 @@ using ncore::wrappers::unallocated;
 using tests::rng::fillTensor;
 using tests::tensor::expectBytesEqual;
 
-extern "C" novaStatus_t deviceTransfer(const void *src, void *dst,
-                                       TransferKind kind, size_t bytes,
-                                       void *stream = nullptr);
-
 TEST(TensorTransfer, FromHostRejectsCpuDestination) {
   novaStatus_t st{};
   TensorCXX src({4}, Float32, DEVICE_CPU, false, false, &st);
@@ -44,7 +41,7 @@ TEST(TensorTransfer, FromHostRejectsCpuDestination) {
   Tensor sv = src.getCTensor();
   Tensor dv = dst.getCTensor();
 
-  st = transf_tensor_from_host(&sv, &dv);
+  st = transf_tensor_from_host(&sv, &dv, false);
   EXPECT_EQ(st.err, novaTransferError);
   EXPECT_NE(st.message, nullptr);
 }
@@ -57,7 +54,7 @@ TEST(TensorTransfer, FromDeviceRejectsCpuPair) {
   Tensor sv = src.getCTensor();
   Tensor dv = dst.getCTensor();
 
-  st = transf_tensor_from_device(&sv, &dv);
+  st = transf_tensor_from_device(&sv, &dv, false);
   EXPECT_EQ(st.err, novaTransferError);
   EXPECT_NE(st.message, nullptr);
 }
@@ -73,7 +70,7 @@ TEST(TensorTransfer, FromHostRejectsUnallocatedSource) {
   ASSERT_EQ(st.err, novaSuccess);
   Tensor dv = dst.getCTensor();
 
-  st = transf_tensor_from_host(&sv, &dv);
+  st = transf_tensor_from_host(&sv, &dv, false);
   EXPECT_EQ(st.err, novaTransferError);
   EXPECT_NE(st.message, nullptr);
 }
@@ -88,21 +85,25 @@ TEST(TensorTransfer, ValidatorsRejectMetaTensors) {
   ASSERT_EQ(st.err, novaSuccess);
   Tensor cv = cpu.getCTensor();
 
-  st = transf_tensor_from_host(&mv, &cv);
+  st = transf_tensor_from_host(&mv, &cv, false);
   EXPECT_EQ(st.err, novaTransferError);
   EXPECT_NE(st.message, nullptr);
 
-  st = transf_tensor_from_device(&cv, &mv);
+  st = transf_tensor_from_device(&cv, &mv, false);
   EXPECT_EQ(st.err, novaTransferError);
   EXPECT_NE(st.message, nullptr);
 }
 
 TEST(TensorTransfer, DeviceTransferRejectsUnknownKind) {
-  const novaStatus_t st =
-      deviceTransfer(nullptr, nullptr, static_cast<TransferKind>(0), 0);
+  for (const bool non_blocking : {false, true}) {
+    SCOPED_TRACE(::testing::Message() << "non_blocking=" << non_blocking);
+    const novaStatus_t st =
+        deviceTransfer(nullptr, nullptr, static_cast<TransferKind>(0), 0,
+                       nullptr, non_blocking);
 
-  EXPECT_EQ(st.err, novaInvalidTransfDirection);
-  EXPECT_NE(st.message, nullptr);
+    EXPECT_EQ(st.err, novaInvalidTransfDirection);
+    EXPECT_NE(st.message, nullptr);
+  }
 }
 
 TEST(TensorTransfer, FromDeviceRejectsGpuTaggedUnallocatedSource) {
@@ -116,7 +117,7 @@ TEST(TensorTransfer, FromDeviceRejectsGpuTaggedUnallocatedSource) {
   ASSERT_EQ(st.err, novaSuccess);
   Tensor dv = dst.getCTensor();
 
-  st = transf_tensor_from_device(&sv, &dv);
+  st = transf_tensor_from_device(&sv, &dv, false);
   EXPECT_EQ(st.err, novaTransferError);
   EXPECT_NE(st.message, nullptr);
 }
@@ -132,7 +133,7 @@ TEST(TensorTransfer, FromHostRejectsGpuTaggedUnallocatedDestination) {
   ASSERT_EQ(st.err, novaSuccess);
   Tensor dv = dst.getCTensor();
 
-  st = transf_tensor_from_host(&sv, &dv);
+  st = transf_tensor_from_host(&sv, &dv, false);
   EXPECT_EQ(st.err, novaTransferError);
   EXPECT_NE(st.message, nullptr);
 }
@@ -153,18 +154,45 @@ TEST(TensorTransfer, HostDeviceRoundTrip) {
   ASSERT_EQ(st.err, novaSuccess);
   Tensor dv = dev.getCTensor();
 
-  st = transf_tensor_from_host(&hv, &dv);
+  st = transf_tensor_from_host(&hv, &dv, false);
   ASSERT_EQ(st.err, novaSuccess);
 
   TensorCXX back(shape, Float32, DEVICE_CPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor bv = back.getCTensor();
 
-  st = transf_tensor_from_device(&dv, &bv);
+  st = transf_tensor_from_device(&dv, &bv, false);
   ASSERT_EQ(st.err, novaSuccess);
 
   expectBytesEqual(hv.data.data, bv.data.data, hv.size * hv.item_size,
                    "round-trip payload");
+}
+
+TEST(TensorTransfer, AsyncHostToDeviceObservedByBlockingReadBack) {
+  NOVA_TEST_REQUIRE_GPU();
+  const std::vector<size_t> shape = {4096};
+  novaStatus_t st{};
+
+  TensorCXX host(shape, Float32, DEVICE_CPU, false, false, &st);
+  ASSERT_EQ(st.err, novaSuccess);
+  Tensor hv = host.getCTensor();
+  EXPECT_EQ(fillTensor(hv).err, novaSuccess);
+
+  TensorCXX dev(shape, Float32, DEVICE_GPU, false, false, &st);
+  ASSERT_EQ(st.err, novaSuccess);
+  Tensor dv = dev.getCTensor();
+
+  st = transf_tensor_from_host(&hv, &dv, true);
+  ASSERT_EQ(st.err, novaSuccess);
+
+  TensorCXX back(shape, Float32, DEVICE_CPU, false, false, &st);
+  ASSERT_EQ(st.err, novaSuccess);
+  Tensor bv = back.getCTensor();
+  st = transf_tensor_from_device(&dv, &bv, false);
+  ASSERT_EQ(st.err, novaSuccess);
+
+  expectBytesEqual(hv.data.data, bv.data.data, hv.size * hv.item_size,
+                   "async upload read back after blocking copy");
 }
 
 TEST(TensorTransfer, ByteSizeVarietyRoundTrip) {
@@ -183,14 +211,14 @@ TEST(TensorTransfer, ByteSizeVarietyRoundTrip) {
     ASSERT_EQ(st.err, novaSuccess);
     Tensor dv = dev.getCTensor();
 
-    st = transf_tensor_from_host(&hv, &dv);
+    st = transf_tensor_from_host(&hv, &dv, false);
     ASSERT_EQ(st.err, novaSuccess);
 
     TensorCXX back({count}, UnSigned8, DEVICE_CPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess);
     Tensor bv = back.getCTensor();
 
-    st = transf_tensor_from_device(&dv, &bv);
+    st = transf_tensor_from_device(&dv, &bv, false);
     ASSERT_EQ(st.err, novaSuccess);
 
     expectBytesEqual(hv.data.data, bv.data.data, hv.size * hv.item_size,
@@ -214,14 +242,14 @@ TEST(TensorTransfer, DtypeSubsetRoundTrip) {
     ASSERT_EQ(st.err, novaSuccess);
     Tensor dv = dev.getCTensor();
 
-    st = transf_tensor_from_host(&hv, &dv);
+    st = transf_tensor_from_host(&hv, &dv, false);
     ASSERT_EQ(st.err, novaSuccess);
 
     TensorCXX back(shape, dtype, DEVICE_CPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess);
     Tensor bv = back.getCTensor();
 
-    st = transf_tensor_from_device(&dv, &bv);
+    st = transf_tensor_from_device(&dv, &bv, false);
     ASSERT_EQ(st.err, novaSuccess);
 
     expectBytesEqual(hv.data.data, bv.data.data, hv.size * hv.item_size,
@@ -243,14 +271,14 @@ TEST(TensorTransfer, PinnedStagingBuffer) {
   ASSERT_EQ(st.err, novaSuccess);
   Tensor dv = dev.getCTensor();
 
-  st = transf_tensor_from_host(&psv, &dv);
+  st = transf_tensor_from_host(&psv, &dv, false);
   ASSERT_EQ(st.err, novaSuccess);
 
   TensorCXX pinnedDst(shape, Float32, DEVICE_CPU, false, true, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor pdv = pinnedDst.getCTensor();
 
-  st = transf_tensor_from_device(&dv, &pdv);
+  st = transf_tensor_from_device(&dv, &pdv, false);
   ASSERT_EQ(st.err, novaSuccess);
 
   expectBytesEqual(psv.data.data, pdv.data.data, psv.size * psv.item_size,
@@ -269,7 +297,7 @@ TEST(TensorTransfer, FromDeviceRejectsUnallocatedDestination) {
   ASSERT_EQ(st.err, novaSuccess);
   Tensor dv = dst.getCTensor();
 
-  st = transf_tensor_from_device(&sv, &dv);
+  st = transf_tensor_from_device(&sv, &dv, false);
   EXPECT_EQ(st.err, novaTransferError);
   EXPECT_NE(st.message, nullptr);
 }
@@ -283,11 +311,11 @@ TEST(TensorTransfer, ValidatorsEnforceOnLiveBackend) {
   Tensor av = a.getCTensor();
   Tensor bv = b.getCTensor();
 
-  st = transf_tensor_from_host(&av, &bv);
+  st = transf_tensor_from_host(&av, &bv, false);
   EXPECT_EQ(st.err, novaTransferError);
   EXPECT_NE(st.message, nullptr);
 
-  st = transf_tensor_from_device(&av, &bv);
+  st = transf_tensor_from_device(&av, &bv, false);
   EXPECT_EQ(st.err, novaTransferError);
   EXPECT_NE(st.message, nullptr);
 }

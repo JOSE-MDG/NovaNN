@@ -246,8 +246,8 @@ novaStatus_t generator_fill_u64(Generator_ *gen, uint64_t *out, size_t n) {
       const uint32_t leftover = (uint32_t)((4U * blocks) - (2U * fresh));
 
       if (pair_pending) {
-        auto staged =
-            transfer_to(DEVICE_CPU, DEVICE_GPU, &pair, out, sizeof(uint64_t));
+        auto staged = transfer_to(DEVICE_CPU, DEVICE_GPU, &pair, out,
+                                  sizeof(uint64_t), false);
         if (staged.err != novaSuccess) {
           return staged;
         }
@@ -268,8 +268,8 @@ novaStatus_t generator_fill_u64(Generator_ *gen, uint64_t *out, size_t n) {
         gen->state.philox.ctr[c] = next[c];
       }
     } else {
-      auto staged =
-          transfer_to(DEVICE_CPU, DEVICE_GPU, &pair, out, sizeof(uint64_t));
+      auto staged = transfer_to(DEVICE_CPU, DEVICE_GPU, &pair, out,
+                                sizeof(uint64_t), false);
       if (staged.err != novaSuccess) {
         return staged;
       }
@@ -367,7 +367,7 @@ novaStatus_t generator_fill_u32(Generator_ *gen, uint32_t *out, size_t n) {
 
       if (take > 0U) {
         auto staged = transfer_to(DEVICE_CPU, DEVICE_GPU, gen->lane_cache, out,
-                                  take * sizeof(uint32_t));
+                                  take * sizeof(uint32_t), false);
         if (staged.err != novaSuccess) {
           return staged;
         }
@@ -391,7 +391,7 @@ novaStatus_t generator_fill_u32(Generator_ *gen, uint32_t *out, size_t n) {
       }
     } else {
       auto staged = transfer_to(DEVICE_CPU, DEVICE_GPU, gen->lane_cache, out,
-                                take * sizeof(uint32_t));
+                                take * sizeof(uint32_t), false);
       if (staged.err != novaSuccess) {
         return staged;
       }
