@@ -2,8 +2,8 @@
  * @file copy.h
  * @brief Tensor deep-copy interface.
  *
- * The per-dtype dispatch table @ref lookup_copy is defined in
- * @ref copy.c and stays private to that translation unit.
+ * Host copies use @c memcpy; device copies use the transfer API. Dtype does
+ * not change how the raw payload moves.
  */
 
 #pragma once
@@ -16,31 +16,14 @@ extern "C" {
 #endif
 
 /**
- * @brief Function pointer type for a per-dtype tensor copy routine.
- *
- * Copies @c src->storage->handle.requested_bytes from the source data
- * buffer into the destination buffer.
- *
- * @param[in]  src     Source tensor (read-only).  Must have
- *                     @c is_allocated_ == true and a valid @c storage
- *                     pointer.
- * @param[out] dst     Destination tensor (write-only).  Must have
- *                     @c is_allocated_ == true and a pre-allocated
- *                     @c storage of at least the size of @p src's.
- * @param[out] status  Receives the result of the copy operation.
- */
-typedef void (*CopyFn)(const Tensor *restrict src, Tensor *restrict dst,
-                       novaStatus_t *status);
-
-/**
  * @brief Deep-copy a tensor, including metadata, data, and
  *        gradients.
  *
  * Allocates new storage for @p dst via @ref safe_allocator(), copies
  * all metadata and element data from @p src, and recursively
  * deep-copies the gradient subtree (gradient copy errors propagate
- * through @p status). The copy resets view linkage: @p dst becomes a
- * leaf with @c is_view_ false and @c offset 0.
+ * through @p status). The destination becomes a leaf with no backward
+ * node and mirrors the source layout and offset.
  *
  * @param[in]  src     Source tensor.  May be @c nullptr (no-op).
  * @param[out] dst     Destination tensor.  Must not be @c nullptr and
