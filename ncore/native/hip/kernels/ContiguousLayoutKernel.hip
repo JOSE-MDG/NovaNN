@@ -121,7 +121,7 @@ void contiguousKernelOneDimTensor(const Tensor *restrict src,
                                   hipStream_t stream) {
   *st = hipTransfer(src->size * src->item_size,
                     DeviceMemcpyKind::deviceMemcpyDeviceToDevice,
-                    src->data.data + src->offset, dst->data.data, stream);
+                    src->data.data + src->offset, dst->data.data, stream, true);
   if (st->err != novaSuccess) {
     return;
   }
@@ -925,7 +925,8 @@ novaStatus_t launchHipContiguousKernel(const Tensor *restrict src,
   const size_t viewBytes = src->size * src->item_size;
   if (cv.ndims == 1 && cv.strides[0] == src->item_size) {
     return hipTransfer(viewBytes, DeviceMemcpyKind::deviceMemcpyDeviceToDevice,
-                       src->data.data + src->offset, dst->data.data, stream);
+                       src->data.data + src->offset, dst->data.data, stream,
+                       true);
   }
 
   const size_t vecBytes = elementTxnBytes(src->item_size, src->data.v,
