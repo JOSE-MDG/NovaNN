@@ -155,7 +155,7 @@ makeDevicePair(DType_ from, DType_ to, size_t logicalCount, uint64_t seed) {
   }
   Tensor staged = pair.host.src.mutableCTensor();
   Tensor device = pair.devSrc.mutableCTensor();
-  st = transf_tensor_from_host(&staged, &device);
+  st = transf_tensor_from_host(&staged, &device, false);
   if (st.err != novaSuccess) {
     ADD_FAILURE() << "makeDevicePair: stage to device failed: "
                   << (st.message != nullptr ? st.message : "");
@@ -174,7 +174,7 @@ makeDevicePair(DType_ from, DType_ to, size_t logicalCount, uint64_t seed) {
 inline novaStatus_t stageToDevice(GpuCastPair &pair) {
   Tensor staged = pair.host.src.mutableCTensor();
   Tensor device = pair.devSrc.mutableCTensor();
-  return transf_tensor_from_host(&staged, &device);
+  return transf_tensor_from_host(&staged, &device, false);
 }
 
 /**
@@ -207,7 +207,7 @@ inline void scalarRef(GpuCastPair &pair, const tests::casting::PairInfo *info) {
 inline novaStatus_t fetchHome(GpuCastPair &pair) {
   Tensor device = pair.devDst.mutableCTensor();
   Tensor home = pair.home.mutableCTensor();
-  return transf_tensor_from_device(&device, &home);
+  return transf_tensor_from_device(&device, &home, false);
 }
 
 /**

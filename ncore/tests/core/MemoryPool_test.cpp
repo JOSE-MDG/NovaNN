@@ -113,7 +113,7 @@ TEST(MemoryPool, ReserveResizeAndReleasePreserveBytesOnCallerStream) {
 
   status = deviceTransfer(expected.data(), buffer.get().ptr,
                           deviceMemcpyHostToDevice, expected.size(),
-                          stream.opaque());
+                          stream.opaque(), true);
   ASSERT_EQ(status.err, novaSuccess) << status.message;
 
   status = buffer.resize(2 * expected.size());
@@ -122,7 +122,7 @@ TEST(MemoryPool, ReserveResizeAndReleasePreserveBytesOnCallerStream) {
 
   status =
       deviceTransfer(buffer.get().ptr, actual.data(), deviceMemcpyDeviceToHost,
-                     actual.size(), stream.opaque());
+                     actual.size(), stream.opaque(), true);
   ASSERT_EQ(status.err, novaSuccess) << status.message;
   ASSERT_EQ(runtimeStreamSynchronize(stream.get()), kRuntimeSuccess);
   EXPECT_EQ(actual, expected);
@@ -331,8 +331,8 @@ TEST(MemoryPool, ContiguousOnEngineStreamDensifiesTransposedGpuTensor) {
 
   // The whole pipeline runs on the device engine stream: the tensor
   // allocations, the transpose kernel, the contiguous kernel, and both
-  // transfers. A null stream selects the engine stream, whose path drains
-  // before returning.
+  // transfers. The device-to-host copy at the end waits on that stream,
+  // so it observes all the work queued before it.
   status = deviceTransfer(inputValues.data(), input.get().data.v,
                           deviceMemcpyHostToDevice,
                           inputValues.size() * sizeof(float32), nullptr);

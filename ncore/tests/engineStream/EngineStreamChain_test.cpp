@@ -11,6 +11,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -80,7 +82,7 @@ TEST(EngineStreamChain, SameStreamImmediateReuse) {
     const void *firstPtr = buffer.get().ptr;
     status = deviceTransfer(expected.data(), buffer.get().ptr,
                             deviceMemcpyHostToDevice, expected.size(),
-                            stream.opaque());
+                            stream.opaque(), true);
     ASSERT_EQ(status.err, novaSuccess) << status.message;
 
     status = buffer.release();
@@ -94,13 +96,13 @@ TEST(EngineStreamChain, SameStreamImmediateReuse) {
 
     status = deviceTransfer(expected2.data(), buffer.get().ptr,
                             deviceMemcpyHostToDevice, expected2.size(),
-                            stream.opaque());
+                            stream.opaque(), true);
     ASSERT_EQ(status.err, novaSuccess) << status.message;
 
     std::array<std::uint8_t, expected2.size()> actual{};
     status = deviceTransfer(buffer.get().ptr, actual.data(),
                             deviceMemcpyDeviceToHost, actual.size(),
-                            stream.opaque());
+                            stream.opaque(), true);
     ASSERT_EQ(status.err, novaSuccess) << status.message;
     ASSERT_EQ(runtimeStreamSynchronize(stream.get()), kRuntimeSuccess);
 
@@ -157,19 +159,21 @@ TEST(EngineStreamChain, PageablePipelineCorrect) {
     ASSERT_EQ(status.err, novaSuccess) << status.message;
 
     status = deviceTransfer(hIn.data(), src.get().ptr, deviceMemcpyHostToDevice,
-                            sz, stream.opaque());
+                            sz, stream.opaque(), true);
     ASSERT_EQ(status.err, novaSuccess) << status.message;
 
     ASSERT_EQ(runtimeStreamSynchronize(stream.get()), kRuntimeSuccess);
 
     std::this_thread::sleep_for(std::chrono::microseconds(500));
 
-    status = deviceTransfer(src.get().ptr, dst.get().ptr,
-                            deviceMemcpyDeviceToDevice, sz, stream.opaque());
+    status =
+        deviceTransfer(src.get().ptr, dst.get().ptr, deviceMemcpyDeviceToDevice,
+                       sz, stream.opaque(), true);
     ASSERT_EQ(status.err, novaSuccess) << status.message;
 
-    status = deviceTransfer(dst.get().ptr, hOut.data(),
-                            deviceMemcpyDeviceToHost, sz, stream.opaque());
+    status =
+        deviceTransfer(dst.get().ptr, hOut.data(), deviceMemcpyDeviceToHost, sz,
+                       stream.opaque(), true);
     ASSERT_EQ(status.err, novaSuccess) << status.message;
 
     status = src.release();
@@ -332,12 +336,12 @@ TEST(EngineStreamChain, DISABLED_BatchedVsSyncPerOp) {
       ASSERT_EQ(runtimeStreamSynchronize(stream.get()), kRuntimeSuccess);
       std::vector<float> h(sz / sizeof(float), 1.0f);
       ASSERT_EQ(deviceTransfer(h.data(), b.get().ptr, deviceMemcpyHostToDevice,
-                               sz, stream.opaque())
+                               sz, stream.opaque(), true)
                     .err,
                 novaSuccess);
       ASSERT_EQ(runtimeStreamSynchronize(stream.get()), kRuntimeSuccess);
       ASSERT_EQ(deviceTransfer(b.get().ptr, h.data(), deviceMemcpyDeviceToHost,
-                               sz, stream.opaque())
+                               sz, stream.opaque(), true)
                     .err,
                 novaSuccess);
       ASSERT_EQ(runtimeStreamSynchronize(stream.get()), kRuntimeSuccess);
@@ -354,11 +358,11 @@ TEST(EngineStreamChain, DISABLED_BatchedVsSyncPerOp) {
       ASSERT_EQ(b.reserve(sz).err, novaSuccess);
       std::vector<float> h(sz / sizeof(float), 1.0f);
       ASSERT_EQ(deviceTransfer(h.data(), b.get().ptr, deviceMemcpyHostToDevice,
-                               sz, stream.opaque())
+                               sz, stream.opaque(), true)
                     .err,
                 novaSuccess);
       ASSERT_EQ(deviceTransfer(b.get().ptr, h.data(), deviceMemcpyDeviceToHost,
-                               sz, stream.opaque())
+                               sz, stream.opaque(), true)
                     .err,
                 novaSuccess);
       ASSERT_EQ(b.release().err, novaSuccess);
@@ -381,6 +385,231 @@ TEST(EngineStreamChain, DISABLED_BatchedVsSyncPerOp) {
   RecordProperty("bestBatchUs", bestBatchUs);
   EXPECT_GE(bestSpeedup, 1.2)
       << "batched path did not beat sync-per-op by the required margin";
+}
+
+namespace {
+
+constexpr std::size_t kTransferBytes = 4096;
+
+std::vector<std::uint8_t> nbPattern(std::size_t bytes) {
+  std::vector<std::uint8_t> data(bytes);
+  for (std::size_t i = 0; i < bytes; ++i) {
+    data[i] = static_cast<std::uint8_t>((i * 31U) + 7U);
+  }
+  return data;
+}
+
+std::string_view nbLabel(TransferKind kind) {
+  switch (kind) {
+  case deviceMemcpyHostToDevice:
+    return "h2d";
+  case deviceMemcpyDeviceToHost:
+    return "d2h";
+  default:
+    return "d2d";
+  }
+}
+
+novaStatus_t nbTransfer(TransferKind kind, const void *src, void *dst,
+                        void *stream, bool non_blocking) {
+  return deviceTransfer(src, dst, kind, kTransferBytes, stream, non_blocking);
+}
+
+void nbCheckDirection(TransferKind kind, bool non_blocking, bool syncAfter) {
+  SCOPED_TRACE(nbLabel(kind));
+  SCOPED_TRACE(non_blocking);
+
+  ScopedStream stream;
+  ASSERT_EQ(stream.create(), kRuntimeSuccess);
+  ScopedDeviceBuffer first(stream.opaque());
+  ScopedDeviceBuffer second(stream.opaque());
+  ASSERT_EQ(first.reserve(kTransferBytes).err, novaSuccess);
+  ASSERT_EQ(second.reserve(kTransferBytes).err, novaSuccess);
+
+  const std::vector<std::uint8_t> source = nbPattern(kTransferBytes);
+  ASSERT_EQ(nbTransfer(deviceMemcpyHostToDevice, source.data(), first.get().ptr,
+                       stream.opaque(), false)
+                .err,
+            novaSuccess);
+
+  std::vector<std::uint8_t> host(kTransferBytes, 0);
+  switch (kind) {
+  case deviceMemcpyHostToDevice:
+    ASSERT_EQ(nbTransfer(kind, source.data(), second.get().ptr, stream.opaque(),
+                         non_blocking)
+                  .err,
+              novaSuccess);
+    ASSERT_EQ(nbTransfer(deviceMemcpyDeviceToHost, second.get().ptr,
+                         host.data(), stream.opaque(), false)
+                  .err,
+              novaSuccess);
+    break;
+  case deviceMemcpyDeviceToHost:
+    ASSERT_EQ(nbTransfer(kind, first.get().ptr, host.data(), stream.opaque(),
+                         non_blocking)
+                  .err,
+              novaSuccess);
+    break;
+  default:
+    ASSERT_EQ(nbTransfer(kind, first.get().ptr, second.get().ptr,
+                         stream.opaque(), non_blocking)
+                  .err,
+              novaSuccess);
+    ASSERT_EQ(nbTransfer(deviceMemcpyDeviceToHost, second.get().ptr,
+                         host.data(), stream.opaque(), false)
+                  .err,
+              novaSuccess);
+    break;
+  }
+
+  if (syncAfter) {
+    ASSERT_EQ(runtimeStreamSynchronize(stream.get()), kRuntimeSuccess);
+  }
+  EXPECT_EQ(host, source);
+}
+
+} // namespace
+
+TEST(TransferNonBlocking, BlockingHostToDeviceVisibleOnReturn) {
+  NOVA_TEST_REQUIRE_GPU();
+  nbCheckDirection(deviceMemcpyHostToDevice, false, false);
+}
+
+TEST(TransferNonBlocking, BlockingDeviceToHostVisibleOnReturn) {
+  NOVA_TEST_REQUIRE_GPU();
+  nbCheckDirection(deviceMemcpyDeviceToHost, false, false);
+}
+
+TEST(TransferNonBlocking, BlockingDeviceToDeviceVisibleOnReturn) {
+  NOVA_TEST_REQUIRE_GPU();
+  nbCheckDirection(deviceMemcpyDeviceToDevice, false, false);
+}
+
+TEST(TransferNonBlocking, AsyncHostToDeviceVisibleAfterSync) {
+  NOVA_TEST_REQUIRE_GPU();
+  nbCheckDirection(deviceMemcpyHostToDevice, true, true);
+}
+
+TEST(TransferNonBlocking, AsyncDeviceToHostVisibleAfterSync) {
+  NOVA_TEST_REQUIRE_GPU();
+  nbCheckDirection(deviceMemcpyDeviceToHost, true, true);
+}
+
+TEST(TransferNonBlocking, AsyncDeviceToDeviceVisibleAfterSync) {
+  NOVA_TEST_REQUIRE_GPU();
+  nbCheckDirection(deviceMemcpyDeviceToDevice, true, true);
+}
+
+TEST(TransferNonBlocking, BlockingNullStreamVisibleOnReturn) {
+  NOVA_TEST_REQUIRE_GPU();
+  const std::vector<std::uint8_t> source = nbPattern(kTransferBytes);
+  std::vector<std::uint8_t> host(kTransferBytes, 0);
+  ScopedDeviceBuffer device;
+  ASSERT_EQ(device.reserve(kTransferBytes).err, novaSuccess);
+
+  ASSERT_EQ(nbTransfer(deviceMemcpyHostToDevice, source.data(),
+                       device.get().ptr, nullptr, false)
+                .err,
+            novaSuccess);
+  ASSERT_EQ(nbTransfer(deviceMemcpyDeviceToHost, device.get().ptr, host.data(),
+                       nullptr, false)
+                .err,
+            novaSuccess);
+  EXPECT_EQ(host, source);
+}
+
+TEST(TransferNonBlocking, AsyncCallerStreamDoesNotWaitForQueuedWork) {
+  NOVA_TEST_REQUIRE_GPU();
+  // A large copy keeps the stream busy long enough for the query to be a
+  // reliable signal: a blocking D2H would leave the stream idle on return.
+  constexpr std::size_t kLargeBytes = 64U << 20;
+
+  ScopedStream stream;
+  ASSERT_EQ(stream.create(), kRuntimeSuccess);
+  ScopedDeviceBuffer device(stream.opaque());
+  ScopedDeviceBuffer pinned(stream.opaque());
+  ASSERT_EQ(device.reserve(kLargeBytes).err, novaSuccess);
+  ASSERT_EQ(pinned.reserve(kLargeBytes, true).err, novaSuccess);
+
+  const std::vector<std::uint8_t> expected = nbPattern(kLargeBytes);
+  ASSERT_EQ(deviceTransfer(expected.data(), device.get().ptr,
+                           deviceMemcpyHostToDevice, kLargeBytes,
+                           stream.opaque(), false)
+                .err,
+            novaSuccess);
+
+  ASSERT_EQ(deviceTransfer(device.get().ptr, pinned.get().ptr,
+                           deviceMemcpyDeviceToHost, kLargeBytes,
+                           stream.opaque(), true)
+                .err,
+            novaSuccess);
+  EXPECT_EQ(runtimeStreamQuery(stream.get()), kRuntimeErrorNotReady);
+
+  ASSERT_EQ(runtimeStreamSynchronize(stream.get()), kRuntimeSuccess);
+  EXPECT_EQ(0, std::memcmp(pinned.get().ptr, expected.data(), kLargeBytes));
+}
+
+TEST(TransferNonBlocking, DeviceToDeviceNeverWaitsForHost) {
+  NOVA_TEST_REQUIRE_GPU();
+  constexpr std::size_t kLargeBytes = 64U << 20;
+
+  ScopedStream stream;
+  ASSERT_EQ(stream.create(), kRuntimeSuccess);
+  ScopedDeviceBuffer src(stream.opaque());
+  ScopedDeviceBuffer dst(stream.opaque());
+  ASSERT_EQ(src.reserve(kLargeBytes).err, novaSuccess);
+  ASSERT_EQ(dst.reserve(kLargeBytes).err, novaSuccess);
+
+  for (const bool nonBlocking : {false, true}) {
+    SCOPED_TRACE(::testing::Message() << "non_blocking=" << nonBlocking);
+    ASSERT_EQ(deviceTransfer(src.get().ptr, dst.get().ptr,
+                             deviceMemcpyDeviceToDevice, kLargeBytes,
+                             stream.opaque(), nonBlocking)
+                  .err,
+              novaSuccess);
+    EXPECT_EQ(runtimeStreamQuery(stream.get()), kRuntimeErrorNotReady);
+  }
+
+  ASSERT_EQ(runtimeStreamSynchronize(stream.get()), kRuntimeSuccess);
+}
+
+TEST(TransferNonBlocking, EngineStreamAsyncObservedByBlockingDrain) {
+  NOVA_TEST_REQUIRE_GPU();
+  const std::vector<std::uint8_t> expected = nbPattern(kTransferBytes);
+  std::vector<std::uint8_t> host(kTransferBytes, 0);
+  ScopedDeviceBuffer device;
+  ASSERT_EQ(device.reserve(kTransferBytes).err, novaSuccess);
+
+  ASSERT_EQ(nbTransfer(deviceMemcpyHostToDevice, expected.data(),
+                       device.get().ptr, nullptr, true)
+                .err,
+            novaSuccess);
+  ASSERT_EQ(nbTransfer(deviceMemcpyDeviceToHost, device.get().ptr, host.data(),
+                       nullptr, false)
+                .err,
+            novaSuccess);
+  EXPECT_EQ(host, expected);
+}
+
+TEST(TransferNonBlocking, PageableSourceDeliversAfterExplicitSync) {
+  NOVA_TEST_REQUIRE_GPU();
+  ScopedStream stream;
+  ASSERT_EQ(stream.create(), kRuntimeSuccess);
+  ScopedDeviceBuffer device(stream.opaque());
+  ASSERT_EQ(device.reserve(kTransferBytes).err, novaSuccess);
+
+  const std::vector<std::uint8_t> source = nbPattern(kTransferBytes);
+  ASSERT_EQ(nbTransfer(deviceMemcpyHostToDevice, source.data(),
+                       device.get().ptr, stream.opaque(), true)
+                .err,
+            novaSuccess);
+
+  std::vector<std::uint8_t> host(kTransferBytes, 0);
+  ASSERT_EQ(nbTransfer(deviceMemcpyDeviceToHost, device.get().ptr, host.data(),
+                       stream.opaque(), false)
+                .err,
+            novaSuccess);
+  EXPECT_EQ(host, source);
 }
 
 #endif // NOVA_HAS_CUDA || NOVA_HAS_HIP
