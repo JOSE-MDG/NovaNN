@@ -135,7 +135,8 @@ bool is_hip_available();
  *                       in the source memory space.
  * @param[out] dst_buf   Destination buffer, valid for at least
  *                       @p bytes in the destination memory space.
- * @param[in]  bytes     Number of bytes to transfer.  Must be > 0.
+ * @param[in]  bytes        Number of bytes to transfer.  Must be > 0.
+ * @param[in]  non_blocking Skip the host wait on host-involving copies.
  *
  * @return @ref novaStatus_t: @ref novaSuccess on success, an error
  *         status with a descriptive message otherwise.
@@ -148,7 +149,7 @@ bool is_hip_available();
  */
 NCORE_HOST_DEVICE novaStatus_t transfer_to(Device_ src, Device_ dst,
                                            const void *src_buf, void *dst_buf,
-                                           size_t bytes);
+                                           size_t bytes, bool non_blocking);
 
 /**
  * @brief Return the active device id (CUDA or HIP).

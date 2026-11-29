@@ -980,14 +980,16 @@ bool in_host(const Tensor *ten) {
  *
  * @param[in]  src       Source tensor.
  * @param[in]  dst       Destination tensor.
- * @param[in]  condition If @c true, the transfer direction is invalid
- *                       and @ref novaInvalidTransfDirection is returned.
+ * @param[in]  condition    If @c true, the transfer direction is invalid
+ *                          and @ref novaInvalidTransfDirection is returned.
+ * @param[in]  non_blocking Skip the host wait on the transfer.
  *
  * @return @ref novaStatus_t describing the outcome.
  */
 static inline novaStatus_t transf_tensor_common(const Tensor *restrict src,
                                                 Tensor *restrict dst,
-                                                bool condition) {
+                                                bool condition,
+                                                bool non_blocking) {
   if (condition) {
     return (novaStatus_t){.err = novaTransferError,
                           .message =
@@ -995,7 +997,7 @@ static inline novaStatus_t transf_tensor_common(const Tensor *restrict src,
   }
 
   return transfer_to(src->device, dst->device, src->data.data + src->offset,
-                     dst->data.data, src->size * src->item_size);
+                     dst->data.data, src->size * src->item_size, non_blocking);
 }
 
 /**
@@ -1006,12 +1008,14 @@ static inline novaStatus_t transf_tensor_common(const Tensor *restrict src,
  * @p src must be GPU-resident with device-backed storage and @p dst
  * an allocated CPU tensor.
  *
- * @param[in]     src  Source tensor on GPU.
- * @param[in,out] dst  Destination tensor on CPU.
+ * @param[in]     src          Source tensor on GPU.
+ * @param[in,out] dst          Destination tensor on CPU.
+ * @param[in]     non_blocking Skip the host wait on the transfer.
  * @return @ref novaStatus_t with the result of the transfer.
  */
 novaStatus_t transf_tensor_from_device(const Tensor *restrict src,
-                                       Tensor *restrict dst) {
+                                       Tensor *restrict dst,
+                                       bool non_blocking) {
 
   if ((src->storage != nullptr && !is_valid_handle(&src->storage->handle)) ||
       (dst->storage != nullptr && !is_valid_handle(&dst->storage->handle))) {
@@ -1020,11 +1024,9 @@ novaStatus_t transf_tensor_from_device(const Tensor *restrict src,
                               nova_get_error_msg(novaInvalidHandle, nullptr)};
   }
 
-  bool condition = (src->device != DEVICE_GPU || !is_allocated(src) ||
-                    !is_device_memory_handle(&src->storage->handle) ||
-                    (dst->device != DEVICE_CPU || !is_allocated(dst))) != 0;
+  bool condition = !in_device(src) || !in_host(dst);
 
-  return transf_tensor_common(src, dst, condition);
+  return transf_tensor_common(src, dst, condition, non_blocking);
 }
 
 /**
@@ -1035,12 +1037,13 @@ novaStatus_t transf_tensor_from_device(const Tensor *restrict src,
  * @p src must be an allocated CPU tensor and @p dst GPU-resident
  * with device-backed storage.
  *
- * @param[in]     src  Source tensor on CPU.
- * @param[in,out] dst  Destination tensor on GPU.
+ * @param[in]     src          Source tensor on CPU.
+ * @param[in,out] dst          Destination tensor on GPU.
+ * @param[in]     non_blocking Skip the host wait on the transfer.
  * @return @ref novaStatus_t with the result of the transfer.
  */
 novaStatus_t transf_tensor_from_host(const Tensor *restrict src,
-                                     Tensor *restrict dst) {
+                                     Tensor *restrict dst, bool non_blocking) {
 
   if ((src->storage != nullptr && !is_valid_handle(&src->storage->handle)) ||
       (dst->storage != nullptr && !is_valid_handle(&dst->storage->handle))) {
@@ -1049,11 +1052,9 @@ novaStatus_t transf_tensor_from_host(const Tensor *restrict src,
                               nova_get_error_msg(novaInvalidHandle, nullptr)};
   }
 
-  bool condition = (src->device != DEVICE_CPU || !is_allocated(src) ||
-                    (dst->device != DEVICE_GPU || !is_allocated(dst) ||
-                     !is_device_memory_handle(&dst->storage->handle))) != 0;
+  bool condition = !in_host(src) || !in_device(dst);
 
-  return transf_tensor_common(src, dst, condition);
+  return transf_tensor_common(src, dst, condition, non_blocking);
 }
 
 /**

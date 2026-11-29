@@ -46,16 +46,17 @@
  * @param[in]  src   Pointer to the source buffer.
  * @param[out] dst   Pointer to the destination buffer.
  * @param[in]  kind  Copy direction (@ref TransferKind).
- * @param[in]  bytes Number of bytes to transfer.
- * @param[in]  stream Nullable CUDA or HIP stream ordering the copy. Null
- *                    selects the device engine stream.
+ * @param[in]  bytes        Number of bytes to transfer.
+ * @param[in]  stream       Nullable CUDA or HIP stream ordering the copy. Null
+ *                          selects the device engine stream.
+ * @param[in]  non_blocking Skip the host wait on host-involving copies.
  *
  * @return @ref novaStatus_t with @c err set to @ref novaSuccess on
  *         success, or an appropriate error code on failure.
  */
 extern novaStatus_t deviceTransfer(const void *src, void *dst,
                                    TransferKind kind, size_t bytes,
-                                   void *stream);
+                                   void *stream, bool non_blocking);
 
 #ifdef NOVA_HAS_CUDA
 
@@ -444,7 +445,8 @@ bool is_hip_available() {
  * @param[out] dst_buf  Pointer to the destination buffer, valid for
  *                      at least @p bytes in the destination memory
  *                      space.
- * @param[in]  bytes    Number of bytes to transfer.  Must be > 0.
+ * @param[in]  bytes        Number of bytes to transfer.  Must be > 0.
+ * @param[in]  non_blocking Skip the host wait on host-involving copies.
  *
  * @return @ref novaStatus_t with @c err set to @ref novaSuccess on
  *         success, or an error status with a descriptive @c message on
@@ -461,7 +463,7 @@ bool is_hip_available() {
  *                        transfer directions.
  */
 novaStatus_t transfer_to(Device_ src, Device_ dst, const void *src_buf,
-                         void *dst_buf, size_t bytes) {
+                         void *dst_buf, size_t bytes, bool non_blocking) {
   if (src == DEVICE_CPU && dst == DEVICE_CPU) {
     novaStatus_t status;
     status.err = novaInvalidTransfDirection;
@@ -470,7 +472,7 @@ novaStatus_t transfer_to(Device_ src, Device_ dst, const void *src_buf,
     return status;
   }
   TransferKind kind = transf_dispatch[src][dst];
-  return deviceTransfer(src_buf, dst_buf, kind, bytes, nullptr);
+  return deviceTransfer(src_buf, dst_buf, kind, bytes, nullptr, non_blocking);
 }
 
 /**

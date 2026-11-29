@@ -401,13 +401,12 @@ bool in_device(const Tensor *ten);
 /**
  * @brief Check whether a tensor's data resides in CPU host memory.
  *
- * Requires allocation, @c ten->device == @c DEVICE_CPU, and a storage
- * handle that is _not_ device-managed. Pinned memory fails this
- * check on purpose; it belongs to the GPU backend.
+ * Requires allocation and @c ten->device == @c DEVICE_CPU. Pinned host
+ * memory counts: it is still CPU memory and host kernels can address it.
  *
  * @param[in] ten  Tensor to check.  Must not be @c nullptr.
- * @return @c true if the tensor is allocated and backed by plain
- *         host memory.
+ * @return @c true if the tensor is allocated and backed by CPU host
+ *         memory, including pinned buffers.
  */
 bool in_host(const Tensor *ten);
 
@@ -419,14 +418,15 @@ bool in_host(const Tensor *ten);
  * and that @p dst is an allocated CPU tensor, then performs the copy
  * via @ref transfer_to().
  *
- * @param[in]  src  Source tensor on GPU.  Must have non-nullptr storage
- *                   and be backed by device memory.
- * @param[in,out] dst  Destination tensor on CPU.  Must be allocated.
+ * @param[in]  src          Source tensor on GPU.  Must have non-nullptr storage
+ *                          and be backed by device memory.
+ * @param[in,out] dst       Destination tensor on CPU.  Must be allocated.
+ * @param[in]  non_blocking Skip the host wait on the transfer.
  * @return @ref novaStatus_t with @c novaSuccess on success, or an
  *         error code describing the failure.
  */
 novaStatus_t transf_tensor_from_device(const Tensor *restrict src,
-                                       Tensor *restrict dst);
+                                       Tensor *restrict dst, bool non_blocking);
 
 /**
  * @brief Transfer tensor data from CPU host memory to GPU device
@@ -436,14 +436,15 @@ novaStatus_t transf_tensor_from_device(const Tensor *restrict src,
  * is a GPU-resident tensor with device memory, then performs the
  * copy via @ref transfer_to().
  *
- * @param[in]  src  Source tensor on CPU.  Must be allocated.
- * @param[in,out] dst  Destination tensor on GPU.  Must have non-nullptr
- *                     storage and be backed by device memory.
+ * @param[in]  src          Source tensor on CPU.  Must be allocated.
+ * @param[in,out] dst       Destination tensor on GPU.  Must have non-nullptr
+ *                          storage and be backed by device memory.
+ * @param[in]  non_blocking Skip the host wait on the transfer.
  * @return @ref novaStatus_t with @c novaSuccess on success, or an
  *         error code describing the failure.
  */
 novaStatus_t transf_tensor_from_host(const Tensor *restrict src,
-                                     Tensor *restrict dst);
+                                     Tensor *restrict dst, bool non_blocking);
 
 /**
  * @brief Broadcast a group of tensors to a single shape.
