@@ -43,13 +43,17 @@
  * @details
  * A single unaligned load and store move one vector per iteration. Baking in
  * the width keeps the switch out of the loop, so packed dtypes never split a
- * storage unit. The scalar tail moves the bytes left over.
+ * storage unit. The scalar tail moves the bytes left over. The target
+ * attribute keeps each variant compilable when the global flags omit its ISA,
+ * and noinline keeps the intrinsics from being inlined into a caller compiled
+ * without it.
  */
-#define DEFINE_COPY_SPAN(width, suffix, vector_bytes, vec_t, vec_u, loadu,     \
-                         storeu)                                               \
-  static inline void copy_span_##width##_##suffix(                             \
-      unsigned char *restrict dst, const unsigned char *restrict src,          \
-      size_t units) {                                                          \
+#define DEFINE_COPY_SPAN(width, suffix, isa, vector_bytes, vec_t, vec_u,       \
+                         loadu, storeu)                                        \
+  [[gnu::target(isa), gnu::noinline]] static void                              \
+  copy_span_##width##_##suffix(unsigned char *restrict dst,                    \
+                               const unsigned char *restrict src,              \
+                               size_t units) {                                 \
     const size_t lanes = (vector_bytes) / (width);                             \
     size_t i = 0;                                                              \
     for (; i + lanes <= units; i += lanes) {                                   \
@@ -61,16 +65,17 @@
     }                                                                          \
   }
 
-#define COPY_SPAN_ISA(suffix, vector_bytes, vec_t, vec_u, loadu, storeu)       \
-  DEFINE_COPY_SPAN(1, suffix, vector_bytes, vec_t, vec_u, loadu, storeu)       \
-  DEFINE_COPY_SPAN(2, suffix, vector_bytes, vec_t, vec_u, loadu, storeu)       \
-  DEFINE_COPY_SPAN(4, suffix, vector_bytes, vec_t, vec_u, loadu, storeu)       \
-  DEFINE_COPY_SPAN(8, suffix, vector_bytes, vec_t, vec_u, loadu, storeu)
+#define COPY_SPAN_ISA(suffix, isa, vector_bytes, vec_t, vec_u, loadu, storeu)  \
+  DEFINE_COPY_SPAN(1, suffix, isa, vector_bytes, vec_t, vec_u, loadu, storeu)  \
+  DEFINE_COPY_SPAN(2, suffix, isa, vector_bytes, vec_t, vec_u, loadu, storeu)  \
+  DEFINE_COPY_SPAN(4, suffix, isa, vector_bytes, vec_t, vec_u, loadu, storeu)  \
+  DEFINE_COPY_SPAN(8, suffix, isa, vector_bytes, vec_t, vec_u, loadu, storeu)
 
-COPY_SPAN_ISA(sse, 16, __m128i, __m128i_u, _mm_loadu_si128, _mm_storeu_si128)
-COPY_SPAN_ISA(avx2, 32, __m256i, __m256i_u, _mm256_loadu_si256,
+COPY_SPAN_ISA(sse, "sse4.2", 16, __m128i, __m128i_u, _mm_loadu_si128,
+              _mm_storeu_si128)
+COPY_SPAN_ISA(avx2, "avx2", 32, __m256i, __m256i_u, _mm256_loadu_si256,
               _mm256_storeu_si256)
-COPY_SPAN_ISA(avx512, 64, __m512i, __m512i_u, _mm512_loadu_si512,
+COPY_SPAN_ISA(avx512, "avx512f", 64, __m512i, __m512i_u, _mm512_loadu_si512,
               _mm512_storeu_si512)
 
 #undef COPY_SPAN_ISA
