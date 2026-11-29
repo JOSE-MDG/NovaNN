@@ -198,7 +198,7 @@ TEST(RngFillContinuity, GpuPhiloxU32SplitFillsMatchWholeFill) {
 
   Tensor devTen = dev.mutableCTensor();
   Tensor homeTen = home.mutableCTensor();
-  expectOk(transf_tensor_from_device(&devTen, &homeTen), "fetch");
+  expectOk(transf_tensor_from_device(&devTen, &homeTen, false), "fetch");
   const uint32_t *homePtr = homeTen.data.u32;
   EXPECT_EQ(0, std::memcmp(homePtr, wholeOut, kN * sizeof(uint32_t)))
       << "the GPU split fills must reproduce the whole fill";
@@ -231,7 +231,7 @@ TEST(RngFillContinuity, GpuPhiloxU64SplitFillsMatchWholeFill) {
 
   Tensor devTen = dev.mutableCTensor();
   Tensor homeTen = home.mutableCTensor();
-  expectOk(transf_tensor_from_device(&devTen, &homeTen), "fetch");
+  expectOk(transf_tensor_from_device(&devTen, &homeTen, false), "fetch");
   const uint64_t *homePtr = homeTen.data.u64;
   EXPECT_EQ(0, std::memcmp(homePtr, wholeOut, kN * sizeof(uint64_t)))
       << "the GPU split fills must reproduce the whole fill";

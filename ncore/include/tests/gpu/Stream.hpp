@@ -22,6 +22,7 @@ namespace tests::gpu {
 using RuntimeStream = cudaStream_t;
 using RuntimeError = cudaError_t;
 constexpr RuntimeError kRuntimeSuccess = cudaSuccess;
+constexpr RuntimeError kRuntimeErrorNotReady = cudaErrorNotReady;
 
 /// @brief Runtime device of the engine, bypassing the NovaNN device layer.
 inline RuntimeError runtimeGetDevice(int *device_id) {
@@ -37,6 +38,10 @@ inline RuntimeError runtimeStreamSynchronize(RuntimeStream stream) {
   return cudaStreamSynchronize(stream);
 }
 
+inline RuntimeError runtimeStreamQuery(RuntimeStream stream) {
+  return cudaStreamQuery(stream);
+}
+
 inline RuntimeError runtimeStreamDestroy(RuntimeStream stream) {
   return cudaStreamDestroy(stream);
 }
@@ -44,6 +49,7 @@ inline RuntimeError runtimeStreamDestroy(RuntimeStream stream) {
 using RuntimeStream = hipStream_t;
 using RuntimeError = hipError_t;
 constexpr RuntimeError kRuntimeSuccess = hipSuccess;
+constexpr RuntimeError kRuntimeErrorNotReady = hipErrorNotReady;
 
 /// @brief Runtime device of the engine, bypassing the NovaNN device layer.
 inline RuntimeError runtimeGetDevice(int *device_id) {
@@ -57,6 +63,10 @@ inline RuntimeError runtimeStreamCreate(RuntimeStream *stream) {
 
 inline RuntimeError runtimeStreamSynchronize(RuntimeStream stream) {
   return hipStreamSynchronize(stream);
+}
+
+inline RuntimeError runtimeStreamQuery(RuntimeStream stream) {
+  return hipStreamQuery(stream);
 }
 
 inline RuntimeError runtimeStreamDestroy(RuntimeStream stream) {

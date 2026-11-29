@@ -23,6 +23,8 @@
 #include <ncore/headeronly/macros.h>
 #include <ncore/headeronly/wrappers/tensor.hh>
 #include <ncore/tensor.h>
+#include <ncore/threading/parallel.h>
+#include <ncore/threading/threads.h>
 
 #include <tests/common/Gpu.hpp>
 #include <tests/rng/Fill.hpp>
@@ -205,6 +207,69 @@ TEST(TensorCopies, ScalarGradientBranch) {
                    "scalar gradient payload");
 }
 
+TEST(TensorCopies, LargeHostPayloadCopiesAllBytes) {
+  novaStatus_t st{};
+  // Deliberately not a multiple of the 64-byte parallel chunk.
+  constexpr size_t kCount = 65537;
+  constexpr uint32 kThreads = 4;
+
+  ASSERT_EQ(set_num_threads_to(ParallelComputeGroup, kThreads).err,
+            novaSuccess);
+  struct RestoreThreads {
+    ~RestoreThreads() { (void)set_num_threads_to(ParallelComputeGroup, 1); }
+  } restore;
+
+  TensorCXX src({kCount}, UnSigned8, DEVICE_CPU, false, false, &st);
+  ASSERT_EQ(st.err, novaSuccess);
+  Tensor sv = src.getCTensor();
+  const LayoutWork work = make_layout_work(&sv, true);
+  EXPECT_TRUE(decide_layout(&work, kThreads).go)
+      << "the parallel copy branch must be taken";
+  EXPECT_EQ(fillTensor(sv).err, novaSuccess);
+
+  TensorCXX dst(unallocated, {kCount}, UnSigned8, DEVICE_CPU, false, false,
+                &st);
+  ASSERT_EQ(st.err, novaSuccess);
+  deepcopy(&sv, &dst.mutableCTensor(), &st);
+  ASSERT_EQ(st.err, novaSuccess);
+
+  const Tensor dcv = dst.getCTensor();
+  expectBytesEqual(sv.data.data, dcv.data.data, sv.size * sv.item_size,
+                   "large host payload");
+}
+
+TEST(TensorCopies, SimdCopyDispatchesByDtypeWidth) {
+  struct Case {
+    DType_ dtype;
+    size_t count;
+    const char *label;
+  };
+  // Payloads leave several remainders modulo 16, including packed FP4.
+  for (const Case c :
+       {Case{.dtype = Float4E2M1fn, .count = 65538U, .label = "fp4"},
+        Case{.dtype = UnSigned8, .count = 65537U, .label = "u8"},
+        Case{.dtype = Float16, .count = 32769U, .label = "f16"},
+        Case{.dtype = Float32, .count = 16385U, .label = "f32"},
+        Case{.dtype = Float64, .count = 8193U, .label = "f64"}}) {
+    SCOPED_TRACE(c.label);
+    novaStatus_t st{};
+    TensorCXX src({c.count}, c.dtype, DEVICE_CPU, false, false, &st);
+    ASSERT_EQ(st.err, novaSuccess);
+    Tensor sv = src.getCTensor();
+    EXPECT_EQ(fillTensor(sv).err, novaSuccess);
+
+    TensorCXX dst(unallocated, {c.count}, c.dtype, DEVICE_CPU, false, false,
+                  &st);
+    ASSERT_EQ(st.err, novaSuccess);
+    deepcopy(&sv, &dst.mutableCTensor(), &st);
+    ASSERT_EQ(st.err, novaSuccess);
+
+    const Tensor dcv = dst.getCTensor();
+    expectBytesEqual(sv.data.data, dcv.data.data, sv.size * sv.item_size,
+                     c.label);
+  }
+}
+
 TEST(TensorCopies, CopyIsIndependentFromSource) {
   novaStatus_t st{};
   TensorCXX src({8}, Float32, DEVICE_CPU, false, false, &st);
@@ -318,7 +383,7 @@ void fillDeviceTensor(Tensor &dev, const std::vector<size_t> &logical_shape,
   ASSERT_EQ(st.err, novaSuccess);
   Tensor hv = host.getCTensor();
   EXPECT_EQ(fillTensor(hv, seed).err, novaSuccess);
-  st = transf_tensor_from_host(&hv, &dev);
+  st = transf_tensor_from_host(&hv, &dev, false);
   ASSERT_EQ(st.err, novaSuccess);
 }
 
@@ -365,9 +430,9 @@ TEST_P(TensorCopiesDevice, DeviceDeepCopyRoundTrip) {
   Tensor bd = backDst.getCTensor();
   const Tensor dv = dst.getCTensor();
 
-  st = transf_tensor_from_device(&sv, &bs);
+  st = transf_tensor_from_device(&sv, &bs, false);
   ASSERT_EQ(st.err, novaSuccess);
-  st = transf_tensor_from_device(&dv, &bd);
+  st = transf_tensor_from_device(&dv, &bd, false);
   ASSERT_EQ(st.err, novaSuccess);
 
   const size_t bytes = sv.size * sv.item_size;
@@ -378,7 +443,7 @@ TEST_P(TensorCopiesDevice, DeviceDeepCopyRoundTrip) {
   std::vector<uint8_t> snapshot(bytes);
   std::memcpy(snapshot.data(), bd.data.data, bytes);
   fillDeviceTensor(sv, shape, 0x13579BDFu);
-  st = transf_tensor_from_device(&dv, &bd);
+  st = transf_tensor_from_device(&dv, &bd, false);
   ASSERT_EQ(st.err, novaSuccess);
   expectBytesEqual(snapshot.data(), bd.data.data, bytes,
                    "device destination after source rewrite");
@@ -415,7 +480,7 @@ TEST(TensorCopies, DeviceGradientSubtree) {
   TensorCXX gsrc(shape, Float32, DEVICE_CPU, false, false, &st);
   Tensor gv = gsrc.getCTensor();
   EXPECT_EQ(fillTensor(gv).err, novaSuccess);
-  st = transf_tensor_from_host(&gv, sv.grad);
+  st = transf_tensor_from_host(&gv, sv.grad, false);
   ASSERT_EQ(st.err, novaSuccess);
 
   TensorCXX dst(unallocated, shape, Float32, DEVICE_GPU, false, false, &st);
@@ -430,7 +495,7 @@ TEST(TensorCopies, DeviceGradientSubtree) {
 
   TensorCXX gback(shape, Float32, DEVICE_CPU, false, false, &st);
   Tensor gb = gback.getCTensor();
-  st = transf_tensor_from_device(dcv.grad, &gb);
+  st = transf_tensor_from_device(dcv.grad, &gb, false);
   ASSERT_EQ(st.err, novaSuccess);
   expectBytesEqual(gv.data.data, gb.data.data, gv.size * gv.item_size,
                    "device gradient payload");

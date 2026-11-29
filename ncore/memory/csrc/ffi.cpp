@@ -196,14 +196,17 @@ novaStatus_t deviceResizeDispatch(deviceBuffer_t *buf, std::size_t new_bytes,
  * @param[in]  kind  Copy direction (@ref DeviceMemcpyKind).
  * @param[in]  src   Source pointer.
  * @param[out] dst   Destination pointer.
- * @param[in]  stream Caller stream forwarded to the backend.
+ * @param[in]  stream       Caller stream forwarded to the backend.
+ * @param[in]  non_blocking Skip the host wait on host-involving copies.
  *
  * @return @ref novaStatus_t; @c novaSuccess on success.
  */
 template <typename StreamKind, auto funcKind>
 novaStatus_t deviceTransferDispatch(std::size_t bytes, DeviceMemcpyKind kind,
-                                    const void *src, void *dst, void *stream) {
-  return funcKind(bytes, kind, src, dst, static_cast<StreamKind>(stream));
+                                    const void *src, void *dst, void *stream,
+                                    bool non_blocking) {
+  return funcKind(bytes, kind, src, dst, static_cast<StreamKind>(stream),
+                  non_blocking);
 }
 
 /**
@@ -225,12 +228,9 @@ struct BackendOps {
                                                                 ///< buffer to a
                                                                 ///< new size.
   novaStatus_t (*transfer)(std::size_t bytes, DeviceMemcpyKind kind,
-                           const void *src, void *dst,
-                           void *stream); ///< Copies
-                                          ///< memory
-                                          ///< between
-                                          ///< host and
-                                          ///< device.
+                           const void *src, void *dst, void *stream,
+                           bool non_blocking); ///< Copies memory between host
+                                               ///< and device.
   novaStatus_t (*empty_cache)(std::int32_t device_id,
                               std::size_t min_bytes_to_keep); ///< Trims the
                                                               ///< reclaimable
@@ -492,7 +492,8 @@ novaStatus_t deviceResize(deviceBuffer_t *buf, std::size_t new_bytes,
  * @param[out] dst       Destination pointer.
  * @param[in]  kind      Copy direction (@ref TransferKind).
  * @param[in]  bytes     Number of bytes to copy.
- * @param[in]  stream    Optional stream used to order the transfer.
+ * @param[in]  stream       Optional stream used to order the transfer.
+ * @param[in]  non_blocking Skip the host wait on host-involving copies.
  *
  * @return @ref novaStatus_t with @c err == novaSuccess on success.
  *
@@ -505,7 +506,7 @@ novaStatus_t deviceResize(deviceBuffer_t *buf, std::size_t new_bytes,
  * @see hipTransfer()   HIP backend entry point.
  */
 novaStatus_t deviceTransfer(const void *src, void *dst, TransferKind kind,
-                            size_t bytes, void *stream) {
+                            size_t bytes, void *stream, bool non_blocking) {
 
   if (kind != deviceMemcpyHostToDevice && kind != deviceMemcpyDeviceToHost &&
       kind != deviceMemcpyDeviceToDevice) {
@@ -519,7 +520,7 @@ novaStatus_t deviceTransfer(const void *src, void *dst, TransferKind kind,
     return backendUnavailable(device);
   }
   return ops->transfer(bytes, mapCTransfKind2DevMemcpyKind(kind), src, dst,
-                       stream);
+                       stream, non_blocking);
 }
 
 /**

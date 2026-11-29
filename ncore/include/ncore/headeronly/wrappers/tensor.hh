@@ -724,7 +724,7 @@ inline TensorCXX::ScalarRef<type>::operator type() const {
     novaStatus_t st =
         transfer_to(DEVICE_GPU, DEVICE_CPU,
                     tensor_->c_tensor.data.data + (index_ * tensor_->item_size),
-                    &value, sizeof(type));
+                    &value, sizeof(type), false);
     if (st.err != novaSuccess) {
       value = static_cast<type>(0);
     }
@@ -742,7 +742,7 @@ TensorCXX::ScalarRef<type>::operator=(type value) {
     novaStatus_t st =
         transfer_to(DEVICE_CPU, DEVICE_GPU, &value,
                     tensor_->c_tensor.data.data + (index_ * tensor_->item_size),
-                    sizeof(type));
+                    sizeof(type), false);
     // No return channel; a failed transfer leaves the element unchanged
     // and is observable on the next read.
     (void)st;
@@ -781,7 +781,7 @@ inline TensorCXX TensorCXX::to(Device_ device, novaStatus_t &st) noexcept {
     if (st.err != novaSuccess) {
       return out;
     }
-    st = transf_tensor_from_device(&c_tensor, &out.c_tensor);
+    st = transf_tensor_from_device(&c_tensor, &out.c_tensor, false);
     return out;
   } else if (current_device == DEVICE_CPU && device == DEVICE_GPU) {
     TensorCXX out(shape, getDType(), device, c_tensor.requires_grad_, false,
@@ -789,7 +789,7 @@ inline TensorCXX TensorCXX::to(Device_ device, novaStatus_t &st) noexcept {
     if (st.err != novaSuccess) {
       return out;
     }
-    st = transf_tensor_from_host(&c_tensor, &out.c_tensor);
+    st = transf_tensor_from_host(&c_tensor, &out.c_tensor, false);
     return out;
   } else {
     st.err = novaInvalidTransfDirection;
@@ -826,7 +826,7 @@ inline TensorCXX TensorCXX::cuda(novaStatus_t &st) noexcept {
   if (st.err != novaSuccess) {
     return out;
   }
-  st = transf_tensor_from_host(&c_tensor, &out.c_tensor);
+  st = transf_tensor_from_host(&c_tensor, &out.c_tensor, false);
   return out;
 }
 

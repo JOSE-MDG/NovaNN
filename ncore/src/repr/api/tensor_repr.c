@@ -111,7 +111,7 @@ static inline novaStatus_t render_owned(const Tensor *ten,
      * `DEVICE_GPU`.
      */
     rten.device = DEVICE_CPU;
-    st = transf_tensor_from_device(ten, &rten);
+    st = transf_tensor_from_device(ten, &rten, false);
     if (st.err != novaSuccess) {
       goto fail_shadow;
     }

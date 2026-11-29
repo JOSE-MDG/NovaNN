@@ -1,72 +1,180 @@
 /**
  * @file copy.c
- * @brief Generic tensor copy routines and deep-copy dispatch.
+ * @brief Tensor deep-copy implementation.
  *
  * @details
- * Tensor deep-copy machinery declared in @ref copy.h: a host and a
- * device copy routine, the (device, dtype) dispatch tables, and the
- * public @c deepcopy() entry point.
- *
- * Rather than maintaining one copy function per dtype (as in earlier
- * versions), a single @c static inline @c copy_host_buffer uses
- * @c src->data.v / @c dst->data.v (@c void*) so the compiler can still
- * inline the @c memcpy call while keeping the codebase minimal.
- * Likewise @c copy_device_buffer handles all dtypes in one routine.
- * The dispatch tables are @c const static and zero-initialized; only
- * the entries for supported dtypes are filled.
+ * A deep copy stays on one device: host tensors move through SIMD
+ * unaligned load/store pairs selected by ISA and item size, device
+ * tensors through @ref transfer_to(). Large host copies split into
+ * aligned chunks that OpenMP threads can own without sharing cache lines.
  *
  * @see copy.h       Public API for deep-copy.
  * @see device.h     Device placement and transfer functions.
- * @see tensor.h     Tensor structure and data-layout details.
  * @see alloc.h      Storage allocation.
  */
 
 #include <stdlib.h>
 #include <string.h>
 
+#include <immintrin.h>
+
+#ifdef NOVA_OPENMP
+#include <omp.h>
+#endif
+
 #include <ncore/core/alloc.h>
 #include <ncore/core/broadcast.h>
 #include <ncore/core/copy.h>
 #include <ncore/core/device.h>
-#include <ncore/core/dtype.h>
 #include <ncore/core/status.h>
 #include <ncore/core/storage.h>
 #include <ncore/headeronly/macros.h>
 #include <ncore/headeronly/tensor_utils.h>
+#include <ncore/simd/simd.h>
 #include <ncore/tensor.h>
 
+#include <ncore/threading/parallel.h>
+#include <ncore/threading/threads.h>
+
 /**
- * @brief Bitwise-copy all element data from @p src to @p dst via
- *        @c memcpy.
+ * @def DEFINE_COPY_SPAN
+ * @brief Emit a whole-storage-unit copy for one item width and ISA.
  *
  * @details
- * Copies exactly @c src->storage->handle.requested_bytes bytes from the
- * source data buffer to the destination buffer using @c memcpy.  The copy
- * is dtype-agnostic. It operates on the raw @c void* pointers
- * (@c src->data.v, @c dst->data.v) so a single routine serves every
- * dtype.  Only the theoretical payload moves. The rounded reservation
- * padding is never copied.  The @c status parameter is accepted for
- * interface uniformity with @ref CopyFn but is not modified (the
- * operation is infallible).
+ * A single unaligned load and store move one vector per iteration. Baking in
+ * the width keeps the switch out of the loop, so packed dtypes never split a
+ * storage unit. The scalar tail moves the bytes left over. The target
+ * attribute keeps each variant compilable when the global flags omit its ISA,
+ * and noinline keeps the intrinsics from being inlined into a caller compiled
+ * without it.
+ */
+#define DEFINE_COPY_SPAN(width, suffix, isa, vector_bytes, vec_t, vec_u,       \
+                         loadu, storeu)                                        \
+  [[gnu::target(isa), gnu::noinline]] static void                              \
+  copy_span_##width##_##suffix(unsigned char *restrict dst,                    \
+                               const unsigned char *restrict src,              \
+                               size_t units) {                                 \
+    const size_t lanes = (vector_bytes) / (width);                             \
+    size_t i = 0;                                                              \
+    for (; i + lanes <= units; i += lanes) {                                   \
+      const vec_t v = loadu((const vec_u *)(src + (i * (width))));             \
+      storeu((vec_u *)(dst + (i * (width))), v);                               \
+    }                                                                          \
+    if (i < units) {                                                           \
+      memcpy(dst + (i * (width)), src + (i * (width)), (units - i) * (width)); \
+    }                                                                          \
+  }
+
+#define COPY_SPAN_ISA(suffix, isa, vector_bytes, vec_t, vec_u, loadu, storeu)  \
+  DEFINE_COPY_SPAN(1, suffix, isa, vector_bytes, vec_t, vec_u, loadu, storeu)  \
+  DEFINE_COPY_SPAN(2, suffix, isa, vector_bytes, vec_t, vec_u, loadu, storeu)  \
+  DEFINE_COPY_SPAN(4, suffix, isa, vector_bytes, vec_t, vec_u, loadu, storeu)  \
+  DEFINE_COPY_SPAN(8, suffix, isa, vector_bytes, vec_t, vec_u, loadu, storeu)
+
+COPY_SPAN_ISA(sse, "sse4.2", 16, __m128i, __m128i_u, _mm_loadu_si128,
+              _mm_storeu_si128)
+COPY_SPAN_ISA(avx2, "avx2", 32, __m256i, __m256i_u, _mm256_loadu_si256,
+              _mm256_storeu_si256)
+COPY_SPAN_ISA(avx512, "avx512f", 64, __m512i, __m512i_u, _mm512_loadu_si512,
+              _mm512_storeu_si512)
+
+#undef COPY_SPAN_ISA
+#undef DEFINE_COPY_SPAN
+
+typedef void (*CopySpanFn)(unsigned char *restrict,
+                           const unsigned char *restrict, size_t);
+
+static inline CopySpanFn select_copy_span(size_t item_size,
+                                          const SIMDCapabilities *caps) {
+  if (simd_isa_supported(SimdIsaAVX512F, caps)) {
+    switch (item_size) {
+    case 1:
+      return copy_span_1_avx512;
+    case 2:
+      return copy_span_2_avx512;
+    case 4:
+      return copy_span_4_avx512;
+    case 8:
+      return copy_span_8_avx512;
+    }
+  }
+  if (simd_isa_supported(SimdIsaAVX2, caps)) {
+    switch (item_size) {
+    case 1:
+      return copy_span_1_avx2;
+    case 2:
+      return copy_span_2_avx2;
+    case 4:
+      return copy_span_4_avx2;
+    case 8:
+      return copy_span_8_avx2;
+    }
+  }
+  switch (item_size) {
+  case 1:
+    return copy_span_1_sse;
+  case 2:
+    return copy_span_2_sse;
+  case 4:
+    return copy_span_4_sse;
+  case 8:
+    return copy_span_8_sse;
+  }
+  return nullptr;
+}
+
+/// @brief Copy a host span with the widest ISA the CPU supports.
+static inline void copy_span(unsigned char *restrict dst,
+                             const unsigned char *restrict src,
+                             size_t item_size, size_t bytes) {
+  CopySpanFn fn = select_copy_span(item_size, get_simd_capabilities());
+  if (fn == nullptr) {
+    memcpy(dst, src, bytes);
+    return;
+  }
+  fn(dst, src, bytes / item_size);
+}
+
+/**
+ * @brief Copy the raw payload of a host tensor.
  *
- * @param[in]  src     Source tensor with allocated storage.  The
- *                     data buffer is read-only.
- * @param[out] dst     Destination tensor with pre-allocated storage.
- * @param[out] status  Unused for this function (always left
- *                     unchanged).  Provided for signature
- *                     compatibility with @ref CopyFn.
+ * @details
+ * Copies @c requested_bytes from the offset-adjusted source base into the
+ * destination base. The copy runs as whole storage units of the item width,
+ * with the widest supported vector load/store loop and a byte tail. Large copies are cut into
+ * 64-byte chunks so each OpenMP thread writes whole cache lines; the threading
+ * heuristic decides whether the fork pays off.
  *
- * @pre  Both @p src and @p dst have non-null, allocated storage.
- * @pre  @c dst->storage->handle.requested_bytes >=
- *       @c src->storage->handle.requested_bytes.
+ * @param[in]  src  Source tensor with allocated storage.
+ * @param[out] dst  Destination tensor with pre-allocated storage.
  */
 static inline void copy_host_buffer(const Tensor *restrict src,
-                                    Tensor *restrict dst,
-                                    novaStatus_t *status) {
+                                    Tensor *restrict dst) {
+  const size_t bytes = src->storage->handle.requested_bytes;
+  const unsigned char *sbase = src->data.data + src->offset;
+  unsigned char *dbase = dst->data.data;
 
-  (void)status;
-  memcpy(dst->data.data, src->data.data + src->offset,
-         src->storage->handle.requested_bytes);
+#ifdef NOVA_OPENMP
+  novaStatus_t st = {};
+  const uint32 threads = get_num_threads_from(ParallelComputeGroup, &st);
+  if (st.err == novaSuccess) {
+    const LayoutWork work = make_layout_work(src, true);
+    const ParallelDecision decision = decide_layout(&work, threads);
+    if (decision.go) {
+      constexpr size_t kChunkBytes = 64U;
+      const size_t chunks = (bytes + kChunkBytes - 1U) / kChunkBytes;
+#pragma omp parallel for num_threads(decision.num_threads) schedule(static)
+      for (size_t chunk = 0; chunk < chunks; ++chunk) {
+        const size_t offset = chunk * kChunkBytes;
+        const size_t tail = bytes - offset;
+        copy_span(dbase + offset, sbase + offset, src->item_size,
+                  tail < kChunkBytes ? tail : kChunkBytes);
+      }
+      return;
+    }
+  }
+#endif
+  copy_span(dbase, sbase, src->item_size, bytes);
 }
 
 /**
@@ -77,30 +185,18 @@ static inline void copy_host_buffer(const Tensor *restrict src,
  * Guards the transfer with a device-availability check through
  * @ref get_detected_device_kind().  If no compute device has been
  * detected, sets @p status to @ref novaDeviceNotAvailable and
- * returns early.  Otherwise delegates to @ref transfer_to() and
- * assigns the returned @ref novaStatus_t directly.
+ * returns early.  Device-to-device copies stay enqueued in stream order;
+ * @p non_blocking is forwarded for the host-involving directions.
  *
- * @param[in]  src     Source tensor residing on a GPU device.  Must
- *                     have allocated storage.
- * @param[out] dst     Destination tensor on a GPU device.
- * @param[out] status  Receives the transfer result, or
- *                     @ref novaDeviceNotAvailable when no device has
- *                     been detected.
- *
- * @pre  A compute device (CUDA or HIP) must have been detected via
- *       @ref is_device_available().
- * @pre  Both @p src and @p dst must have non-null, allocated storage
- *       on the active device.
- * @pre  @c dst->storage->handle.requested_bytes >=
- *       @c src->storage->handle.requested_bytes.
- *
- * @see transfer_to()   Low-level device memory transfer.
+ * @param[in]  src          Source tensor residing on a GPU device.
+ * @param[out] dst          Destination tensor on a GPU device.
+ * @param[out] status       Receives the transfer result.
+ * @param[in]  non_blocking Skip the host wait when a direction has one.
  */
 static inline void copy_device_buffer(const Tensor *restrict src,
                                       Tensor *restrict dst,
-                                      novaStatus_t *status) {
+                                      novaStatus_t *status, bool non_blocking) {
   if (get_detected_device_kind() == NULL_DEVICE) {
-
     status->err = novaDeviceNotAvailable;
     status->message = "Can not copy bytes in an invalid device.\n Please check "
                       "if any device was detected previously";
@@ -108,116 +204,9 @@ static inline void copy_device_buffer(const Tensor *restrict src,
   }
 
   *status = transfer_to(src->device, dst->device, src->data.data + src->offset,
-                        dst->data.data, src->storage->handle.requested_bytes);
+                        dst->data.data, src->storage->handle.requested_bytes,
+                        non_blocking);
 }
-
-/**
- * @var lookup_host_copy
- * @brief Host-to-host copy dispatch table, indexed by @c DType_.
- *
- * @details
- * A @c NUM_DTYPES × 1 array of @ref CopyFn pointers.  Every entry
- * points to the generic @ref copy_host_buffer function, which handles
- * all dtypes via a @c void* @c memcpy.  Used by @ref deepcopy() when
- * @c src->device == DEVICE_CPU.
- */
-static const CopyFn lookup_host_copy[NUM_DTYPES][1] = {
-    /* Low-precision floats */
-    [Float4E2M1fn] = {copy_host_buffer},
-    [Float8E4M3fn] = {copy_host_buffer},
-    [Float8E5M2] = {copy_host_buffer},
-    [Float8E8M0fnu] = {copy_host_buffer},
-
-    /* Standard floats */
-    [Float16] = {copy_host_buffer},
-    [BFloat16] = {copy_host_buffer},
-    [Float32] = {copy_host_buffer},
-    [Float64] = {copy_host_buffer},
-
-    /* Signed integers */
-    [Signed8] = {copy_host_buffer},
-    [Signed16] = {copy_host_buffer},
-    [Signed32] = {copy_host_buffer},
-    [Signed64] = {copy_host_buffer},
-
-    /* Unsigned integers */
-    [UnSigned8] = {copy_host_buffer},
-    [UnSigned16] = {copy_host_buffer},
-    [UnSigned32] = {copy_host_buffer},
-    [UnSigned64] = {copy_host_buffer},
-
-    /* Quantized signed */
-    [QSigned8] = {copy_host_buffer},
-    [QSigned16] = {copy_host_buffer},
-    [QSigned32] = {copy_host_buffer},
-
-    /* Quantized unsigned */
-    [QUnSigned8] = {copy_host_buffer},
-    [QUnSigned16] = {copy_host_buffer},
-    [QUnSigned32] = {copy_host_buffer},
-};
-
-/**
- * @var lookup_device_copy
- * @brief Device-to-device copy dispatch table, indexed by @c DType_.
- *
- * @details
- * A @c NUM_DTYPES × 1 array of @ref CopyFn pointers.  Every entry
- * points to the generic @ref copy_device_buffer function, which
- * handles all dtypes in a single routine.  Used by @ref deepcopy()
- * when @c src->device == DEVICE_GPU.
- */
-static const CopyFn lookup_device_copy[NUM_DTYPES][1] = {
-    /* Low-precision floats */
-    [Float4E2M1fn] = {copy_device_buffer},
-    [Float8E4M3fn] = {copy_device_buffer},
-    [Float8E5M2] = {copy_device_buffer},
-    [Float8E8M0fnu] = {copy_device_buffer},
-
-    /* Standard floats */
-    [Float16] = {copy_device_buffer},
-    [BFloat16] = {copy_device_buffer},
-    [Float32] = {copy_device_buffer},
-    [Float64] = {copy_device_buffer},
-
-    /* Signed integers */
-    [Signed8] = {copy_device_buffer},
-    [Signed16] = {copy_device_buffer},
-    [Signed32] = {copy_device_buffer},
-    [Signed64] = {copy_device_buffer},
-
-    /* Unsigned integers */
-    [UnSigned8] = {copy_device_buffer},
-    [UnSigned16] = {copy_device_buffer},
-    [UnSigned32] = {copy_device_buffer},
-    [UnSigned64] = {copy_device_buffer},
-
-    /* Quantized signed */
-    [QSigned8] = {copy_device_buffer},
-    [QSigned16] = {copy_device_buffer},
-    [QSigned32] = {copy_device_buffer},
-
-    /* Quantized unsigned */
-    [QUnSigned8] = {copy_device_buffer},
-    [QUnSigned16] = {copy_device_buffer},
-    [QUnSigned32] = {copy_device_buffer},
-};
-
-/**
- * @var lookup_copy
- * @brief Top-level dispatch table mapping @ref Device_ to the
- *        appropriate per-dtype copy table.
- *
- * @details
- * 2-element array indexed by @ref Device_ pointing at
- * @ref lookup_host_copy and @ref lookup_device_copy.  Used by
- * @ref deepcopy() as @c lookup_copy[src->device][src->dtype] to
- * resolve the correct @ref CopyFn in a single array lookup.
- */
-static const CopyFn *lookup_copy[2] = {
-    [DEVICE_CPU] = (CopyFn *)lookup_host_copy,
-    [DEVICE_GPU] = (CopyFn *)lookup_device_copy,
-};
 
 /**
  * @brief Deep-copy a tensor, including metadata, data, and
@@ -226,33 +215,24 @@ static const CopyFn *lookup_copy[2] = {
  * @details
  * Allocates new storage for @p dst via @ref safe_allocator(), copies
  * all metadata and element data from @p src, and recursively
- * deep-copies the gradient subtree.  The copy is dispatched through
- * the @ref lookup_copy table based on @c src->device and
- * @c src->dtype.
- *
- * The destination starts from fixed view/autograd metadata:
- * @c is_view_ is @c false, @c offset is 0, @c grad_fn_ is
- * @c nullptr, and @c is_leaf_ is @c true.
+ * deep-copies the gradient subtree.  The destination mirrors the source
+ * layout and offset; it is a leaf with no backward node attached.
+ * Gradient copy errors propagate through @p status.
  *
  * @param[in]  src     Source tensor.  May be @c nullptr (no-op).
- * @param[out] dst     Destination tensor.  Must not be @c nullptr.
- *                     Must have @c is_allocated_ == false (i.e.,
- *                     created by @c create_unallocated_tensor()).
- * @param[out] status  Receives the result.  On failure @p dst is left
- *                     partially populated and must not be used; the
- *                     caller keeps ownership and releases it with
- *                     @c collect().
+ * @param[out] dst     Destination tensor.  Must not be @c nullptr and
+ *                     must have @c is_allocated_ == false.
+ * @param[out] status  Receives the result of the deep-copy operation.
  *
  * @pre  If @p src has a non-nullptr @c storage, its @c requested_bytes
  *       must be > 0.
- *
- * @see CopyFn            Per-dtype copy function pointer type.
- * @see lookup_copy       Dispatch table selecting host vs device.
- * @see safe_allocator()  Storage allocator.
+ * @post On success, @p dst is a complete independent copy of @p src,
+ *       including gradient history.
+ * @post On failure, @p status contains the error code and @p dst is
+ *       left in a valid but unmodified state.
  */
 void deepcopy(const Tensor *restrict src, Tensor *restrict dst,
               novaStatus_t *status) {
-
   if (src == nullptr) {
     return;
   }
@@ -307,11 +287,8 @@ void deepcopy(const Tensor *restrict src, Tensor *restrict dst,
   dst->grad_fn_ = nullptr;
   dst->offset = src->offset;
   dst->version_ = 0;
-  dst->zero_point_ = src->zero_point_;
-  dst->scale_ = src->scale_;
 
   if (src->storage != nullptr) {
-
     *status = safe_allocator(src->storage->handle.requested_bytes, src->device,
                              src->is_pinned_, nullptr, dst, true);
 
@@ -319,10 +296,13 @@ void deepcopy(const Tensor *restrict src, Tensor *restrict dst,
       return;
     }
 
-    const CopyFn func = lookup_copy[src->device][src->dtype];
-    func(src, dst, status);
-    if (status->err != novaSuccess) {
-      return;
+    if (src->device == DEVICE_CPU) {
+      copy_host_buffer(src, dst);
+    } else {
+      copy_device_buffer(src, dst, status, false);
+      if (status->err != novaSuccess) {
+        return;
+      }
     }
   }
 

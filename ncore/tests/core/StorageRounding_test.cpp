@@ -573,14 +573,14 @@ TEST(StorageRounding, PinnedSmallTierRoundTrip) {
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   Tensor dv = dev.getCTensor();
 
-  st = transf_tensor_from_host(&hv, &dv);
+  st = transf_tensor_from_host(&hv, &dv, false);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
 
   TensorCXX back({63}, UnSigned8, DEVICE_CPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   Tensor bv = back.getCTensor();
 
-  st = transf_tensor_from_device(&dv, &bv);
+  st = transf_tensor_from_device(&dv, &bv, false);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
 
   tests::tensor::expectBytesEqual(hv.data.data, bv.data.data,
@@ -610,7 +610,7 @@ TEST(StorageRounding, ReprShadowUsesTheoretical) {
   EXPECT_EQ(dv.storage->handle.requested_bytes, size_t{128});
   EXPECT_EQ(dv.storage->handle.bytes, size_t{512});
 
-  st = transf_tensor_from_host(&hv, &dv);
+  st = transf_tensor_from_host(&hv, &dv, false);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
 
   char *out = nullptr;

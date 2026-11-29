@@ -394,7 +394,7 @@ inline GeneratorCXX GeneratorCXX::clone() const {
 
 inline novaStatus_t GeneratorCXX::drain(const void *device) {
   uint8_t probe = 0;
-  return transfer_to(DEVICE_GPU, DEVICE_CPU, device, &probe, 1);
+  return transfer_to(DEVICE_GPU, DEVICE_CPU, device, &probe, 1, false);
 }
 
 } // namespace ncore::wrappers

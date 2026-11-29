@@ -1,36 +1,20 @@
 /**
  * @file HipIO.hpp
- * @brief HIP data transfer function for host-to-device,
- * device-to-host, and device-to-device copies.
+ * @brief HIP host/device memcpy entry point.
  *
  * @details
- * Declares the single memcpy function @ref hipTransfer that
- * handles all copy directions via a @ref DeviceMemcpyKind tag.
- * Transfers use @c hipMemcpyAsync everywhere: caller-stream copies
- * chain with no synchronization, and the null path runs on the device
- * engine stream, draining it before returning.
+ * Every copy is enqueued with @c hipMemcpyAsync. Host-involving copies can
+ * additionally wait on the stream that ordered the transfer; device-to-device
+ * copies never wait because the copy stays ordered in the stream, and a later
+ * host-facing copy observes it. A null stream selects the device engine
+ * stream, which the backend owns and never destroys.
  *
- * With @p stream null the copy enqueues on the device engine stream
- * and @ref hipTransfer blocks on @c hipStreamSynchronize, so the
- * caller observes every operation already enqueued there.  No private
- * stream is created per transfer: rocclr silently cancels a pending
- * null-stream kernel at @c hipStreamCreate, and a non-blocking work
- * stream never drains the null queue.
+ * No private stream is created per transfer: rocclr drops a pending
+ * null-stream kernel when a stream is created, so every operation this backend
+ * enqueues goes through the engine stream or a caller stream.
  *
- * Errors from @c hipMemcpyAsync and @c hipStreamSynchronize are
- * mapped to @ref novaStatus_t codes via @ref mapError2Status.
- * @ref hipTransfer is safe to call from multiple threads:
- * the engine path serializes through the device engine stream, and HIP
- * runtime calls are thread-safe.
- *
- * This header is the HIP counterpart of @c CudaIO.hpp with an
- * identical API surface; the dispatch layer in @c ffi.cpp selects
- * between CUDA and HIP at runtime.
- *
- * @see HipIO.cpp        Implementation of the transfer function.
- * @see HipAllocator.hpp HIP memory allocation operations.
- * @see common.hh        Shared error-mapping and stream helpers.
- * @see ffi.hpp          Device-agnostic FFI layer that wraps these.
+ * @see HipIO.cpp  Implementation.
+ * @see ffi.hpp    Device-agnostic wrapper.
  */
 
 #pragma once
@@ -43,47 +27,29 @@
 #include <ncore/memory/ffi.hpp>
 
 /**
- * @brief Copy memory between host and device (or device to device).
+ * @brief Copy bytes between host and device memory on HIP.
  *
  * @details
- * Performs a memory transfer using @c hipMemcpyAsync on the device
- * engine stream when @p stream is null, blocking until that stream
- * drains before returning, or enqueued on @p stream with no
- * synchronization when given.  The transfer direction is determined
- * by @p kind.
+ * Enqueues a @c hipMemcpyAsync on @p stream, or on the device engine stream
+ * when @p stream is null. Host-to-device and device-to-host copies wait on
+ * that stream before returning unless @p non_blocking is true. Device-to-device
+ * copies ignore @p non_blocking and never wait: the stream supplies ordering,
+ * and a later device-to-host copy on the same stream observes them.
  *
- * @param[in]  bytes     Number of bytes to copy.
- * @param[in]  kind      Copy direction (@ref DeviceMemcpyKind).
- * @param[in]  src       Source pointer (host or device memory).
- * @param[out] dst       Destination pointer (host or device memory).
- * @param[in]  stream    Caller stream for chaining, or null to select
- *                       the device engine stream.
+ * With pageable host memory HIP performs the copy synchronously even with
+ * @p non_blocking true. A pinned source that is mutated after enqueue can
+ * change what the device receives.
  *
- * @return @ref HIP_OK on success, or a @ref novaStatus_t with
- *         a non-zero error and a descriptive message.
+ * @param[in]  bytes         Number of bytes to copy.
+ * @param[in]  kind          Copy direction.
+ * @param[in]  src           Source pointer.
+ * @param[out] dst           Destination pointer.
+ * @param[in]  stream        Caller stream, or null for the device engine stream.
+ * @param[in]  non_blocking  Skip the host wait on host-involving copies.
  *
- * @pre  @p bytes must be greater than zero.
- * @pre  @p src and @p dst must point to valid memory regions of at
- *       least @p bytes.
- * @pre  @p kind must match the actual memory types of @p src
- *       and @p dst (e.g., host pointer for H2D source).
- * @pre  @p src and @p dst must not overlap.
- *
- * @post On success with @p stream == null, @p dst contains
- *       @p bytes copied from @p src.
- * @post On success with @p stream != null, the copy is ordered in
- *       @p stream after this call returns.
- *
- * @warning With @p stream != null there is no synchronization: the
- *          destination must not be read before @p stream passes this
- *          point.
- *
- * @note With pageable host memory @c hipMemcpyAsync internally
- *       stages through a pinned buffer; page-locked pointers avoid
- *       that extra hop.
- *
- * @see deviceMemcpy()  Device-agnostic wrapper that calls this.
+ * @return Status from the enqueue or from the wait.
  */
 novaStatus_t hipTransfer(std::size_t bytes, DeviceMemcpyKind kind,
                          const void *src, void *dst,
-                         hipStream_t stream = nullptr);
+                         hipStream_t stream = nullptr,
+                         bool non_blocking = false);
