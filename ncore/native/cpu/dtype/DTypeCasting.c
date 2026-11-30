@@ -124,11 +124,10 @@
  */
 #define REMAINING_SATURATE(i, size, d, s, srctype, dsttype, dmin, dmax)        \
   {                                                                            \
-    _Static_assert(                                                            \
-        !__builtin_types_compatible_p(srctype, uint64),                        \
-        "REMAINING_SATURATE: srctype=uint64 is unsafe (the (int64) "           \
-        "intermediate overflows for values > INT64_MAX); use "                 \
-        "REMAINING_SATURATE_U64 instead");                                     \
+    static_assert(!__builtin_types_compatible_p(srctype, uint64),              \
+                  "REMAINING_SATURATE: srctype=uint64 is unsafe (the (int64) " \
+                  "intermediate overflows for values > INT64_MAX); use "       \
+                  "REMAINING_SATURATE_U64 instead");                           \
     for (; (i) < (size); ++(i)) {                                              \
       int64 _v = (int64)(s)[i];                                                \
       (d)[i] =                                                                 \
