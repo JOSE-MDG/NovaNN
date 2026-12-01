@@ -1,35 +1,20 @@
 # Codex
 
-`https://learn.chatgpt.com/docs/agent-configuration/subagents` — re-fetch before generating.
+Docs checked 2026-11-30: https://developers.openai.com/codex/agent-configuration/subagents/
 
-Project agents: `.codex/agents/<name>.toml`. One file per agent, standalone TOML.
-
-## Required
-
-```toml
-name = "code-mapper"
-description = "Read-only explorer for locating code paths."
-developer_instructions = """
-Map the code that owns the failing flow. Identify entry points before editing.
-"""
-```
-
-`name` should match the filename. Missing any of the three → not loaded.
-
-## Optional
-
-`sandbox_mode` (`read-only` / `workspace-write` / `danger-full-access`), `model`, `model_reasoning_effort`, `[mcp_servers.*]`, `[[skills.config]]`.
-
-Project settings go in `.codex/config.toml` under `[agents]` (`enabled`, `max_concurrent_threads_per_session`). Don't confuse `.codex/agents/*.toml` with `AGENTS.md` — the latter is project instructions, not agents.
-
-## Example
+Project agents: `.codex/agents/<name>.toml`, one file per agent. Required fields are `name`, `description` and `developer_instructions`. A file missing any of them is not loaded.
 
 ```toml
 name = "reviewer"
-description = "PR reviewer focused on correctness, security and missing tests."
-sandbox_mode = "read-only"
+description = "PR reviewer focused on correctness and missing tests."
 developer_instructions = """
-Review like an owner. Prioritize correctness, security and test gaps.
-Cite file:line, include reproduction steps when possible.
+Review like an owner. Prioritize correctness and test gaps.
+Cite file:line. Do not edit files.
 """
 ```
+
+Custom agents inherit the parent's permissions, provider and MCP servers. A custom agent file cannot tighten them. Fields such as `sandbox_mode`, `approval_policy`, `model_provider` and `mcp_servers` placed in the file do not override parent configuration, so do not emit `sandbox_mode` here. To reduce capabilities use `[features]` keys such as `shell_tool = false`, `skills.config` or `skills.bundled.enabled = false`.
+
+Optional model fields: `model`, `model_reasoning_effort`, `model_reasoning_summary`, `model_verbosity`. Project-wide subagent settings live in `.codex/config.toml` under `[agents]`.
+
+Do not confuse `.codex/agents/*.toml` with `AGENTS.md`, which is project instruction discovery (nearest file wins, 32 KiB default cap).

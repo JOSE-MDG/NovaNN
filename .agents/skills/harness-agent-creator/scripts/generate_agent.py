@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Annotated
@@ -63,25 +64,21 @@ def render_claude(spec: dict) -> str:
 
 
 def render_opencode(spec: dict) -> str:
-    """Render .opencode/agents/<name>.md."""
+    """Render .opencode/agents/<name>.md with native V2 permissions."""
     desc = spec["description"].strip().replace('"', '\\"')
     body = spec.get("body", "").strip()
-    perm = spec.get("tools_needed", {}).get("opencode")
+    rules = spec.get("tools_needed", {}).get("opencode_permissions")
+    if not rules:
+        raise ValueError("spec missing tools_needed.opencode_permissions")
     mode = spec.get("opencode_mode", "subagent")
-    lines = ["---", f'description: "{desc}"', f"mode: {mode}"]
-    if perm:
-        lines.append("permission:")
-        for k, v in perm.items():
-            if isinstance(v, dict):
-                lines.append(f"  {k}:")
-                for kk, vv in v.items():
-                    lines.append(
-                        f'    "{kk}": {vv}'
-                        if " " in kk or "*" in kk
-                        else f"    {kk}: {vv}"
-                    )
-            else:
-                lines.append(f"  {k}: {v}")
+    lines = ["---", f'description: "{desc}"', f"mode: {mode}", "permissions:"]
+    for rule in rules:
+        effect = rule.get("effect")
+        if effect not in {"allow", "ask", "deny"}:
+            raise ValueError(f"invalid permission effect {effect!r}")
+        lines.append(f"  - action: {json.dumps(rule['action'])}")
+        lines.append(f"    resource: {json.dumps(rule['resource'])}")
+        lines.append(f"    effect: {effect}")
     for k, v in spec.get("opencode_extra", {}).items():
         if isinstance(v, dict):
             lines.append(f"{k}:")
@@ -98,12 +95,10 @@ def render_codex(spec: dict) -> str:
     name = spec["name"]
     desc = spec["description"].strip()
     body = spec.get("body", "").strip()
-    sandbox = spec.get("tools_needed", {}).get("codex_sandbox", "read-only")
     safe_body = body.replace('"""', '\\"\\"\\"')
     lines = [
         f'name = "{name}"',
         f'description = "{desc.replace(chr(34), chr(92) + chr(34))}"',
-        f'sandbox_mode = "{sandbox}"',
         'developer_instructions = """',
         safe_body,
         '"""',
@@ -135,11 +130,11 @@ def render_github(spec: dict) -> str:
     if not hint:
         # sensible defaults per agent name
         defaults = {
-            "test-integrity": "A test file or directory to audit, e.g. 'audit ncore/tests/dtypeCasting' or 'review tests for tensor creation'",
-            "build-integrity": "A CMake file, preset, or build log to audit, e.g. 'audit CMakePresets.json' or 'review ncore/tests/CMakeLists.txt'",
-            "implementation-review": "A file, module, or diff to review, e.g. 'review ncore/src/core/tensor.c' or 'audit SIMD kernels after refactor'",
+            "test-integrity": "A test file or directory to audit",
+            "build-integrity": "A CMake file, preset or build log to audit",
+            "implementation-review": "A file, module or diff to review",
         }
-        hint = defaults.get(name, "A file, module, or diff to review")
+        hint = defaults.get(name, "A file, module or diff to review")
     # escape double quotes in hint
     hint_esc = hint.replace('"', '\\"')
     lines = [
@@ -171,13 +166,21 @@ RENDERERS = {
 @app.command()
 def generate(
     spec: Annotated[
-        Path,
+        Path | None,
         typer.Option(
             "--spec",
-            help="Path to agent-spec.yaml",
+            help="Path to one spec YAML",
             show_default=False,
         ),
-    ],
+    ] = None,
+    spec_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--spec-dir",
+            help="Directory with one spec YAML per agent",
+            show_default=False,
+        ),
+    ] = None,
     harnesses: Annotated[
         str,
         typer.Option(
@@ -200,7 +203,26 @@ def generate(
         ),
     ] = False,
 ) -> None:
-    """Generate harness agents from spec YAML."""
+    """Generate harness agents from one spec or a directory of specs."""
+    if spec_dir is not None:
+        if not spec_dir.is_dir():
+            typer.echo(f"spec directory not found: {spec_dir}", err=True)
+            raise typer.Exit(code=2)
+        specs = sorted(spec_dir.glob("*.yaml"))
+        if not specs:
+            typer.echo(f"no specs found in {spec_dir}", err=True)
+            raise typer.Exit(code=2)
+        for one in specs:
+            generate(
+                spec=one,
+                harnesses=harnesses,
+                out=out,
+                dry_run=dry_run,
+            )
+        return
+    if spec is None:
+        typer.echo("provide --spec or --spec-dir", err=True)
+        raise typer.Exit(code=2)
     try:
         data = load_spec(spec)
     except ValueError as exc:

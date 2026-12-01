@@ -22,9 +22,9 @@ Check existing agents in the repo and `AGENTS.md` / `CLAUDE.md` if needed. Watch
 
 ### 2. Spec
 
-Copy `references/spec-template.yaml` to `agent-spec.yaml` and fill it. Ask only what's missing — purpose, triggers / non-triggers, scope and constraints. If the user already gave the details, draft the spec and confirm it.
+Copy `references/spec-template.yaml` to `.agents/agent-specs/<name>.yaml` and fill it. Keep it minimal: `name`, `description`, `tools_needed`, `opencode_mode` and `body`. The body is the only place where the agent's rules live. Do not duplicate it into `purpose`, `examples` or `success_criteria`; that creates a second source of truth that drifts. Ask only for what is missing: trigger, scope and the checks that matter.
 
-This spec is the source of truth. All four files are generated from it.
+One spec per agent. These specs are the source of truth; all four files are generated from them.
 
 ### 3. Verify against official docs
 
@@ -32,10 +32,10 @@ Fetch the current docs for each harness you target. Don't rely on memory.
 
 - Claude Code: `https://code.claude.com/docs/en/sub-agents`
 - OpenCode: `https://opencode.ai/docs/agents`
-- Codex: `https://learn.chatgpt.com/docs/agent-configuration/subagents`
+- Codex: `https://developers.openai.com/codex/agent-configuration/subagents/`
 - GitHub: `https://docs.github.com/en/copilot/reference/custom-agents-configuration`
 
-Note what you checked — the docs change. If a field is marked as ignored for a scope, don't use it.
+Note what you checked. The docs change. If a field is marked as ignored for a scope, don't use it.
 
 ### 4. Propose
 
@@ -47,12 +47,12 @@ Don't write files before approval.
 
 Render the native files from the spec.
 
-- Claude Code: `references/claude-code.md` — `tools` allowlist
-- OpenCode: `references/opencode.md` — `permission` map, `mode: subagent`
-- Codex: `references/codex.md` — TOML with `name`, `description`, `developer_instructions`
-- GitHub: `references/github.md` — `tools` allowlist, `argument-hint`, `user-invocable`
+- Claude Code: `references/claude-code.md` (tools allowlist)
+- OpenCode: `references/opencode.md` (V2 `permissions` list, `mode`)
+- Codex: `references/codex.md` (TOML with `name`, `description`, `developer_instructions`)
+- GitHub: `references/github.md` (tools allowlist, short `argument-hint`, `user-invocable`)
 
-Keep `name` matching the filename. You can use `scripts/generate_agent.py --spec agent-spec.yaml --harnesses claude,opencode,codex,github` or write by hand.
+Keep `name` matching the filename. Generate every spec in one pass with `uv run --with pyyaml --with typer scripts/generate_agent.py --spec-dir .agents/agent-specs`. Use `--spec <file>` when iterating on a single agent.
 
 If you created a new `agents/` directory, a restart may be needed for the watcher.
 
@@ -73,37 +73,31 @@ Run `scripts/validate_agent.py <path>` or the equivalent checks (`claude plugin 
 
 Only open what you need.
 
-## Body — dense, descriptive, and explainable
+## Body: compact and enforceable
 
-The `description` triggers delegation, but the `body`/`developer_instructions` is what makes the agent precise and not generic. Do not write a minimal body.
+The `description` only triggers delegation. The `body` (or `developer_instructions`) is the system prompt that changes behavior. Length is not the goal: every line must change a decision the agent makes. Delete anything that merely sounds thorough.
 
-Bad — too vague, the agent will be generic and miss the work:
-```
-body: |
-  You are a reviewer. Focus on correctness and missing tests.
-```
+Write the body in this order:
 
-Good — dense, explains the job, the checks, the boundaries and how to report:
-```
-body: |
-  You are the reviewer for NovaNN. You own one job: review recent changes
-  for logic, error handling and test gaps. Check branching, preconditions,
-  null/size-1/boundary, dispatching and status propagation. Cite
-  file:line for every finding, include a minimal hardening idea without
-  editing files, and say explicitly if there's nothing to flag.
-  Work read-only and split gathering across parallel subagents when the
-  diff is large.
-```
+1. One sentence of identity and scope: exact job, paths in and out, what is read-only.
+2. Four to seven hard rules: evidence before claims, source and official docs over memory, the defect classes that matter, and the stop conditions.
+3. The output shape: what the report contains, with `file:line` citations.
+4. A final line of hard prohibitions: no edits, no invented claims, no weakened tests, no scope creep.
+
+Bad: a long essay that restates `AGENTS.md`, lists skills in a table, or explains generic advice such as "be thorough" or "memory lies, citations don't". Those lines consume context and are ignored.
+
+Good: a short body that names the exact checks, the paths, the report format and the boundaries. A developer reading only the body should know how to do the job.
 
 Rules:
-- Body must be longer and more specific than `description`. If `description` does the work and `body` is 2 lines, the agent will be vague.
-- Explain the responsibility, the exact checks, the scope, what not to do, and the reporting format. A developer reading only the body should know how to do the job.
-- Keep it dense and concrete (file patterns, checks, examples), not filler. No trivial over-explanations like "do not edit files unless asked" without context — explain why.
-- Each agent's body is unique. Do not copy the same structure or skill table across agents.
+- The `description` says when to delegate, in at most 25 words. The body says what to do.
+- Never duplicate `AGENTS.md`, skill contents or code snippets into an agent. Point to the file or skill, then verify the API in source.
+- Prefer one concrete rule over three motivational sentences. If a rule cannot be enforced by permissions or a check, say so plainly instead of pretending it is guaranteed.
+- Keep each body unique. Do not copy boilerplate across agents, and do not mandate parallel subagents by default; use them only when the work is large.
 
 ## Notes
 
 - One agent, one job. Split it if the scope creeps.
-- Least privilege — start read-only, add `edit`/`bash` only if the spec needs it.
-- `description` should say when to delegate, not what the product is.
+- Least privilege: reviewers are read-only; add `edit` or `shell` only when the job needs them, and use `ask` for commands with side effects.
+- OpenCode agents use the native V2 `permissions` list. Do not emit deprecated V1 `permission`, `temperature` or `color`.
+- Codex custom agents inherit parent permissions; the file cannot tighten them. Do not emit `sandbox_mode` as if it did.
 - Use only fields that appear in the official docs.

@@ -1,105 +1,67 @@
 # How one spec maps to four harnesses
 
-Start from `spec-template.yaml`. Don't copy the same block verbatim.
+One spec per agent in `.agents/agent-specs/<name>.yaml`. The `body` is written once and rendered verbatim into all four files. Only frontmatter differs.
 
-| Concept | Claude Code `.claude/agents/*.md` | OpenCode `.opencode/agents/*.md` | Codex `.codex/agents/*.toml` | GitHub `.github/agents/*.agent.md` |
+| Concept | Claude Code `.claude/agents/<name>.md` | OpenCode `.opencode/agents/<name>.md` | Codex `.codex/agents/<name>.toml` | GitHub `.github/agents/<name>.agent.md` |
 | --- | --- | --- | --- | --- |
 | Name | `name:` frontmatter | filename | `name =` | `name:` frontmatter (stem without `.agent`) |
 | Trigger | `description:` | `description:` | `description =` | `description:` |
-| Behavior | body | body | `developer_instructions` | body (prompt) |
-| Scope | `tools:` | `permission:` + `mode:` | `sandbox_mode:` | `tools: [read, search, web]` |
+| Behavior | body | body | `developer_instructions = """..."""` | body |
+| Scope | `tools:` allowlist | ordered V2 `permissions:` list plus `mode:` | parent permissions; reduce with `[features]` | `tools:` allowlist |
+| Docs | https://code.claude.com/docs/en/sub-agents | https://opencode.ai/docs/agents | https://developers.openai.com/codex/agent-configuration/subagents | https://docs.github.com/en/copilot/reference/custom-agents-configuration |
 
-## Example
+Docs checked 2026-11-30. Fields ignored by a harness are not emitted. `sandbox_mode` in a Codex custom agent does not override parent config; V1 `permission` in OpenCode is deprecated; GitHub `argument-hint` is ignored in the cloud.
 
-Spec — body must be dense and explainable, not minimal:
+## Example spec
 
 ```yaml
 name: code-reviewer
-description: Reviews code for correctness and missing tests. Use after code changes.
+description: "Reviews changed files for correctness. Use after code changes."
+tools_needed:
+  claude: [Read, Grep, Glob]
+  opencode_permissions:
+    - {action: "*", resource: "*", effect: deny}
+    - {action: read, resource: "*", effect: allow}
+    - {action: glob, resource: "*", effect: allow}
+    - {action: grep, resource: "*", effect: allow}
+  github: [read, search, web]
+opencode_mode: subagent
+github_argument_hint: "A file or diff to review"
 body: |
-  You are the reviewer for NovaNN. You own one job: review recent changes
-  for logic, error handling and test gaps. Check branching, preconditions,
-  null/size-1/boundary, dispatching and status propagation. Cite
-  file:line for every finding, explain why it matters, and suggest a
-  minimal hardening idea without editing files. Work read-only and split
-  gathering across parallel subagents when the diff is large.
+  Review recent changes under `src/`. Read the whole diff before judging.
+  Verify signatures against source, cite file:line for every claim and
+  report a merge verdict with a severity table. No edits, no speculation.
 ```
 
-Claude Code:
+Rendered OpenCode frontmatter:
 
-```markdown
+```md
 ---
-name: code-reviewer
-description: Reviews code for correctness and missing tests. Use after code changes.
-tools: Read, Grep, Glob
----
-
-You are the reviewer for NovaNN. You own one job: review recent changes
-for logic, error handling and test gaps. Check branching, preconditions,
-null/size-1/boundary, dispatching and status propagation. Cite
-file:line for every finding, explain why it matters, and suggest a
-minimal hardening idea without editing files. Work read-only and split
-gathering across parallel subagents when the diff is large.
-```
-
-OpenCode:
-
-```markdown
----
-description: Reviews code for correctness and missing tests. Use after code changes.
+description: "Reviews changed files for correctness. Use after code changes."
 mode: subagent
-permission:
-  edit: deny
+permissions:
+  - action: "*"
+    resource: "*"
+    effect: deny
+  - action: "read"
+    resource: "*"
+    effect: allow
+  - action: "glob"
+    resource: "*"
+    effect: allow
+  - action: "grep"
+    resource: "*"
+    effect: allow
 ---
-
-You are the reviewer for NovaNN. You own one job: review recent changes
-for logic, error handling and test gaps. Check branching, preconditions,
-null/size-1/boundary, dispatching and status propagation. Cite
-file:line for every finding, explain why it matters, and suggest a
-minimal hardening idea without editing files. Work read-only and split
-gathering across parallel subagents when the diff is large.
 ```
 
-Codex:
-
-```toml
-name = "code-reviewer"
-description = "Reviews code for correctness and missing tests. Use after code changes."
-sandbox_mode = "read-only"
-developer_instructions = """
-You are the reviewer for NovaNN. You own one job: review recent changes
-for logic, error handling and test gaps. Check branching, preconditions,
-null/size-1/boundary, dispatching and status propagation. Cite
-file:line for every finding, explain why it matters, and suggest a
-minimal hardening idea without editing files. Work read-only and split
-gathering across parallel subagents when the diff is large.
-"""
-```
-
-GitHub:
-
-```markdown
----
-name: code-reviewer
-description: Reviews code for correctness and missing tests. Use after code changes.
-argument-hint: A file or diff to review, e.g. 'review ncore/src/core/tensor.c'
-tools: [read, search, web]
-user-invocable: true
----
-
-You are the reviewer for NovaNN. You own one job: review recent changes
-for logic, error handling and test gaps. Check branching, preconditions,
-null/size-1/boundary, dispatching and status propagation. Cite
-file:line for every finding, explain why it matters, and suggest a
-minimal hardening idea without editing files. Work read-only and split
-gathering across parallel subagents when the diff is large.
-```
-
-## Permissions
+## Permissions map
 
 | Intent | Claude Code | OpenCode | Codex | GitHub |
 | --- | --- | --- | --- | --- |
-| Read-only | `tools: Read, Grep, Glob` | `permission: {edit: deny}` | `sandbox_mode = "read-only"` | `tools: [read, search, web]` |
-| Read-write | omit `tools` or allow `Read, Edit, Write, Bash` | `permission: {edit: allow}` | `sandbox_mode = "workspace-write"` | `tools: [read, search, edit, execute, web]` |
+| Read-only | `tools: Read, Grep, Glob` | deny all, then allow `read`, `glob`, `grep`, `webfetch`, `websearch` | parent permissions plus read-only instruction | `tools: [read, search, web]` |
+| Read-write | add `Edit`, `Write` | allow `edit` | parent permissions | add `edit` |
+| Commands | `Bash(...)` entries | allow `shell` with `ask` or a narrow resource | parent approval policy | add `execute` |
+| Delegation | `Task` or `Agent` | allow `subagent` for a named agent | parent subagent settings | add `agent` |
 
-Project-level only. Paths are relative to repo root. Create missing `agents/` directories if needed.
+OpenCode rules are ordered and the last match wins: put the deny-all rule first. Codex cannot tighten parent permissions from the agent file, so never promise read-only as an enforced guarantee there.

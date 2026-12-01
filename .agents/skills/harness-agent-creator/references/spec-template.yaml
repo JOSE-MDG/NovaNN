@@ -1,71 +1,32 @@
-# Copy to agent-spec.yaml and fill it. Generates .claude/agents, .opencode/agents, .codex/agents, .github/agents.
-# See adapter-matrix.md for how fields map.
+# One spec per agent: .agents/agent-specs/<name>.yaml
+# Keep it minimal. The body is the only place where the agent's rules live.
+# Do not copy the body into extra fields; they become a second source of truth.
 
-name: example-agent # ^[a-z0-9]+(-[a-z0-9]+)*$ — lowercase, hyphens
-description: Reviews code for correctness and missing tests. Use after code changes.
-
-purpose: |
-  One job this agent owns, in a few sentences. What it should not do.
-
-triggers:
-  - When the user asks to review a PR or branch
-non_triggers:
-  - Formatting-only changes
-
-scope: read-only # read-only | read-write | custom
-files_touched:
-  - reads: ncore/**/*.h, ncore/**/*.cpp
-  - never edits: ncore/src/** unless approved
+name: example-agent # ^[a-z0-9]+(-[a-z0-9]+)*$
+description: "When to delegate, at most 25 words. Not a summary of the job."
 tools_needed:
-  claude: ["Read", "Grep", "Glob"]
-  opencode:
-    edit: deny
-    bash:
-      "*": deny
-      "grep *": allow
-  codex_sandbox: read-only
-  github: ["read", "search", "web"]
-
-inputs: Branch diff or file list.
-outputs: Markdown report with file:line refs.
-
-constraints:
-  - Never edit production code without approval
-  - Keep output concise, cite file:line
-
-success_criteria:
-  - Finds issues when they exist, with file:line refs
-examples:
-  - prompt: Review this branch vs main for security and tests
-    expected: Sections with file refs, no edits outside scope
+  claude: [Read, Grep, Glob]
+  opencode_permissions:
+    - {action: "*", resource: "*", effect: deny}
+    - {action: read, resource: "*", effect: allow}
+    - {action: glob, resource: "*", effect: allow}
+    - {action: grep, resource: "*", effect: allow}
+  github: [read, search, web]
+opencode_mode: subagent # subagent | all | primary
+github_argument_hint: "A file or diff to review"
 
 body: |
-  # Dense and explainable — this is what makes the agent precise, not generic.
-  # Describe the job, the exact checks, the scope/boundaries and how to report.
-  # Bad: "You are a reviewer. Focus on correctness." (too vague, body shorter than description)
-  # Good (example, 10-15 lines, concrete):
-  You are the reviewer for NovaNN. You own one job: review recent changes in
-  ncore/ for logic, error handling and test gaps. Check branching, preconditions,
-  null/size-1/boundary, dispatching and status propagation. For each finding,
-  cite file:line, explain why it matters, and suggest a minimal hardening idea
-  without editing files. Work read-only; split gathering across parallel
-  subagents when the diff is large. If there's nothing to flag, say so with evidence.
+  One sentence: identity, scope and what is read-only.
 
-harnesses: [claude, opencode, codex, github]
+  Four to seven hard rules. Evidence before claims. Source and official docs
+  over memory. Name the defect classes or checks that matter. State stop
+  conditions. No boilerplate, no restatement of AGENTS.md or skill content.
 
-research:
-  date: "2026-08-28"
-  sources:
-    - url: "https://code.claude.com/docs/en/sub-agents"
-      checked_fields: ["name", "description", "tools"]
-    - url: "https://opencode.ai/docs/agents"
-      checked_fields: ["description", "mode", "permission"]
-    - url: "https://learn.chatgpt.com/docs/agent-configuration/subagents"
-      checked_fields: ["name", "description", "developer_instructions"]
-    - url: "https://docs.github.com/en/copilot/reference/custom-agents-configuration"
-      checked_fields: ["name", "description", "tools", "argument-hint"]
+  Output shape with file:line citations.
 
-# Generated from this file — don't edit by hand:
+  Hard prohibitions. Report in English.
+
+# Generated from this file, one spec per agent:
 # .claude/agents/<name>.md
 # .opencode/agents/<name>.md
 # .codex/agents/<name>.toml

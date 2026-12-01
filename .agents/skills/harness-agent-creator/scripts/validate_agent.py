@@ -45,6 +45,21 @@ CLAUDE_KNOWN_TOOLS_LOWER = {t.lower(): t for t in CLAUDE_KNOWN_TOOLS}
 
 OPENCODE_VALID_MODES = {"primary", "subagent", "all"}
 OPENCODE_VALID_PERM = {"allow", "ask", "deny"}
+OPENCODE_LEGACY_FIELDS = ("permission", "temperature", "top_p", "prompt")
+
+
+def size_hints(desc: object, body: str) -> list[str]:
+    """Warn on verbosity without treating length as a hard rule."""
+    out: list[str] = []
+    if isinstance(desc, str):
+        words = len(desc.split())
+        if words > 25:
+            out.append(f"warning: description is {words} words; keep trigger-only")
+    words = len(body.split())
+    if words > 300:
+        out.append(f"warning: body is {words} words; check for redundancy")
+    return out
+
 
 app: typer.Typer = typer.Typer(
     help="Validate project agent files.",
@@ -121,6 +136,7 @@ def validate_claude(path: Path) -> list[str]:
         )
     if not body.strip():
         errs.append("empty body (system prompt)")
+    errs.extend(size_hints(desc, body))
     return errs
 
 
@@ -143,24 +159,27 @@ def validate_opencode(path: Path) -> list[str]:
         errs.append(
             f"invalid mode {mode!r}: must be one of {OPENCODE_VALID_MODES}"
         )
-    perm = data.get("permission")
-    if perm is not None:
-        if not isinstance(perm, dict):
-            errs.append(
-                f"'permission' must be mapping, got {type(perm).__name__}"
-            )
-        else:
-            for k, v in perm.items():
-                if isinstance(v, dict):
-                    for kk, vv in v.items():
-                        if vv not in OPENCODE_VALID_PERM:
-                            errs.append(
-                                f"permission.{k}['{kk}'] invalid value {vv!r}"
-                            )
-                elif v not in OPENCODE_VALID_PERM:
-                    errs.append(f"permission.{k} invalid value {v!r}")
+    legacy = [k for k in OPENCODE_LEGACY_FIELDS if k in data]
+    if legacy:
+        errs.append(f"legacy V1 fields are ignored in V2: {legacy}")
+    rules = data.get("permissions")
+    if rules is None:
+        errs.append("missing V2 'permissions' list")
+    elif not isinstance(rules, list):
+        errs.append(f"'permissions' must be a list, got {type(rules).__name__}")
+    else:
+        for i, rule in enumerate(rules):
+            if not isinstance(rule, dict):
+                errs.append(f"permissions[{i}] must be a mapping")
+                continue
+            for key in ("action", "resource", "effect"):
+                if key not in rule:
+                    errs.append(f"permissions[{i}] missing '{key}'")
+            if rule.get("effect") not in OPENCODE_VALID_PERM:
+                errs.append(f"permissions[{i}] invalid effect {rule.get('effect')!r}")
     if not body.strip():
         errs.append("empty body (system prompt)")
+    errs.extend(size_hints(desc, body))
     return errs
 
 
@@ -184,13 +203,15 @@ def validate_codex(path: Path) -> list[str]:
     name = data.get("name", "")
     if name and not NAME_RE.match(str(name)):
         errs.append(f"invalid name {name!r}: must match {NAME_RE.pattern}")
-    sandbox = data.get("sandbox_mode")
-    if sandbox is not None and sandbox not in (
-        "read-only",
-        "workspace-write",
-        "danger-full-access",
-    ):
-        errs.append(f"invalid sandbox_mode {sandbox!r}")
+    if "sandbox_mode" in data:
+        errs.append(
+            "sandbox_mode in a custom agent does not override parent config; remove it"
+        )
+    errs.extend(
+        size_hints(
+            data.get("description"), str(data.get("developer_instructions", ""))
+        )
+    )
     return errs
 
 
@@ -238,6 +259,7 @@ def validate_github(path: Path) -> list[str]:
                 pass
     if not body.strip():
         errs.append("empty body (system prompt)")
+    errs.extend(size_hints(desc, body))
     return errs
 
 
