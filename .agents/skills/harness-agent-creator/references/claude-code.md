@@ -1,50 +1,23 @@
 # Claude Code
 
-`https://code.claude.com/docs/en/sub-agents` — re-fetch before generating.
+Docs checked 2026-11-30: https://code.claude.com/docs/en/sub-agents and https://code.claude.com/docs/en/best-practices
 
-Project agents live in `.claude/agents/` (checked in). Frontmatter + body.
+Project agents live in `.claude/agents/<name>.md` (frontmatter plus body). Only `name` and `description` are required. The body becomes the system prompt; the agent sees it plus basic environment details.
 
-```markdown
+```md
 ---
 name: code-reviewer
-description: Reviews code for quality and best practices
+description: Reviews changed files for correctness. Use after code changes.
 tools: Read, Grep, Glob
 ---
 
-You are a code reviewer. Provide actionable feedback.
+Review the changed files. Cite file:line for every finding. Do not edit.
 ```
 
-Body is the system prompt. The agent only sees this plus cwd, not the full Claude Code prompt.
+Descriptions are loaded into every session and drive delegation. Keep them short and put the actual behavior in the body. `tools` is an allowlist; omitted means every subagent tool. `Bash(git status *)` style specifiers are accepted. `Task` remains an alias of `Agent` in agent definitions.
 
-## Fields
+Other fields: `disallowedTools`, `model`, `permissionMode`, `maxTurns`, `effort`, `skills`, `mcpServers`, `hooks`, `memory`, `isolation: worktree`, `omitClaudeMd`. Full list in the official docs.
 
-Only `name` and `description` are required. Keep `description` short — it drives delegation.
+Hard enforcement belongs in deny rules or hooks, not in prompt text. A prompt rule can be ignored; a deny rule cannot. Custom subagents receive project instructions (`CLAUDE.md` or, when there is none, `AGENTS.md`); built-in Explore and Plan do not.
 
-| Field | Notes |
-| --- | --- |
-| `name` | `^[a-z0-9]+(-[a-z0-9]+)*$`, no `:` or leading `-`. Should match filename. |
-| `description` | When to delegate. Put detail in body. |
-| `tools` | Allowlist. Omitted → inherits all available to subagents. |
-| `disallowedTools` | Denylist, applied before `tools`. |
-| `permissionMode` | `default` / `acceptEdits` / `auto` / `dontAsk` / `bypassPermissions` / `plan` |
-| `color` | `red` `blue` `green` `yellow` `purple` `orange` `pink` `cyan` |
-
-Full list: `mcpServers`, `skills`, `hooks`, `memory`, `isolation: worktree`, `maxTurns`, `effort`, `background`, `initialPrompt`.
-
-`tools` accepts `mcp__<server>` patterns. Background agents are further restricted — check the official docs.
-
-## Watcher
-
-Changes in `.claude/agents/` are picked up live. Restart is needed if the directory didn't exist when the session started.
-
-## Example — read-only
-
-```markdown
----
-name: explore-nova
-description: Fast read-only exploration for NovaNN. Use when searching files without edits.
-tools: Read, Grep, Glob, Bash
----
-
-You are a read-only explorer. Search and summarize, don't edit.
-```
+Changes in `.claude/agents/` are picked up live. A restart is needed only when the directory did not exist when the session started.
