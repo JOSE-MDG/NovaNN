@@ -134,7 +134,7 @@ Manages the complete tensor lifecycle:
 - **Tensor**: N-dimensional structure with shape, strides, dtype and device.
 - **Storage**: memory buffers with reference counting (delegated to Rust).
 - **Device**: device detection and selection (CPU, CUDA, HIP, Meta).
-- **DType**: system of 21 types (32/64-bit floats, low precision FP4/FP8/FP16/BF16, signed/unsigned/quantized integers).
+- **DType**: system of 22 types (32/64-bit floats, low precision FP4/FP8/FP16/BF16, signed/unsigned/quantized integers).
 - **Dispatch**: selects the correct implementation based on dtype and backend.
 - **Copy**: copy between devices (CPU ↔ GPU).
 - **Threading**: stratified worker pools (compute, autograd, dtloader) split by dynastrat; manual per-group assignment and automatic distribution are mutually exclusive, with oversubscription warnings.
@@ -151,7 +151,7 @@ tensor([[-0.1367, -1.3516, -3.4062, ..., -3.3906, -3.8750, -4.6875],
         [-1.6875, -2.5781, -2.6562, ..., -4.2500,  2.4531, -2.5625],
         [ 2.6406,  1.1875,  1.6406, ..., -1.1641, -3.0000,  0.5469],
         [ 4.0938, -2.0625,  0.1660, ..., -0.8906, -2.1406, -3.3438]],
-       dtype=bfloat16, shape=(32, 32), device=cuda, requires_grad=False)
+       dtype=nova.bfloat16, shape=(32, 32), device='cuda:0', requires_grad=False)
 ```
 
 ### Dtypes (Reduced Types)
@@ -225,9 +225,9 @@ flowchart TB
 
 `empty_cache(device_id, min_bytes_to_keep)` returns the reclaimable backing of the device pool to the runtime. The memory that live allocations hold stays reserved, so the trim never invalidates a buffer. The Rust layer reaches the backend through the same bridge, and the backend drains the device engine stream first: a free still queued there keeps its block counted as used.
 
-Backend primitives (`cudaReserve/Release/Resize/Transfer` and HIP mirrors) are the only place where a stream handle crosses the native border, as a trailing nullable argument. Null selects the device engine stream; a given stream enqueues without synchronizing so allocations, copies, and kernels chain in stream order. The caller owns ordering across streams. Every buffer remembers the stream its allocation ran on, and releasing or resizing it on a different stream is rejected: crossing streams requires an explicit event dependency.
+Backend primitives (`cudaReserve/Release/Resize/Transfer` and HIP mirrors) are the only place where a stream handle crosses the native border, as a trailing nullable argument. Null selects the device engine stream; a given stream enqueues without synchronizing so allocations, copies, and kernels chain in stream order. The caller owns ordering across streams. Every buffer remembers the stream its allocation ran on, and releasing or resizing it on a different stream is rejected: crossing streams requires an explicit event dependency. `deviceEventRecord`, `deviceEventWait`, and `deviceEventDestroy` expose backend-neutral events for local multi-GPU dependencies. Peer copies query both device directions and enable access both ways. They record readiness on the source engine stream, make the destination engine stream wait, enqueue the peer copy there, then record destination completion and make the source engine stream wait before returning. This keeps a later source release behind the peer read. Unsupported peer links return `novaBackendNotSupported` without moving data.
 
-The Rust-facing allocator ABI takes no stream: `reserve`, `release`, and `resize` are Rust exports with no stream argument, and `launchContiguousKernel(src, dst)` resolves the engine stream of the active device before dispatching. The C++ FFI in `ffi.hpp` does accept an opaque stream on `deviceReserve`, `deviceRelease`, `deviceResize`, and `deviceTransfer`; null selects the device engine stream. `deviceTransfer` also takes `non_blocking`: host-involving copies wait on the stream when false and only enqueue when true, while device-to-device copies never wait and rely on stream order. On HIP/ROCm, async H2D into a freshly pool-allocated buffer is not always observed by a subsequent kernel on the same stream, so callers that mix H2D with dependent device work must synchronize the stream at that boundary; CUDA does not require it. Mixing the engine stream with a caller stream in one pipeline breaks ordering and is not supported.
+The Rust-facing allocator ABI takes no stream: `reserve`, `release`, and `resize` are Rust exports with no stream argument, and `launchContiguousKernel(src, dst)` resolves the engine stream of the active device before dispatching. The C++ FFI in `ffi.hpp` does accept an opaque stream on `deviceReserve`, `deviceRelease`, `deviceResize`, and `deviceTransfer`; null selects the device engine stream. `deviceTransfer` also takes `non_blocking`: host-involving copies wait on the stream when false and only enqueue when true, while device-to-device copies never wait and rely on stream order. Cross-ordinal device copies use `devicePeerTransfer` with source and destination ordinals. On HIP/ROCm, async H2D into a freshly pool-allocated buffer is not always observed by a subsequent kernel on the same stream, so callers that mix H2D with dependent device work must synchronize the stream at that boundary; CUDA does not require it. Mixing the engine stream with a caller stream in one pipeline breaks ordering and is not supported.
 
 ---
 
