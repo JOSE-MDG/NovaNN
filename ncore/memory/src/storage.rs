@@ -151,11 +151,14 @@ impl RustStorage {
     ///
     /// Returns [`StorageError::InvalidSize`] when `size` or `requested` is
     /// zero or when `requested` exceeds `size`, or [`StorageError::DeviceError`]
-    /// with the C++ status message when the backend operation fails.
+    /// with the C++ status message when the backend operation fails. A backend
+    /// that succeeds with an unusable size is released; a failed release is
+    /// reported as [`StorageError::DeviceError`] instead of being discarded.
     pub fn allocate_device(
         size: usize,
         requested: usize,
         pin_memory: bool,
+        requested_device_id: i32,
     ) -> Result<Self, StorageError> {
         if size == 0 || requested == 0 || requested > size {
             return Err(StorageError::InvalidSize);
@@ -179,6 +182,7 @@ impl RustStorage {
                 &mut device_buf,
                 pin_memory,
                 kind,
+                requested_device_id,
                 &mut device_id,
                 std::ptr::null_mut(),
             )
@@ -205,15 +209,33 @@ impl RustStorage {
         if bytes == 0 || bytes < requested {
             // The backend reported success with an unusable size: release
             // the buffer instead of registering a reservation that violates
-            // the requested <= bytes contract.
-            unsafe {
+            // the requested <= bytes contract. A failed release must be
+            // reported, or no registry entry owns the C++ descriptor.
+            let release = unsafe {
                 deviceRelease(
                     &mut device_buf as *mut DeviceBuffer,
                     device_id,
                     std::ptr::null_mut(),
                 )
             };
-            return Err(StorageError::InvalidSize);
+            return Err(if release.err == NovaError::Success {
+                StorageError::InvalidSize
+            } else {
+                let msg = if release.message.is_null() {
+                    "Device release failed with no error message".into()
+                } else {
+                    // SAFETY: message points to a valid C string owned by the bridge.
+                    unsafe { CStr::from_ptr(release.message) }
+                        .to_string_lossy()
+                        .into_owned()
+                };
+                StorageError::DeviceError {
+                    code: release.err,
+                    message: format!(
+                        "Device allocation returned an unusable size ({bytes} < {requested}) and release failed: {msg}"
+                    ),
+                }
+            });
         }
 
         Ok(Self {

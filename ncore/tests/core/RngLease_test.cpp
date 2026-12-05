@@ -22,6 +22,7 @@
 #include <ncore/core/status.h>
 #include <ncore/rand/generator.h>
 
+#include <tests/common/Gpu.hpp>
 #include <tests/common/Status.hpp>
 
 namespace {
@@ -45,9 +46,9 @@ struct ScopedLease {
 
 TEST(RngLease, CpuLeaseHandsOutTheLiveDefault) {
   DefaultGeneratorLease lease{};
-  expectOk(default_generator_lease(DEVICE_CPU, &lease), "lease");
+  expectOk(default_generator_lease(kDeviceCPU, &lease), "lease");
   ASSERT_NE(lease.gen, nullptr);
-  EXPECT_EQ(lease.device, DEVICE_CPU);
+  EXPECT_TRUE(lease.device == kDeviceCPU);
 
   expectOk(default_generator_return(&lease), "return");
   EXPECT_EQ(lease.gen, nullptr) << "a returned lease must drop the default";
@@ -60,7 +61,7 @@ TEST(RngLease, DrawsThroughTheLeaseAdvanceTheSharedDefault) {
   expectOk(manual_seed(kSeed), "seed");
 
   Generator_ ref = {};
-  expectOk(generator_init(&ref, Xoshiro256, DEVICE_CPU, kSeed, 0), "ref init");
+  expectOk(generator_init(&ref, Xoshiro256, kDeviceCPU, kSeed, 0), "ref init");
   std::vector<uint32_t> refWhole(kN * 3);
   expectOk(generator_fill_u32(&ref, refWhole.data(), refWhole.size()),
            "ref fill");
@@ -68,7 +69,7 @@ TEST(RngLease, DrawsThroughTheLeaseAdvanceTheSharedDefault) {
   std::vector<uint32_t> leased(kN);
   {
     ScopedLease hold;
-    expectOk(default_generator_lease(DEVICE_CPU, &hold.lease), "lease");
+    expectOk(default_generator_lease(kDeviceCPU, &hold.lease), "lease");
     ASSERT_NE(hold.lease.gen, nullptr);
     expectOk(generator_fill_u32(hold.lease.gen, leased.data(), kN),
              "leased fill");
@@ -78,7 +79,7 @@ TEST(RngLease, DrawsThroughTheLeaseAdvanceTheSharedDefault) {
       << "a leased draw must consume the shared default stream";
 
   std::vector<uint32_t> shared(kN);
-  expectOk(default_fill_u32(DEVICE_CPU, shared.data(), kN), "default fill");
+  expectOk(default_fill_u32(kDeviceCPU, shared.data(), kN), "default fill");
   EXPECT_EQ(0, std::memcmp(shared.data(), refWhole.data() + kN,
                            kN * sizeof(uint32_t)))
       << "the default must continue where the lease left off";
@@ -88,7 +89,7 @@ TEST(RngLease, DrawsThroughTheLeaseAdvanceTheSharedDefault) {
   std::vector<uint32_t> again(kN);
   {
     ScopedLease hold;
-    expectOk(default_generator_lease(DEVICE_CPU, &hold.lease), "second lease");
+    expectOk(default_generator_lease(kDeviceCPU, &hold.lease), "second lease");
     ASSERT_NE(hold.lease.gen, nullptr);
     expectOk(generator_fill_u32(hold.lease.gen, again.data(), kN),
              "second leased fill");
@@ -108,7 +109,7 @@ TEST(RngLease, LeaseSpansMultiStepFillsOfBothWidths) {
   constexpr size_t kLast = 3;
 
   Generator_ ref = {};
-  expectOk(generator_init(&ref, Xoshiro256, DEVICE_CPU, kSeed, 0), "ref init");
+  expectOk(generator_init(&ref, Xoshiro256, kDeviceCPU, kSeed, 0), "ref init");
   uint32_t refHead[kHead] = {};
   uint64_t refMid[kMid] = {};
   uint32_t refLast[kLast] = {};
@@ -123,7 +124,7 @@ TEST(RngLease, LeaseSpansMultiStepFillsOfBothWidths) {
   uint32_t leasedLast[kLast] = {};
   {
     ScopedLease hold;
-    expectOk(default_generator_lease(DEVICE_CPU, &hold.lease), "lease");
+    expectOk(default_generator_lease(kDeviceCPU, &hold.lease), "lease");
     ASSERT_NE(hold.lease.gen, nullptr);
     expectOk(generator_fill_u32(hold.lease.gen, leasedHead, kHead),
              "leased u32");
@@ -133,7 +134,7 @@ TEST(RngLease, LeaseSpansMultiStepFillsOfBothWidths) {
   }
 
   uint32_t tail[kN] = {};
-  expectOk(default_fill_u32(DEVICE_CPU, tail, kN), "default fill");
+  expectOk(default_fill_u32(kDeviceCPU, tail, kN), "default fill");
 
   EXPECT_EQ(0, std::memcmp(leasedHead, refHead, sizeof refHead));
   EXPECT_EQ(0, std::memcmp(leasedMid, refMid, sizeof refMid))
@@ -145,23 +146,23 @@ TEST(RngLease, LeaseSpansMultiStepFillsOfBothWidths) {
 }
 
 TEST(RngLease, LeaseRejectsNullSlotAndUnknownPlacements) {
-  EXPECT_EQ(default_generator_lease(DEVICE_CPU, nullptr).err,
+  EXPECT_EQ(default_generator_lease(kDeviceCPU, nullptr).err,
             novaInvalidPointer);
 
   Generator_ scratch = {};
   DefaultGeneratorLease lease{};
   lease.gen = &scratch;
-  lease.device = DEVICE_META;
+  lease.device = kDeviceMeta;
 
-  const novaStatus_t meta = default_generator_lease(DEVICE_META, &lease);
+  const novaStatus_t meta = default_generator_lease(kDeviceMeta, &lease);
   EXPECT_EQ(meta.err, novaInvalidDevice)
       << (meta.message != nullptr ? meta.message : "");
-  const novaStatus_t unknown =
-      default_generator_lease(static_cast<Device_>(77), &lease);
+  const novaStatus_t unknown = default_generator_lease(
+      Device_{static_cast<DeviceTag>(77), -1, nullptr}, &lease);
   EXPECT_EQ(unknown.err, novaInvalidDevice)
       << (unknown.message != nullptr ? unknown.message : "");
   EXPECT_EQ(lease.gen, &scratch) << "a rejected lease must stay untouched";
-  EXPECT_EQ(lease.device, DEVICE_META)
+  EXPECT_TRUE(lease.device == kDeviceMeta)
       << "a rejected lease must stay untouched";
 }
 
@@ -175,15 +176,22 @@ TEST(RngLease, ReturnWithoutAHoldIsInert) {
   EXPECT_EQ(default_generator_return(nullptr).err, novaInvalidPointer);
 }
 
-/** The GPU default leases the same way without probing any device:
-    no fill runs here, so the cycle is safe without a GPU. */
-TEST(RngLease, GpuLeaseCyclesWithoutTouchingTheDevice) {
-  DefaultGeneratorLease lease{};
-  expectOk(default_generator_lease(DEVICE_GPU, &lease), "lease");
-  ASSERT_NE(lease.gen, nullptr);
-  EXPECT_EQ(lease.device, DEVICE_GPU);
-  expectOk(default_generator_return(&lease), "return");
-  EXPECT_EQ(lease.gen, nullptr);
+/// An explicit GPU ordinal selects its own default lease.
+TEST(RngLease, GpuLeaseUsesExplicitOrdinal) {
+  NOVA_TEST_REQUIRE_GPU();
+  const Device_ gpu0{
+      .tag = DeviceGPU,
+      .id = 0,
+      .repr = nullptr,
+  };
+  ScopedLease hold;
+  expectOk(default_generator_lease(gpu0, &hold.lease), "lease");
+  ASSERT_NE(hold.lease.gen, nullptr);
+  EXPECT_TRUE(device_equal(hold.lease.device, gpu0));
+  EXPECT_EQ(hold.lease.gen->device.id, 0);
+
+  expectOk(default_generator_return(&hold.lease), "return");
+  EXPECT_EQ(hold.lease.gen, nullptr);
 }
 
 } // namespace

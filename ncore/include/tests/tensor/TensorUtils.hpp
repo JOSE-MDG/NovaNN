@@ -25,17 +25,13 @@
 
 namespace tests::tensor {
 
-/**
- * @brief Non-fatal bitwise comparison of two buffers with context.
- */
+/// @brief Non-fatal bitwise comparison of two buffers with context.
 inline void expectBytesEqual(const void *a, const void *b, size_t bytes,
                              const char *ctx) {
   EXPECT_EQ(0, std::memcmp(a, b, bytes)) << ctx;
 }
 
-/**
- * @brief Field-by-field metadata equality including the fixed fields.
- */
+/// @brief Field-by-field metadata equality including the fixed fields.
 inline void expectMetadataEqual(const Tensor &a, const Tensor &b) {
   ASSERT_EQ(a.ndims, b.ndims);
   for (size_t dim = 0; dim < a.ndims; ++dim) {

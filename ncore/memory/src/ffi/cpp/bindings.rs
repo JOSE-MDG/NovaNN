@@ -85,6 +85,7 @@ unsafe extern "C" {
         out_buf: *mut DeviceBuffer,
         pinned: bool,
         kind: DeviceKind,
+        requested_device_id: i32,
         device_id: *mut i32,
         stream: *mut c_void,
     ) -> NovaStatus;

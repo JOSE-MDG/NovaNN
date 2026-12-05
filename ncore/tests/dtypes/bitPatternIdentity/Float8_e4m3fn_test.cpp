@@ -140,9 +140,7 @@ TEST(BitPatternIdentityFloat8_e4m3fn, StructConversionAgreesWithCApi) {
   }
 }
 
-/**
- * @brief Verifies textbook sentinel values as human-readable anchors.
- */
+/// @brief Verifies textbook sentinel values as human-readable anchors.
 TEST(BitPatternIdentityFloat8_e4m3fn, KnownSpecialsDecodeExactly) {
   struct Sentinel {
     uint8_t bits;

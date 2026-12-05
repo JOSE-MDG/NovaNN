@@ -37,17 +37,17 @@ TEST(RngDefaults, CpuDefaultFillAdvancesTheSharedStream) {
   expectOk(manual_seed(kSeed), "seed");
 
   Generator_ ref = {};
-  expectOk(generator_init(&ref, Xoshiro256, DEVICE_CPU, kSeed, 0), "ref init");
+  expectOk(generator_init(&ref, Xoshiro256, kDeviceCPU, kSeed, 0), "ref init");
   uint32_t refWhole[kN * 2] = {};
   expectOk(generator_fill_u32(&ref, refWhole, kN * 2), "ref fill");
 
   uint32_t first[kN] = {};
-  expectOk(default_fill_u32(DEVICE_CPU, first, kN), "first default fill");
+  expectOk(default_fill_u32(kDeviceCPU, first, kN), "first default fill");
   EXPECT_EQ(0, std::memcmp(first, refWhole, sizeof first))
       << "first default draw must match a fresh identically seeded handle";
 
   uint32_t second[kN] = {};
-  expectOk(default_fill_u32(DEVICE_CPU, second, kN), "second default fill");
+  expectOk(default_fill_u32(kDeviceCPU, second, kN), "second default fill");
   EXPECT_EQ(0, std::memcmp(second, refWhole + kN, sizeof second))
       << "second default draw must continue the stream";
   EXPECT_NE(0, std::memcmp(first, second, sizeof first))
@@ -62,8 +62,8 @@ TEST(RngDefaults, DefaultGeneratorSnapshotsStayFrozen) {
 
   Generator_ a = {};
   Generator_ b = {};
-  expectOk(default_generator(DEVICE_CPU, &a), "copy a");
-  expectOk(default_generator(DEVICE_CPU, &b), "copy b");
+  expectOk(default_generator(kDeviceCPU, &a), "copy a");
+  expectOk(default_generator(kDeviceCPU, &b), "copy b");
 
   uint32_t fa[kN] = {};
   uint32_t fb[kN] = {};
@@ -76,16 +76,16 @@ TEST(RngDefaults, DefaultGeneratorSnapshotsStayFrozen) {
 TEST(RngDefaults, DefaultFillGuardsPlacementAndEmptyDemands) {
   uint32_t unused[4] = {};
 
-  const novaStatus_t meta = default_fill_u32(DEVICE_META, unused, 4);
+  const novaStatus_t meta = default_fill_u32(kDeviceMeta, unused, 4);
   EXPECT_EQ(meta.err, novaInvalidDevice)
       << (meta.message != nullptr ? meta.message : "");
 
-  const novaStatus_t unknown =
-      default_fill_u32(static_cast<Device_>(77), unused, 4);
+  const novaStatus_t unknown = default_fill_u32(
+      Device_{static_cast<DeviceTag>(77), -1, nullptr}, unused, 4);
   EXPECT_EQ(unknown.err, novaInvalidDevice)
       << (unknown.message != nullptr ? unknown.message : "");
 
-  const novaStatus_t empty = default_fill_u32(DEVICE_CPU, nullptr, 0);
+  const novaStatus_t empty = default_fill_u32(kDeviceCPU, nullptr, 0);
   expectOk(empty, "zero demand is inert");
 }
 
@@ -97,20 +97,20 @@ TEST(RngDefaults, GpuDefaultFillAdvancesTheSharedStream) {
   expectOk(manual_seed(kSeed), "seed");
 
   Generator_ ref = {};
-  expectOk(generator_init(&ref, Philox4x32, DEVICE_CPU, kSeed, 0), "ref init");
+  expectOk(generator_init(&ref, Philox4x32, kDeviceCPU, kSeed, 0), "ref init");
   uint32_t refWhole[kN * 2] = {};
   expectOk(generator_fill_u32(&ref, refWhole, kN * 2), "ref fill");
 
   const std::vector<size_t> shape{kN};
   novaStatus_t st{};
-  TensorCXX dev(shape, DType_::UnSigned32, DEVICE_GPU, false, false, &st);
+  TensorCXX dev(shape, kUnSigned32, kDeviceGPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << (st.message != nullptr ? st.message : "");
-  TensorCXX home(shape, DType_::UnSigned32, DEVICE_CPU, false, false, &st);
+  TensorCXX home(shape, kUnSigned32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << (st.message != nullptr ? st.message : "");
 
   uint32_t *devPtr = dev.mutableCTensor().data.u32;
 
-  expectOk(default_fill_u32(DEVICE_GPU, devPtr, kN), "first default fill");
+  expectOk(default_fill_u32(kDeviceGPU, devPtr, kN), "first default fill");
   {
     Tensor devTen = dev.mutableCTensor();
     Tensor homeTen = home.mutableCTensor();
@@ -121,7 +121,7 @@ TEST(RngDefaults, GpuDefaultFillAdvancesTheSharedStream) {
         << "first device draw must reproduce the host reference";
   }
 
-  expectOk(default_fill_u32(DEVICE_GPU, devPtr, kN), "second default fill");
+  expectOk(default_fill_u32(kDeviceGPU, devPtr, kN), "second default fill");
   {
     Tensor devTen = dev.mutableCTensor();
     Tensor homeTen = home.mutableCTensor();

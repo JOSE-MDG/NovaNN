@@ -13,6 +13,7 @@
 
 #pragma once
 
+#include <config.h>
 #include <stdalign.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,10 +31,10 @@
  * manage hardware-accelerated resources (such as CUDA or HIP)
  * in system memory (CPU).
  *
- * @note In the current version of NovaNN, it only supports one
- * GPU, but future versions will offer full support for more than one GPU.
+ * @note The executable cap and the arrays sized from it must match.
+ * Detection may report more devices than this build can execute.
  */
-#define NCORE_COMPILE_TIME_MAX_GPUS 1
+#define NCORE_COMPILE_TIME_MAX_GPUS NCORE_MAX_GPUS
 
 /**
  * @def restrict

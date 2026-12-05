@@ -196,7 +196,7 @@ inline uint64_t fusedStageBytes(const FusedStage &s, uint32_t depth) noexcept {
   case ExecutionPattern::GEMM: {
     const auto &g = static_cast<const GemmParams &>(*s.params);
     const uint64_t operands = satAdd(satMul(g.M, g.K), satMul(g.K, g.N));
-    return satMul(operands, g.inputDtype == Float64 ? 8U : 4U);
+    return satMul(operands, g.inputDtype == kFloat64 ? 8U : 4U);
   }
   case ExecutionPattern::GatherScatter:
     return fastTrafficBytes(
@@ -316,9 +316,7 @@ inline bool coversFusedOperatorFast(const FusedOperatorParams &p) noexcept {
   return true;
 }
 
-/**
- * @brief Keep-all intermediates, fixed threads.
- */
+/// @brief Keep-all intermediates, fixed threads.
 inline LaunchConfig
 resolveFusedOperatorFast(const FusedOperatorParams &p) noexcept {
   if (!detail::fusedStagesValid(p)) {
@@ -395,9 +393,7 @@ resolveFusedOperatorFullPlan(const FusedOperatorParams &p) noexcept {
   return plan;
 }
 
-/**
- * @brief Fusion geometry reduced to its grid/block pair.
- */
+/// @brief Fusion geometry reduced to its grid/block pair.
 inline LaunchConfig
 resolveFusedOperator(const FusedOperatorParams &p) noexcept {
   return resolveFusedOperatorFullPlan(p).config;

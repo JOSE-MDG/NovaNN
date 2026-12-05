@@ -19,17 +19,13 @@
 #include "layouts.h"
 #include "repr/formatters/element_fmt.h"
 
-/**
- * @brief Compute the byte pointer for a coordinate vector.
- */
+/// @brief Compute the byte pointer for a coordinate vector.
 static void *elem_ptr(const Tensor *ten, const coords_t coords) {
   size_t off = compute_linear_byte_offset(coords, ten->ndims, ten->strides);
   return ten->data.data + ten->offset + off;
 }
 
-/**
- * @brief Append a string right-justified to the column width.
- */
+/// @brief Append a string right-justified to the column width.
 static void pad_and_append(StringBuilder *sb, const char *val, int len,
                            size_t width) {
   for (size_t i = (size_t)len; i < width; ++i) {

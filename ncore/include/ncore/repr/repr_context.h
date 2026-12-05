@@ -51,8 +51,8 @@ typedef struct {
   bool is_scalar;    ///< true if the tensor rank (@c ndims) is zero.
 
   /* Device & allocation state */
-  bool is_meta; ///< @c true if the tensor resides on @c DEVICE_META.
-  bool is_gpu;  ///< @c true if the tensor resides on @c DEVICE_GPU.
+  bool is_meta; ///< @c true if the tensor resides on @c kDeviceMeta.
+  bool is_gpu;  ///< @c true if the tensor resides on @c kDeviceGPU.
 } ReprContext;
 
 /**

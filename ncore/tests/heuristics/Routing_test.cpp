@@ -52,8 +52,8 @@ TEST(TierRouting, Matmul8x4x2RoutesFast) {
   p.M = 8U;
   p.N = 4U;
   p.K = 2U;
-  p.inputDtype = DType_::Float32;
-  p.accumDtype = DType_::Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
 
@@ -82,9 +82,7 @@ TEST(TierRouting, ReduceSumHugeRoutesFull) {
   EXPECT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
 }
 
-/**
- * @brief Just under one wave routes Fast on size alone.
- */
+/// @brief Just under one wave routes Fast on size alone.
 TEST(TierRouting, JustUnderOneWaveRoutesFast) {
   auto p = testElementWise((8ULL * 2048ULL) - 1ULL);
   EXPECT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Fast);
@@ -128,9 +126,7 @@ TEST(TierRouting, CoverageFailVetoesSmallWork) {
   EXPECT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
 }
 
-/**
- * @brief 100-thread 1D count rounds down to whole warps.
- */
+/// @brief 100-thread 1D count rounds down to whole warps.
 TEST(LaunchClamps, WarpRounding) {
   hk::LaunchConfig cfg{};
   cfg.threads.x = 100U;
@@ -141,9 +137,7 @@ TEST(LaunchClamps, WarpRounding) {
   EXPECT_EQ(out.blocks.x, 4U);
 }
 
-/**
- * @brief Zero threads degrade to the all-ones floor, never illegal.
- */
+/// @brief Zero threads degrade to the all-ones floor, never illegal.
 TEST(LaunchClamps, ZeroDegradesToFloor) {
   hk::LaunchConfig cfg{};
   cfg.threads.x = 0U;
@@ -158,9 +152,7 @@ TEST(LaunchClamps, ZeroDegradesToFloor) {
   EXPECT_EQ(out.blocks.z, 1U);
 }
 
-/**
- * @brief Grid caps at the per-axis device limit.
- */
+/// @brief Grid caps at the per-axis device limit.
 TEST(LaunchClamps, GridAxisCap) {
   hk::DeviceCaps caps = testCaps();
   caps.maxGridX = 16U;
@@ -232,9 +224,7 @@ TEST(FastFitDown, Regs33StepsDownTwoWarps) {
   EXPECT_EQ(hk::detail::fastThreads(caps, testKernel(32U)), 256U);
 }
 
-/**
- * @brief Empty launch returns the floor through the entry point.
- */
+/// @brief Empty launch returns the floor through the entry point.
 TEST(LaunchFloor, EmptyElementWise) {
   auto p = testElementWise(0ULL);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
@@ -294,9 +284,7 @@ TEST(HeuristicCache, KeysSeparateInputPrecision) {
   EXPECT_NE(ka.dtypeTag, kb.dtypeTag);
 }
 
-/**
- * @brief Miss computes inline and becomes a hit afterwards.
- */
+/// @brief Miss computes inline and becomes a hit afterwards.
 TEST(HeuristicCache, MissStoresForNextCall) {
   auto p = testElementWise(1ULL << 30U);
   p.arithmeticIntensity = 100.0F;
@@ -446,9 +434,7 @@ TEST(DetailMath, OversizedRankNotIdentity) {
   EXPECT_TRUE(hk::detail::layoutIsIdentity(q));
 }
 
-/**
- * @brief Sub-warp ceilings return the ceiling for the clamp to enforce.
- */
+/// @brief Sub-warp ceilings return the ceiling for the clamp to enforce.
 TEST(DetailMath, FastThreadsHonorsSubWarpCap) {
   hk::DeviceCaps caps = testCaps();
   caps.maxThreadsPerBlockDevice = 16U;

@@ -77,24 +77,16 @@ public:
   explicit GeneratorCXX(RngEngine engine, Device_ device, uint64_t seed = 0,
                         uint64_t subsequence = 0, novaStatus_t *st = nullptr);
 
-  /**
-   * @brief Copy constructor. Forks the stream at the current position.
-   */
+  /// @brief Copy constructor. Forks the stream at the current position.
   GeneratorCXX(const GeneratorCXX &other);
 
-  /**
-   * @brief Copy assignment. Forks the stream at the current position.
-   */
+  /// @brief Copy assignment. Forks the stream at the current position.
   GeneratorCXX &operator=(const GeneratorCXX &other);
 
-  /**
-   * @brief Move constructor.
-   */
+  /// @brief Move constructor.
   GeneratorCXX(GeneratorCXX &&other) noexcept;
 
-  /**
-   * @brief Move assignment.
-   */
+  /// @brief Move assignment.
   GeneratorCXX &operator=(GeneratorCXX &&other) noexcept;
 
   /**
@@ -159,9 +151,7 @@ public:
    */
   [[nodiscard]] novaStatus_t fill(TensorCXX &ten);
 
-  /**
-   * @brief Entries a state snapshot needs (5 for Xoshiro, 7 for Philox).
-   */
+  /// @brief Entries a state snapshot needs (5 for Xoshiro, 7 for Philox).
   [[nodiscard]] size_t snapshotWords() const;
 
   /**
@@ -187,24 +177,16 @@ public:
    */
   [[nodiscard]] novaStatus_t restore(const uint64_t *src);
 
-  /**
-   * @brief Returns a fork at the current stream position.
-   */
+  /// @brief Returns a fork at the current stream position.
   [[nodiscard]] GeneratorCXX clone() const;
 
-  /**
-   * @brief Placement this handle fills.
-   */
+  /// @brief Placement this handle fills.
   [[nodiscard]] Device_ device() const { return handle_.device; }
 
-  /**
-   * @brief Engine backing this handle.
-   */
+  /// @brief Engine backing this handle.
   [[nodiscard]] RngEngine engine() const { return handle_.engine; }
 
-  /**
-   * @brief Values emitted so far.
-   */
+  /// @brief Values emitted so far.
   [[nodiscard]] uint64_t offset() const { return handle_.offset; }
 
 private:
@@ -220,7 +202,7 @@ private:
    * A one byte readback copy shares the engine stream queue with the
    * fills, so it orders them out before the caller continues.
    */
-  [[nodiscard]] static novaStatus_t drain(const void *device);
+  [[nodiscard]] static novaStatus_t drain(Device_ owner, const void *device);
 
   Generator_ handle_{};
   novaStatus_t init_{};
@@ -276,8 +258,8 @@ inline novaStatus_t GeneratorCXX::fillU32(uint32_t *dst, size_t n) {
     return init_;
   }
   const novaStatus_t filled = generator_fill_u32(&handle_, dst, n);
-  if (filled.err == novaSuccess && n > 0 && handle_.device == DEVICE_GPU) {
-    return drain(dst);
+  if (filled.err == novaSuccess && n > 0 && handle_.device == kDeviceGPU) {
+    return drain(handle_.device, dst);
   }
   return filled;
 }
@@ -287,8 +269,8 @@ inline novaStatus_t GeneratorCXX::fillU64(uint64_t *dst, size_t n) {
     return init_;
   }
   const novaStatus_t filled = generator_fill_u64(&handle_, dst, n);
-  if (filled.err == novaSuccess && n > 0 && handle_.device == DEVICE_GPU) {
-    return drain(dst);
+  if (filled.err == novaSuccess && n > 0 && handle_.device == kDeviceGPU) {
+    return drain(handle_.device, dst);
   }
   return filled;
 }
@@ -299,7 +281,7 @@ inline novaStatus_t GeneratorCXX::fillBytes(void *dst, size_t bytes) {
   if (bytes == 0U) {
     return fillU32(nullptr, 0U);
   }
-  if (handle_.device == DEVICE_GPU && tail != 0U) {
+  if (handle_.device == kDeviceGPU && tail != 0U) {
     return {.err = novaInvalidValue,
             .message = "Device fills go by lanes of four bytes, the tail "
                        "must be zero.\n"};
@@ -307,7 +289,7 @@ inline novaStatus_t GeneratorCXX::fillBytes(void *dst, size_t bytes) {
 
   const bool aligned =
       reinterpret_cast<std::uintptr_t>(dst) % alignof(uint32_t) == 0U;
-  if (handle_.device == DEVICE_GPU && !aligned) {
+  if (handle_.device == kDeviceGPU && !aligned) {
     return {.err = novaInvalidValue,
             .message = "Device fills require a four-byte aligned "
                        "destination.\n"};
@@ -351,10 +333,10 @@ inline novaStatus_t GeneratorCXX::fill(Tensor &ten) {
   if (init_.err != novaSuccess) {
     return init_;
   }
-  if (ten.device != handle_.device) {
+  if (!device_equal(ten.device, handle_.device)) {
     return {.err = novaInvalidDevice,
-            .message = "The tensor placement must match the "
-                       "handle placement.\n"};
+            .message = "The tensor and generator must use the same device "
+                       "ordinal.\n"};
   }
   return fillBytes(ten.data.data + ten.offset, ten.size * ten.item_size);
 }
@@ -392,9 +374,9 @@ inline GeneratorCXX GeneratorCXX::clone() const {
   return forked;
 }
 
-inline novaStatus_t GeneratorCXX::drain(const void *device) {
+inline novaStatus_t GeneratorCXX::drain(Device_ owner, const void *device) {
   uint8_t probe = 0;
-  return transfer_to(DEVICE_GPU, DEVICE_CPU, device, &probe, 1, false);
+  return transfer_to(owner, kDeviceCPU, device, &probe, 1, false);
 }
 
 } // namespace ncore::wrappers

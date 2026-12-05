@@ -50,7 +50,9 @@ endif()
 
 target_include_directories(memorycsrc
     PUBLIC $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/ncore/include>
+    PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native
 )
+
 
 target_link_libraries(memorycsrc PRIVATE ncore::native)
 

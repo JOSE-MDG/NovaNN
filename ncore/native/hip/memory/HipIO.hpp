@@ -53,3 +53,12 @@ novaStatus_t hipTransfer(std::size_t bytes, DeviceMemcpyKind kind,
                          const void *src, void *dst,
                          hipStream_t stream = nullptr,
                          bool non_blocking = false);
+
+/// @brief Copies between HIP ordinals after event and peer setup.
+novaStatus_t hipPeerTransfer(std::size_t bytes, const void *src, void *dst,
+                             std::int32_t src_id, std::int32_t dst_id);
+
+/// @brief Records, waits on, or destroys a per-device engine event.
+novaStatus_t hipRecordEngineEvent(std::int32_t device_id, void **event);
+novaStatus_t hipWaitEngineEvent(std::int32_t device_id, void *event);
+novaStatus_t hipDestroyEngineEvent(std::int32_t owner_device_id, void **event);

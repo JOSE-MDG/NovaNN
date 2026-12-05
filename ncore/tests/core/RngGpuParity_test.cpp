@@ -42,16 +42,16 @@ using tests::tensor::DeviceMirror;
 constexpr uint64_t kSeed = 123;
 constexpr uint64_t kSubsequence = 5;
 
-/** Host Philox handle seeded once; fills read its key and counter. */
+/// Host Philox handle seeded once; fills read its key and counter.
 Generator_ makePhiloxHost(uint64_t seed, uint64_t subsequence) {
   Generator_ gen = {};
   const novaStatus_t st =
-      generator_init(&gen, Philox4x32, DEVICE_CPU, seed, subsequence);
+      generator_init(&gen, Philox4x32, kDeviceCPU, seed, subsequence);
   EXPECT_EQ(st.err, novaSuccess) << (st.message != nullptr ? st.message : "");
   return gen;
 }
 
-/** Snapshots the stream location before any fill advances the handle. */
+/// Snapshots the stream location before any fill advances the handle.
 void captureBase(const Generator_ &gen, uint32_t key[2], uint32_t base[4]) {
   key[0] = gen.state.philox.key[0];
   key[1] = gen.state.philox.key[1];
@@ -60,7 +60,7 @@ void captureBase(const Generator_ &gen, uint32_t key[2], uint32_t base[4]) {
   }
 }
 
-/** Non-fitting expected counter for the carry assertions. */
+/// Non-fitting expected counter for the carry assertions.
 void expectCtr(const uint32_t actual[4], const uint32_t expected[4]) {
   for (size_t i = 0; i < 4; ++i) {
     EXPECT_EQ(actual[i], expected[i]) << "lane " << i;
@@ -102,7 +102,7 @@ TEST(RngGpuParity, FillU32MatchesHostBitwise) {
   uint32_t host[kN] = {};
   expectOk(generator_fill_u32(&gen, host, kN), "host");
 
-  DeviceMirror mirror(kN, DType_::UnSigned32);
+  DeviceMirror mirror(kN, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess)
       << (mirror.st.message != nullptr ? mirror.st.message : "");
   expectOk(launchRngFillU32Kernel(key, base, mirror.devTen().data.u32, kN),
@@ -125,7 +125,7 @@ TEST(RngGpuParity, FillU64MatchesHostBitwise) {
   uint64_t host[kN] = {};
   expectOk(generator_fill_u64(&gen, host, kN), "host");
 
-  DeviceMirror mirror(kN, DType_::UnSigned64);
+  DeviceMirror mirror(kN, kUnSigned64);
   ASSERT_EQ(mirror.st.err, novaSuccess)
       << (mirror.st.message != nullptr ? mirror.st.message : "");
   expectOk(launchRngFillU64Kernel(key, base, mirror.devTen().data.u64, kN),
@@ -148,7 +148,7 @@ TEST(RngGpuParity, PartialTailMatchesHostBitwise) {
   uint32_t host[kN] = {};
   expectOk(generator_fill_u32(&gen, host, kN), "host");
 
-  DeviceMirror mirror(kN, DType_::UnSigned32);
+  DeviceMirror mirror(kN, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess)
       << (mirror.st.message != nullptr ? mirror.st.message : "");
   expectOk(launchRngFillU32Kernel(key, base, mirror.devTen().data.u32, kN),
@@ -171,7 +171,7 @@ TEST(RngGpuParity, CounterCrossesCountsAcross32Bit) {
   uint32_t host[kN] = {};
   expectOk(generator_fill_u32(&gen, host, kN), "host");
 
-  DeviceMirror mirror(kN, DType_::UnSigned32);
+  DeviceMirror mirror(kN, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess)
       << (mirror.st.message != nullptr ? mirror.st.message : "");
   expectOk(launchRngFillU32Kernel(gen.state.philox.key, boundary,
@@ -195,7 +195,7 @@ TEST(RngGpuParity, CounterCrossesCountsAcross64Bit) {
   uint32_t host[kN] = {};
   expectOk(generator_fill_u32(&gen, host, kN), "host");
 
-  DeviceMirror mirror(kN, DType_::UnSigned32);
+  DeviceMirror mirror(kN, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess)
       << (mirror.st.message != nullptr ? mirror.st.message : "");
   expectOk(launchRngFillU32Kernel(gen.state.philox.key, boundary,
@@ -213,7 +213,7 @@ TEST(RngGpuParity, ZeroDemandSucceedsAndLeavesTheBufferAlone) {
   constexpr size_t kN = 8;
 
   Generator_ gen = makePhiloxHost(kSeed, kSubsequence);
-  DeviceMirror mirror(kN, DType_::UnSigned32);
+  DeviceMirror mirror(kN, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess)
       << (mirror.st.message != nullptr ? mirror.st.message : "");
 

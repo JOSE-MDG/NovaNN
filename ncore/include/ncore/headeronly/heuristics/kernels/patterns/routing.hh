@@ -171,9 +171,7 @@ inline uint64_t routeWaveSize(const DeviceCaps &d) noexcept {
 
 } // namespace detail
 
-/**
- * @brief O(1) router over cached values only.
- */
+/// @brief O(1) router over cached values only.
 inline HeuristicTier resolveTier(const LaunchParamsBase &params) noexcept {
   const ExecutionPattern tag = params.pattern();
   bool covered = false;

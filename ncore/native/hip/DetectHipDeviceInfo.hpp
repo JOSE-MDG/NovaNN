@@ -3,17 +3,15 @@
  * @brief HIP device property queries and formatted output.
  *
  * @details
- * Declares the @ref hipDetectedDeviceProps_t struct that carries
- * the properties of a detected HIP device, and the two public
- * functions that retrieve and display those properties.
- *
- * The properties are cached after the first query; subsequent calls
- * return the cached values without additional HIP runtime API
- * calls.
+ * Declares the @ref hipDetectedDeviceProps_t struct that carries the
+ * properties of one HIP device, plus the queries that resolve a
+ * property by ordinal. An overload without an ordinal uses the process
+ * default device. Results are cached per ordinal, so inspecting a
+ * second device returns its own values.
  *
  * @see DetectHipDeviceInfo.cpp  Implementation of property queries.
  * @see DetectHipDevice.hpp      Device availability detection.
- * @see device.c                 Core device layer that calls these.
+ * @see device.c                  Core device layer that calls these.
  */
 
 #pragma once
@@ -26,19 +24,18 @@
 
 /**
  * @struct hipDetectedDeviceProps_t
- * @brief Properties of a detected HIP device.
+ * @brief Properties of one HIP device.
  *
  * @details
- * Populated by @ref getHipDeviceProperties on the first call and
- * cached thereafter.  The @ref isAvailable member indicates whether
- * the struct contains valid data; all other fields are undefined
- * when @ref isAvailable is @c false.
+ * Populated by @ref getHipDeviceProperties and cached per ordinal. The
+ * @ref isAvailable member indicates whether the struct contains valid
+ * data; all other fields are undefined when @ref isAvailable is @c false.
  *
  * Provides an @c explicit operator bool() for convenient
  * availability checking:
  *
  * @code{.cpp}
- * hipDetectedDeviceProps_t props = getHipDeviceProperties(&status);
+ * hipDetectedDeviceProps_t props = getHipDeviceProperties(0, &status);
  * if (props) {
  *     std::cout << props.name << "\n";
  * }
@@ -80,59 +77,59 @@ struct hipDetectedDeviceProps_t {
  * @brief Auxiliary device attributes working around @c hipGetDeviceProperties gaps.
  *
  * @details
- * Carries fields the property query documents as zero-returning (see the
- * @c @bug notes on @c hipGetDeviceProperties), queried via
- * @c hipDeviceGetAttribute instead. Populated by
- * @ref getHipDeviceAttributes on the first call and cached thereafter.
- * Each field degrades to 0 (unknown) on query failure without failing
- * detection: attributes are auxiliary by contract. Clock figures are
- * intentionally absent here: @c hipDeviceProp_t still reports them.
+ * Carries fields the property query documents as zero-returning, queried
+ * via @c hipDeviceGetAttribute instead. Cached per ordinal. Each field
+ * degrades to 0 (unknown) on query failure without failing detection.
+ * Clock figures are absent here: @c hipDeviceProp_t still reports them.
  */
 struct hipDetectedDeviceAttrs_t {
   int maxThreadsPerMultiProcessor; ///< Resident threads per CU (0 when unknown).
 };
 
 /**
- * @brief Retrieve auxiliary device attributes.
+ * @brief Retrieve auxiliary device attributes for one ordinal.
  *
  * @details
- * Returns a cached @ref hipDetectedDeviceAttrs_t populated on the
- * first call. Subsequent calls return the cached value without
- * additional runtime API calls. The status is always success:
- * failed queries degrade individual fields to 0.
- * Query after detection: the device id is captured on the first call,
- * so a later device switch keeps returning the first device attrs
- * until process restart.
+ * Failed queries degrade the field to 0, so the status is always
+ * success. Results are cached per ordinal.
+ *
+ * @param[in]  device_id  Ordinal to query.
+ * @param[out] status     Receives @c novaSuccess.
+ * @return Cached attributes (zeros where unknown).
+ */
+hipDetectedDeviceAttrs_t getHipDeviceAttributes(int32_t device_id,
+                                                novaStatus_t *status) noexcept;
+
+/**
+ * @brief Retrieve auxiliary attributes for the default device.
  *
  * @param[out] status  Receives @c novaSuccess.
- *
- * @return Cached device attributes (zeros where unknown).
- *
- * @note Thread-safe.  The result is cached in a @c static local
- *       variable initialized exactly once (C++11 guarantee).
+ * @return Cached attributes for the default detected ordinal.
  */
 hipDetectedDeviceAttrs_t getHipDeviceAttributes(novaStatus_t *status) noexcept;
 
 /**
- * @brief Retrieve the properties of the detected HIP device.
+ * @brief Retrieve the properties of one HIP device.
  *
  * @details
- * Returns a cached @ref hipDetectedDeviceProps_t populated on the
- * first call.  Subsequent calls return the cached value without
- * additional HIP runtime API calls.
+ * Results are cached per ordinal. A failed query leaves
+ * @ref hipDetectedDeviceProps_t::isAvailable unset and reports the
+ * error through @p status.
  *
- * @param[out] status  Receives @c novaSuccess on success, or an
- *                     error code with a descriptive message on
- *                     failure.
- *
- * @return Cached device properties.  Check @ref isAvailable to
- *         determine whether the data is valid.
- *
- * @note Thread-safe.  The result is cached in a @c static local
- *       variable initialized exactly once (C++11 guarantee).
+ * @param[in]  device_id  Ordinal to query.
+ * @param[out] status     Receives @c novaSuccess on success.
+ * @return Cached device properties. Check @c isAvailable for validity.
  *
  * @see printHipDeviceInfo()  Prints the properties to stdout.
- * @see hipDetectedDeviceProps_t  The returned struct type.
+ */
+hipDetectedDeviceProps_t getHipDeviceProperties(int32_t device_id,
+                                                novaStatus_t *status) noexcept;
+
+/**
+ * @brief Retrieve the properties of the default HIP device.
+ *
+ * @param[out] status  Receives @c novaSuccess on success.
+ * @return Cached device properties for the default detected ordinal.
  */
 hipDetectedDeviceProps_t getHipDeviceProperties(novaStatus_t *status) noexcept;
 
@@ -141,28 +138,21 @@ extern "C" {
 #endif
 
 /**
- * @brief Print HIP device properties to stdout.
+ * @brief Print HIP properties for one ordinal to stdout.
  *
  * @details
- * Queries the HIP runtime for device 0 properties and prints
- * them using ANSI color codes.  When @p verbose is @c false, a
- * concise two-line summary is printed.  When @p verbose is @c true,
- * a detailed multi-line block is printed.
+ * With @p verbose @c false a concise summary is printed. With @p verbose
+ * @c true the full property block is printed. The title carries the
+ * requested ordinal so inspecting device 1 is unambiguous.
  *
- * @param[in] verbose  If @c true, print the full property block.
- *                     If @c false, print a concise summary.
- *
- * @return @ref novaStatus_t with the result of the detection.
- *         On success, set to @ref novaSuccess.  On failure, set to
- *         the appropriate error code.
- *
- * @note Does not require a prior call to @ref isHipDeviceAvailable.
- *       Queries the HIP runtime directly.
+ * @param[in] device_id  Ordinal to inspect.
+ * @param[in] verbose    If @c true, print the full property block.
+ * @return @ref novaStatus_t with the result of the query.
  *
  * @see getHipDeviceProperties()  Returns the raw property struct.
  * @see print_device_info()  Core device layer wrapper.
  */
-novaStatus_t printHipDeviceInfo(bool verbose);
+novaStatus_t printHipDeviceInfo(int32_t device_id, bool verbose);
 
 #ifdef __cplusplus
 }

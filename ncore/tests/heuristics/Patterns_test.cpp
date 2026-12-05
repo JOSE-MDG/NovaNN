@@ -43,9 +43,7 @@ TEST(ElementWiseFast, VectorizedCappedGrid) {
   EXPECT_EQ(cfg.blocks.x, 64U);
 }
 
-/**
- * @brief Strided input stays correct through the same grid law.
- */
+/// @brief Strided input stays correct through the same grid law.
 TEST(ElementWiseFast, StridedInputSameGrid) {
   hk::ElementWiseParams p{};
   p.device = testCaps();
@@ -66,9 +64,7 @@ TEST(ElementWiseFast, StridedInputSameGrid) {
   EXPECT_EQ(cfg.blocks.x, 64U);
 }
 
-/**
- * @brief One block per reduction for a small batch.
- */
+/// @brief One block per reduction for a small batch.
 TEST(ReductionFast, OneBlockPerReduction) {
   hk::ReductionParams p{};
   p.device = testCaps();
@@ -131,9 +127,7 @@ TEST(ReductionFull, SplitPiecesCapped) {
   EXPECT_EQ(cfg.blocks.y, 256U);
 }
 
-/**
- * @brief Identity layout streams like element-wise.
- */
+/// @brief Identity layout streams like element-wise.
 TEST(LayoutFast, IdentityStreams) {
   hk::LayoutTransformParams p{};
   p.device = testCaps();
@@ -151,9 +145,7 @@ TEST(LayoutFast, IdentityStreams) {
   EXPECT_EQ(cfg.blocks.x, 64U);
 }
 
-/**
- * @brief 2D transpose takes the fixed 32x8 tile.
- */
+/// @brief 2D transpose takes the fixed 32x8 tile.
 TEST(LayoutFast, TransposeFixedTile) {
   hk::LayoutTransformParams p{};
   p.device = testCaps();
@@ -173,9 +165,7 @@ TEST(LayoutFast, TransposeFixedTile) {
   EXPECT_EQ(cfg.blocks.y, 32U);
 }
 
-/**
- * @brief Rank-3 permute fails Fast coverage.
- */
+/// @brief Rank-3 permute fails Fast coverage.
 TEST(LayoutFast, Rank3FailsCoverage) {
   hk::LayoutTransformParams p{};
   p.device = testCaps();
@@ -192,9 +182,7 @@ TEST(LayoutFast, Rank3FailsCoverage) {
   EXPECT_FALSE(hk::coversLayoutTransformFast(p));
 }
 
-/**
- * @brief Oversized rank degrades to the floor without over-reading.
- */
+/// @brief Oversized rank degrades to the floor without over-reading.
 TEST(LayoutFull, OversizedRankFloors) {
   hk::LayoutTransformParams p{};
   p.device = testCaps();
@@ -295,9 +283,7 @@ TEST(ScanFast, OneBlockPerScan) {
   EXPECT_EQ(cfg.blocks.x, 8U);
 }
 
-/**
- * @brief Restricted float op fails Fast coverage.
- */
+/// @brief Restricted float op fails Fast coverage.
 TEST(ScanFast, RestrictedOpFailsCoverage) {
   hk::ParallelScanParams p{};
   p.device = testCaps();
@@ -333,9 +319,7 @@ TEST(ScanFull, MultiPieceGrid) {
   EXPECT_EQ(cfg.blocks.z, 1U);
 }
 
-/**
- * @brief Small histogram takes the shared-privatized grid.
- */
+/// @brief Small histogram takes the shared-privatized grid.
 TEST(SortHistogramFast, SmallHistogram) {
   hk::SortHistogramParams p{};
   p.device = testCaps();
@@ -353,9 +337,7 @@ TEST(SortHistogramFast, SmallHistogram) {
   EXPECT_EQ(cfg.blocks.y, 1U);
 }
 
-/**
- * @brief Oversized bins fail Fast coverage.
- */
+/// @brief Oversized bins fail Fast coverage.
 TEST(SortHistogramFast, OversizedBinsFailCoverage) {
   hk::SortHistogramParams p{};
   p.device = testCaps();
@@ -389,9 +371,7 @@ TEST(SortFull, SortModeGrid) {
   EXPECT_EQ(cfg.blocks.y, 1U);
 }
 
-/**
- * @brief 1x1 spatial takes the streaming-equivalent grid.
- */
+/// @brief 1x1 spatial takes the streaming-equivalent grid.
 TEST(SpatialFast, PointwiseTile) {
   hk::SpatialNeighborhoodParams p{};
   p.device = testCaps();
@@ -418,9 +398,7 @@ TEST(SpatialFast, PointwiseTile) {
   EXPECT_EQ(cfg.threads.y, 16U);
 }
 
-/**
- * @brief Strided spatial fails Fast coverage.
- */
+/// @brief Strided spatial fails Fast coverage.
 TEST(SpatialFast, StridedFailsCoverage) {
   hk::SpatialNeighborhoodParams p{};
   p.device = testCaps();
@@ -486,8 +464,8 @@ TEST(GemmFull, MediumBlockPerTile) {
   p.M = 512ULL;
   p.N = 512ULL;
   p.K = 512ULL;
-  p.inputDtype = Float32;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
 
@@ -506,8 +484,9 @@ TEST(GemmFull, TuningHitOverrides) {
       .mBucket = 1024ULL,
       .nBucket = 1024ULL,
       .kBucket = 1024ULL,
-      .dtypeTag = hk::detail::foldDtypeTag(static_cast<uint64_t>(Float32),
-                                           static_cast<uint64_t>(Float32)),
+      .dtypeTag =
+          hk::detail::foldDtypeTag(static_cast<uint64_t>(DTypeTag::Float32),
+                                   static_cast<uint64_t>(DTypeTag::Float32)),
       .archTag = 90U,
       .tileM = 64U,
       .tileN = 64U,
@@ -523,8 +502,8 @@ TEST(GemmFull, TuningHitOverrides) {
   p.M = 1024ULL;
   p.N = 1024ULL;
   p.K = 1024ULL;
-  p.inputDtype = Float32;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
   p.tuningTable = &table;
@@ -544,8 +523,9 @@ TEST(GemmFull, TuningWrongDtypeMisses) {
       .mBucket = 1024ULL,
       .nBucket = 1024ULL,
       .kBucket = 1024ULL,
-      .dtypeTag = hk::detail::foldDtypeTag(static_cast<uint64_t>(Float32),
-                                           static_cast<uint64_t>(Float32)),
+      .dtypeTag =
+          hk::detail::foldDtypeTag(static_cast<uint64_t>(DTypeTag::Float32),
+                                   static_cast<uint64_t>(DTypeTag::Float32)),
       .archTag = 90U,
       .tileM = 64U,
       .tileN = 64U,
@@ -561,8 +541,8 @@ TEST(GemmFull, TuningWrongDtypeMisses) {
   p.M = 1024ULL;
   p.N = 1024ULL;
   p.K = 1024ULL;
-  p.inputDtype = Float16;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat16;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
   p.tuningTable = &table;
@@ -586,8 +566,8 @@ TEST(GemmFull, SplitKRefillsWaves) {
   p.M = 256ULL;
   p.N = 256ULL;
   p.K = 4096ULL;
-  p.inputDtype = Float32;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
 
@@ -610,8 +590,8 @@ TEST(GemmFull, PersistentCollapsesGrid) {
   p.M = 1152ULL;
   p.N = 1152ULL;
   p.K = 16ULL;
-  p.inputDtype = Float32;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
 
@@ -623,9 +603,7 @@ TEST(GemmFull, PersistentCollapsesGrid) {
   EXPECT_EQ(cfg.blocks.y, 1U);
 }
 
-/**
- * @brief Small segments stream thread-per-element.
- */
+/// @brief Small segments stream thread-per-element.
 TEST(GatherFast, SmallSegmentsStream) {
   hk::GatherScatterParams p{};
   p.device = testCaps();
@@ -641,9 +619,7 @@ TEST(GatherFast, SmallSegmentsStream) {
   EXPECT_EQ(cfg.threads.x, 256U);
 }
 
-/**
- * @brief Large segments fail Fast coverage.
- */
+/// @brief Large segments fail Fast coverage.
 TEST(GatherFast, LargeSegmentsFailCoverage) {
   hk::GatherScatterParams p{};
   p.device = testCaps();
@@ -688,8 +664,8 @@ TEST(GemmFull, CustomEpilogueForcesFull) {
   p.M = 64ULL;
   p.N = 64ULL;
   p.K = 64ULL;
-  p.inputDtype = Float32;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
   p.epilogue.activation = hk::ActivationKind::Custom;
@@ -713,8 +689,8 @@ TEST(GemmFull, StreamKFixesGrid) {
   p.M = 256ULL;
   p.N = 256ULL;
   p.K = 16ULL;
-  p.inputDtype = Float32;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
   p.schedule = hk::CtaSchedule::StreamK;
@@ -741,8 +717,8 @@ TEST(GemmFull, TraversalGroupedRecordOnly) {
   p.M = 256ULL;
   p.N = 256ULL;
   p.K = 16ULL;
-  p.inputDtype = Float32;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
   p.traversal = hk::TraversalOrder::RowMajor;
@@ -757,9 +733,7 @@ TEST(GemmFull, TraversalGroupedRecordOnly) {
   EXPECT_EQ(grouped.blocks.x, 4U);
 }
 
-/**
- * @brief Single-stage fusion matches the stage Fast geometry.
- */
+/// @brief Single-stage fusion matches the stage Fast geometry.
 TEST(FusedFast, SingleStageMatchesStage) {
   hk::ElementWiseParams stage{};
   stage.device = testCaps();
@@ -849,9 +823,7 @@ TEST(LayoutFull, Rank3Geometry) {
   EXPECT_EQ(cfg.blocks.z, 4U);
 }
 
-/**
- * @brief Dangling stage pointer fails validation into the floor.
- */
+/// @brief Dangling stage pointer fails validation into the floor.
 TEST(FusedValidation, NullStagePointerFloors) {
   hk::FusedOperatorParams p{};
   p.device = testCaps();
@@ -865,9 +837,7 @@ TEST(FusedValidation, NullStagePointerFloors) {
   EXPECT_EQ(cfg.blocks.x, 1U);
 }
 
-/**
- * @brief Oversized stage count degrades to the floor without over-reading.
- */
+/// @brief Oversized stage count degrades to the floor without over-reading.
 TEST(FusedValidation, OversizedStageCountFloors) {
   hk::FusedOperatorParams p{};
   p.device = testCaps();
@@ -920,9 +890,7 @@ TEST(ReductionOps, StatefulPartialsShrinkCap) {
   EXPECT_FALSE(hk::coversReductionFast(make(hk::ReductionOp::MinMax)));
 }
 
-/**
- * @brief Welford triples shrink the cap threefold.
- */
+/// @brief Welford triples shrink the cap threefold.
 TEST(ReductionOps, MeanVarTriplesCap) {
   hk::ReductionParams p{};
   p.device = testCaps();
@@ -965,9 +933,7 @@ TEST(ReductionOps, MedianSkipsShuffleShrink) {
   EXPECT_EQ(medCfg.threads.x, 256U);
 }
 
-/**
- * @brief Custom op stays covered on small shapes with safe floor.
- */
+/// @brief Custom op stays covered on small shapes with safe floor.
 TEST(ReductionOps, CustomCoveredSmall) {
   hk::ReductionParams p{};
   p.device = testCaps();

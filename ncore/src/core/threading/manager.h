@@ -252,9 +252,7 @@ DistributionKind distribution_kind_of(GroupOrigin compute_origin,
                                       GroupOrigin autograd_origin,
                                       GroupOrigin dtloader_origin);
 
-/**
- * @brief Read the live distribution mode of the group counters.
- */
+/// @brief Read the live distribution mode of the group counters.
 DistributionKind current_distribution_kind();
 
 /**

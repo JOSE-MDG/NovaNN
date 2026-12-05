@@ -40,9 +40,7 @@
 
 namespace {
 
-/**
- * @brief Function pointer type for backend-specific casting kernels.
- */
+/// @brief Function pointer type for backend-specific casting kernels.
 using kernel_t = novaStatus_t (*)(const Tensor *restrict, Tensor *restrict);
 
 /**
@@ -90,5 +88,12 @@ const std::unordered_map<DeviceKind, kernel_t> KERNEL_DISPATCHER = {
  */
 extern "C" novaStatus_t launchDtypeCastingKernel(const Tensor *restrict src,
                                                  Tensor *restrict dst) {
-  return ncore::dispatch::launch(KERNEL_DISPATCHER, src, dst);
+  if (!device_equal(src->device, dst->device)) {
+    novaStatus_t status;
+    status.err = novaInvalidDevice;
+    status.message = "casting requires source and destination on the same "
+                     "device\n";
+    return status;
+  }
+  return ncore::dispatch::launch(dst->device.id, KERNEL_DISPATCHER, src, dst);
 }

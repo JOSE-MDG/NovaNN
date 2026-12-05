@@ -81,7 +81,7 @@ constexpr size_t getRandomBufferSize(size_t from = 2, size_t to = 2048) {
 
 /**
  * @brief Allocates and releases a host buffer.
- * @test reserve(512, 512, "cpu", false, 64) routes to
+ * @test reserve(512, 512, "cpu", -1, false, 64) routes to
  *       RustStorage::allocate() (ncore/memory/src/storage.rs), which
  *       builds a 64-byte-aligned layout and returns a handle with
  *       id != 0. The test fills the buffer, verifies the returned
@@ -95,7 +95,7 @@ TEST(MemoryAllocator, HostAllocationAndDeallocation) {
   const char *device = "cpu";
   const size_t align = 64;
   novaStatus_t st{};
-  auto handle = reserve(bytes, bytes, device, false, align, &st);
+  auto handle = reserve(bytes, bytes, device, -1, false, align, &st);
 
   ASSERT_EQ(st.err, novaSuccess) << st.message << "\n";
 
@@ -120,7 +120,7 @@ TEST(MemoryAllocator, HostAllocationAndDeallocation) {
 #if defined(NOVA_HAS_CUDA) or defined(NOVA_HAS_HIP)
 /**
  * @brief Allocates and releases a device buffer.
- * @test reserve(512, 512, "device", false, 0) routes to
+ * @test reserve(512, 512, "device", -1, false, 0) routes to
  *       RustStorage::allocate_device() (storage.rs), which asks the
  *       C++ bridge (deviceReserve) to reserve 512 bytes on the active
  *       CUDA/HIP backend. `align` is ignored on this path. The handle
@@ -134,7 +134,7 @@ TEST(MemoryAllocator, DeviceAllocationAndDeallocation) {
   const size_t align = 512; // is ignored
   novaStatus_t st{};
 
-  auto handle = reserve(bytes, bytes, device, false, align, &st);
+  auto handle = reserve(bytes, bytes, device, -1, false, align, &st);
 
   ASSERT_EQ(st.err, novaSuccess) << st.message << "\n";
 
@@ -152,18 +152,19 @@ TEST(MemoryAllocator, DeviceAllocationAndDeallocation) {
 
 /**
  * @brief Allocates and releases pinned (page-locked) host memory.
- * @test reserve(512, 512, "cpu", true, 0) routes to
+ * @test reserve(512, 512, "cpu", -1, true, 0) routes to
  *       RustStorage::allocate_device() with pin_memory = true, which
  *       allocates page-locked host memory through the active GPU
  *       backend. The test writes the buffer and releases it.
  */
 TEST(MemoryAllocator, PinnedHostAllocationAndDeallocation) {
+  NOVA_TEST_REQUIRE_GPU();
 
   const size_t bytes = 512;
   const char *device = "cpu";
   const size_t align = 4096; // is ignored
   novaStatus_t st{};
-  auto handle = reserve(bytes, bytes, device, true, align, &st);
+  auto handle = reserve(bytes, bytes, device, -1, true, align, &st);
 
   ASSERT_EQ(st.err, novaSuccess) << st.message << "\n";
 
@@ -185,7 +186,7 @@ TEST(MemoryAllocator, PinnedHostAllocationAndDeallocation) {
 
 /**
  * @brief Rejects a zero-size reservation.
- * @test reserve(0, 0, "cpu", false, 64) fails in RustStorage::allocate()
+ * @test reserve(0, 0, "cpu", -1, false, 64) fails in RustStorage::allocate()
  *       with StorageError::InvalidSize, mapped to novaInvalidValue
  *       (error.rs). The returned handle has id == 0. The same applies
  *       to the device path, where allocate_device() performs the same
@@ -197,7 +198,7 @@ TEST(MemoryAllocator,
   const size_t bytes = 0;
   novaStatus_t st{};
 
-  auto handle = reserve(bytes, bytes, "cpu", false, 64, &st);
+  auto handle = reserve(bytes, bytes, "cpu", -1, false, 64, &st);
 
   EXPECT_EQ(st.err, novaInvalidValue) << st.message << "\n";
   EXPECT_TRUE(!is_valid_handle(&handle));
@@ -217,7 +218,7 @@ TEST(MemoryAllocator,
 
   novaStatus_t st{};
 
-  auto handle = reserve(bytes, bytes, "cpu", false, 64, &st);
+  auto handle = reserve(bytes, bytes, "cpu", -1, false, 64, &st);
 
   EXPECT_EQ(st.err, novaSuccess) << st.message << "\n";
   EXPECT_TRUE(is_valid_handle(&handle));
@@ -246,7 +247,7 @@ TEST(MemoryAllocator, HostBufferResizing) {
 
   novaStatus_t st{};
 
-  auto handle = reserve(bytes, bytes, device, false, align, &st);
+  auto handle = reserve(bytes, bytes, device, -1, false, align, &st);
 
   ASSERT_EQ(st.err, novaSuccess) << st.message << "\n";
   ASSERT_TRUE(is_valid_handle(&handle));
@@ -278,7 +279,7 @@ TEST(MemoryAllocator, DeviceBufferResizing) {
 
   novaStatus_t st{};
 
-  auto handle = reserve(bytes, bytes, device, false, align, &st);
+  auto handle = reserve(bytes, bytes, device, -1, false, align, &st);
 
   ASSERT_EQ(st.err, novaSuccess) << st.message << "\n";
   ASSERT_TRUE(is_valid_handle(&handle));
@@ -297,7 +298,7 @@ TEST(MemoryAllocator, DeviceBufferResizing) {
 
 /**
  * @brief Rejects an oversized host allocation.
- * @test reserve(SIZE_MAX, SIZE_MAX, "cpu", false, 64) fails when
+ * @test reserve(SIZE_MAX, SIZE_MAX, "cpu", -1, false, 64) fails when
  *       Layout::from_size_align(SIZE_MAX, 64) cannot be built (see the
  *       @note below), reporting novaInvalidMemoryLayout.
  */
@@ -309,7 +310,7 @@ TEST(MemoryAllocator, HostAllocationLimit) {
 
   novaStatus_t st{};
 
-  auto handle = reserve(bytes, bytes, device, false, align, &st);
+  auto handle = reserve(bytes, bytes, device, -1, false, align, &st);
 
   /**
    * @note Returned by the Rust storage layer: rounding SIZE_MAX up to the
@@ -325,7 +326,7 @@ TEST(MemoryAllocator, HostAllocationLimit) {
 #if defined(NOVA_HAS_CUDA) or defined(NOVA_HAS_HIP)
 /**
  * @brief Rejects an oversized device allocation.
- * @test reserve(SIZE_MAX, SIZE_MAX, "device", false, 0) fails in the C++ GPU
+ * @test reserve(SIZE_MAX, SIZE_MAX, "device", -1, false, 0) fails in the C++ GPU
  *       backend (cudaReserve/hipReserve), which reports
  *       novaOutOfMemory; the Rust layer propagates that code as-is
  *       (see the @note below).
@@ -338,7 +339,7 @@ TEST(MemoryAllocator, DeviceAllocationLimit) {
 
   novaStatus_t st{};
 
-  auto handle = reserve(bytes, bytes, device, false, align, &st);
+  auto handle = reserve(bytes, bytes, device, -1, false, align, &st);
 
   /**
    * @note Returned by the C++ device bridge backend: the allocator cannot provide
@@ -366,7 +367,7 @@ TEST(MemoryAllocator, DoubleFree) {
 
   novaStatus_t st{};
 
-  auto handle = reserve(bytes, bytes, device, false, align, &st);
+  auto handle = reserve(bytes, bytes, device, -1, false, align, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message << "\n";
   EXPECT_TRUE(is_valid_handle(&handle));
 
@@ -426,7 +427,7 @@ TEST(MemoryAllocator, ConcurrentRandomHostAllocFree) {
         while (std::chrono::steady_clock::now() < deadline) {
           novaStatus_t st{};
           const size_t bytes = getRandomBufferSize();
-          auto handle = reserve(bytes, bytes, device, false, 64, &st);
+          auto handle = reserve(bytes, bytes, device, -1, false, 64, &st);
 
           if (st.err != novaSuccess) {
             ADD_FAILURE() << "reserve() failed: " << st.message;
@@ -503,7 +504,7 @@ TEST(MemoryAllocator, ConcurrentRandomDeviceAllocFree) {
         while (std::chrono::steady_clock::now() < deadline) {
           novaStatus_t st{};
           const size_t bytes = getRandomBufferSize();
-          auto handle = reserve(bytes, bytes, device, false, 512, &st);
+          auto handle = reserve(bytes, bytes, device, -1, false, 512, &st);
 
           if (st.err != novaSuccess) {
             ADD_FAILURE() << "reserve() failed: " << st.message;
@@ -555,6 +556,8 @@ TEST(MemoryAllocator, ConcurrentRandomDeviceAllocFree) {
  *       backend.
  */
 TEST(MemoryAllocator, ConcurrentRandomPinnedHostAllocFree) {
+  NOVA_TEST_REQUIRE_GPU();
+
   const unsigned int nthreads = std::thread::hardware_concurrency();
   const char *device = "cpu";
   const auto duration = std::chrono::seconds(15);
@@ -571,7 +574,7 @@ TEST(MemoryAllocator, ConcurrentRandomPinnedHostAllocFree) {
         while (std::chrono::steady_clock::now() < deadline) {
           novaStatus_t st{};
           const size_t bytes = getRandomBufferSize();
-          auto handle = reserve(bytes, bytes, device, true, 4096, &st);
+          auto handle = reserve(bytes, bytes, device, -1, true, 4096, &st);
 
           if (st.err != novaSuccess) {
             ADD_FAILURE() << "reserve() failed: " << st.message;

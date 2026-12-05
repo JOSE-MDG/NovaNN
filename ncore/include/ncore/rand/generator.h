@@ -67,8 +67,9 @@ typedef struct {
  * state per unit, so initialization costs O(subsequence) time; worker
  * indices should stay small, or prefer Philox4x32 whose subsequence
  * lands directly in the key. Impossible engine/device pairs are
- * rejected before the handle is touched. Initialization performs no
- * device probe.
+ * rejected before the handle is touched. An explicit GPU ordinal is
+ * accepted without probing; the GPU sentinel resolves through the
+ * calling thread's current device.
  *
  * @param[out] gen         Destination handle. Must not be nullptr.
  * @param[in]  engine      Engine backing the handle.
@@ -79,7 +80,9 @@ typedef struct {
  * @return Status with @c err set to @c novaSuccess on success,
  *         @c novaInvalidPointer when @p gen is nullptr,
  *         @c novaInvalidValue for an unknown engine or Xoshiro on
- *         device, or @c novaInvalidDevice for an unknown placement.
+ *         device, @c novaInvalidDevice for an unknown placement,
+ *         @c novaInvalidDeviceId for an invalid ordinal, or
+ *         @c novaDeviceNotAvailable when the sentinel has no current GPU.
  */
 novaStatus_t generator_init(Generator_ *gen, RngEngine engine, Device_ device,
                             uint64_t seed, uint64_t subsequence);
@@ -205,12 +208,15 @@ novaStatus_t generator_clone(const Generator_ *src, Generator_ *dst);
  * the underlying default. Two copies of the default therefore draw
  * identical values, and successive fills through @ref default_fill_u32()
  * or @ref default_fill_u64() are the way to consume the shared stream.
+ * Each GPU ordinal owns a separate default. A GPU sentinel resolves to
+ * the calling thread's current device before selecting that default.
  *
  * @param[in]  device Placement selecting which default to copy.
  * @param[out] gen    Destination handle. Must not be nullptr.
  *
- * @return Status with @c err set to @c novaSuccess on success or
- *         @c novaInvalidPointer when @p gen is nullptr.
+ * @return Status with @c err set to @c novaSuccess on success,
+ *         @c novaInvalidPointer when @p gen is nullptr, or a placement
+ *         error when the requested GPU sentinel cannot be resolved.
  */
 novaStatus_t default_generator(Device_ device, Generator_ *gen);
 
@@ -234,6 +240,7 @@ typedef struct {
  * @details
  * The lease carries a pointer to the live default, so the caller draws
  * from it directly and releases the lease once the whole fill is done.
+ * The lease records the concrete GPU ordinal selected at acquisition.
  * A lease covers one fill: nested leases on the same device deadlock
  * under the non-recursive POSIX mutex and nest silently under the
  * recursive Windows one, so neither is supported.
@@ -243,7 +250,8 @@ typedef struct {
  *
  * @return Status with @c err set to @c novaSuccess on success,
  *         @c novaInvalidPointer when @p lease is nullptr, or
- *         @c novaInvalidDevice for a placement without a default.
+ *         @c novaInvalidDevice for a placement without a default, or
+ *         a placement error when a GPU sentinel cannot be resolved.
  */
 novaStatus_t default_generator_lease(Device_ device,
                                      DefaultGeneratorLease *lease);
@@ -292,9 +300,8 @@ novaStatus_t generator_u64_stream_at(const Generator_ *gen, size_t offset,
  * @brief Seed the CPU and GPU defaults together.
  *
  * @details
- * Reseeds both defaults. The GPU default is plain state, no device
- * needed. Per-device separation is the caller's job through
- * @c subsequence.
+ * Reseeds the CPU default and every per-ordinal GPU default. This only
+ * updates generator state and does not require a GPU to be present.
  *
  * @param[in] seed Seed value. Zero is valid.
  *
@@ -313,7 +320,8 @@ novaStatus_t manual_seed(uint64_t seed);
  * when a private stream is needed; this entry point is the shared
  * one.
  *
- * @param[in]  device Placement of @p out (DEVICE_CPU or DEVICE_GPU).
+ * @param[in]  device Placement of @p out. A GPU sentinel resolves to
+ *                    the calling thread's current device.
  * @param[out] out    Destination values. Must not be nullptr when
  *                    @p n is greater than zero.
  * @param[in]  n      Values to draw. Zero draws nothing.
@@ -330,7 +338,7 @@ novaStatus_t default_fill_u32(Device_ device, uint32_t *out, size_t n);
  *
  * @copydetails default_fill_u32()
  *
- * @param[in]  device Placement of @p out (DEVICE_CPU or DEVICE_GPU).
+ * @param[in]  device Placement of @p out (kDeviceCPU or kDeviceGPU).
  * @param[out] out    Destination values. Must not be nullptr when
  *                    @p n is greater than zero.
  * @param[in]  n      Values to draw. Zero draws nothing.

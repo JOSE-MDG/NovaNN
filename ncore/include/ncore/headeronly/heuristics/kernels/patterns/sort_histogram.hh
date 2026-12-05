@@ -106,9 +106,7 @@ inline uint64_t fastTrafficBytes(const SortHistogramParams &p) noexcept {
       detail::sortPassCount(p));
 }
 
-/**
- * @brief True when partials fit one block (bounded sort otherwise).
- */
+/// @brief True when partials fit one block (bounded sort otherwise).
 inline bool coversSortHistogramFast(const SortHistogramParams &p) noexcept {
   if (p.numElements == 0) {
     return true;
@@ -121,9 +119,7 @@ inline bool coversSortHistogramFast(const SortHistogramParams &p) noexcept {
   return p.numElements <= SORT_FAST_MAX_ELEMENTS;
 }
 
-/**
- * @brief Shared-privatized partials, one merge.
- */
+/// @brief Shared-privatized partials, one merge.
 inline LaunchConfig
 resolveSortHistogramFast(const SortHistogramParams &p) noexcept {
   if (p.numElements == 0) {

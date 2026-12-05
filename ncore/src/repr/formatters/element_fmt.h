@@ -7,7 +7,7 @@
  * global dispatch table @ref g_element_formatters, and the inline
  * wrapper @ref format_element(). The dispatch mechanism provides
  * O(1) element formatting by indexing directly into the table with
- * the tensor's @ref DType_ value.
+ * the tensor's @ref DTypeTag value.
  *
  * @see element_fmt.c          Table initialization and handlers.
  * @see float_formatter.h      Floating-point formatting internals.
@@ -45,7 +45,7 @@ typedef int (*element_formatter_t)(char *buf, size_t buf_size,
  *
  * @details
  * A @c NUM_DTYPES-sized array of @ref element_formatter_t function
- * pointers, indexed directly by @ref DType_ values (@c 0 ..
+ * pointers, indexed directly by @ref DTypeTag values (@c 0 ..
  * @c NUM_DTYPES-1). Populated at compile time via designated
  * initializers in @ref element_fmt.c.
  *
@@ -73,8 +73,8 @@ extern element_formatter_t g_element_formatters[NUM_DTYPES];
  */
 static inline int format_element(char *buf, size_t buf_size, const void *ptr,
                                  const Tensor *ten, const ReprContext *ctx) {
-  if (ten->dtype >= NUM_DTYPES) {
+  if (ten->dtype.tag >= NUM_DTYPES) {
     return -1;
   }
-  return g_element_formatters[ten->dtype](buf, buf_size, ptr, ten, ctx);
+  return g_element_formatters[ten->dtype.tag](buf, buf_size, ptr, ten, ctx);
 }

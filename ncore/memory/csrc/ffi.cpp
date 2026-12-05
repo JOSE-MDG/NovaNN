@@ -36,15 +36,23 @@
 #include <ncore/core/status.h>
 
 #ifdef NOVA_HAS_CUDA
+#include "cuda/DetectCudaDevice.hpp"
 #include "cuda/memory/CudaAllocator.hpp"
 #include "cuda/memory/CudaIO.hpp"
+
+#if defined(NOVA_HAS_CUDA) && __has_include(<cuda_runtime_api.h>)
+#include <cuda_runtime_api.h>
+#endif
 #endif
 #ifdef NOVA_HAS_HIP
+#include "hip/DetectHipDevice.hpp"
 #include "hip/memory/HipAllocator.hpp"
 #include "hip/memory/HipIO.hpp"
 #endif
 
 #include <ncore/memory/ffi.hpp>
+
+#include "common.hh"
 
 namespace {
 /**
@@ -75,6 +83,7 @@ template <typename BufKind, typename StreamKind, auto funcKind,
           auto currentDeviceId, auto DeviceKind>
 novaStatus_t deviceReserveDispatch(std::size_t bytes, bool pinned,
                                    deviceBuffer_t *dbuf,
+                                   std::int32_t requested_device_id,
                                    std::int32_t *device_id, void *stream) {
   auto buf = std::unique_ptr<BufKind>(new (std::nothrow) BufKind());
   if (!buf) {
@@ -85,7 +94,12 @@ novaStatus_t deviceReserveDispatch(std::size_t bytes, bool pinned,
   }
 
   std::int32_t selectedDevice = -1;
-  novaStatus_t status = currentDeviceId(&selectedDevice);
+  novaStatus_t status = {.err = novaSuccess};
+  if (requested_device_id >= 0) {
+    selectedDevice = requested_device_id;
+  } else {
+    status = currentDeviceId(&selectedDevice);
+  }
   if (status.err == novaSuccess) {
     status = funcKind(selectedDevice, bytes, pinned, buf.get(),
                       static_cast<StreamKind>(stream));
@@ -186,11 +200,15 @@ novaStatus_t deviceResizeDispatch(deviceBuffer_t *buf, std::size_t new_bytes,
  *
  * @details
  * Casts the opaque stream handle to the backend type and calls the
- * backend transfer.
+ * backend transfer. An explicit ordinal temporarily selects its GPU and
+ * restores the calling thread's previous device; failed device changes
+ * prevent the copy from being submitted.
  *
  * @tparam StreamKind Backend stream type (@c cudaStream_t or
  *                    @c hipStream_t).
  * @tparam funcKind   Backend transfer function.
+ * @tparam getDeviceId Backend query for the calling thread's current device.
+ * @tparam setDeviceId Backend selector for the calling thread's current device.
  *
  * @param[in]  bytes Number of bytes to copy.
  * @param[in]  kind  Copy direction (@ref DeviceMemcpyKind).
@@ -198,15 +216,55 @@ novaStatus_t deviceResizeDispatch(deviceBuffer_t *buf, std::size_t new_bytes,
  * @param[out] dst   Destination pointer.
  * @param[in]  stream       Caller stream forwarded to the backend.
  * @param[in]  non_blocking Skip the host wait on host-involving copies.
+ * @param[in]  device_id    GPU ordinal that owns the transfer.
  *
  * @return @ref novaStatus_t; @c novaSuccess on success.
  */
-template <typename StreamKind, auto funcKind>
+template <typename StreamKind, auto funcKind, auto getDeviceId,
+          auto setDeviceId>
 novaStatus_t deviceTransferDispatch(std::size_t bytes, DeviceMemcpyKind kind,
                                     const void *src, void *dst, void *stream,
-                                    bool non_blocking) {
-  return funcKind(bytes, kind, src, dst, static_cast<StreamKind>(stream),
-                  non_blocking);
+                                    bool non_blocking, int32_t device_id) {
+  auto invoke = [&]() -> novaStatus_t {
+    return funcKind(bytes, kind, src, dst, static_cast<StreamKind>(stream),
+                    non_blocking);
+  };
+  if (device_id < 0) {
+    return invoke();
+  }
+
+  std::int32_t previous = -1;
+  novaStatus_t status = getDeviceId(&previous);
+  if (status.err != novaSuccess) {
+    return status;
+  }
+  if (previous < 0) {
+    return {.err = novaDeviceNotAvailable,
+            .message = "The active GPU device could not be resolved.\n"};
+  }
+
+  const bool changed = previous != device_id;
+  if (changed) {
+    status = setDeviceId(device_id);
+    if (status.err != novaSuccess) {
+      return status;
+    }
+  }
+
+  const novaStatus_t operationStatus = invoke();
+  if (!changed) {
+    return operationStatus;
+  }
+
+  const novaStatus_t restoreStatus = setDeviceId(previous);
+  if (restoreStatus.err != novaSuccess) {
+    if (operationStatus.err != novaSuccess) {
+      return statusWithRollbackFailure(operationStatus, restoreStatus.err,
+                                       "the calling thread's GPU selection");
+    }
+    return restoreStatus;
+  }
+  return operationStatus;
 }
 
 /**
@@ -219,7 +277,9 @@ novaStatus_t deviceTransferDispatch(std::size_t bytes, DeviceMemcpyKind kind,
  */
 struct BackendOps {
   novaStatus_t (*reserve)(std::size_t bytes, bool pinned,
-                          deviceBuffer_t *out_buf, std::int32_t *device_id,
+                          deviceBuffer_t *out_buf,
+                          std::int32_t requested_device_id,
+                          std::int32_t *device_id,
                           void *stream); ///< Allocates a buffer descriptor.
   novaStatus_t (*release)(deviceBuffer_t *buf, std::int32_t device_id,
                           void *stream); ///< Frees a buffer descriptor.
@@ -229,8 +289,14 @@ struct BackendOps {
                                                                 ///< new size.
   novaStatus_t (*transfer)(std::size_t bytes, DeviceMemcpyKind kind,
                            const void *src, void *dst, void *stream,
-                           bool non_blocking); ///< Copies memory between host
+                           bool non_blocking,
+                           int32_t device_id); ///< Copies memory between host
                                                ///< and device.
+  novaStatus_t (*peer_transfer)(std::size_t bytes, const void *src, void *dst,
+                                int32_t src_id, int32_t dst_id);
+  novaStatus_t (*event_record)(int32_t device_id, void **event);
+  novaStatus_t (*event_wait)(int32_t device_id, void *event);
+  novaStatus_t (*event_destroy)(int32_t owner_device_id, void **event);
   novaStatus_t (*empty_cache)(std::int32_t device_id,
                               std::size_t min_bytes_to_keep); ///< Trims the
                                                               ///< reclaimable
@@ -254,7 +320,12 @@ const BackendOps kCudaOps{
                                cudaCurrentDeviceId, deviceKind_t::DeviceCUDA>,
     .release = &deviceReleaseDispatch<cudaBuffer_t, cudaStream_t, cudaRelease>,
     .resize = &deviceResizeDispatch<cudaBuffer_t, cudaStream_t, cudaResize>,
-    .transfer = &deviceTransferDispatch<cudaStream_t, cudaTransfer>,
+    .transfer = &deviceTransferDispatch<cudaStream_t, cudaTransfer,
+                                        getCudaDeviceId, setCudaDeviceId>,
+    .peer_transfer = &cudaPeerTransfer,
+    .event_record = &cudaRecordEngineEvent,
+    .event_wait = &cudaWaitEngineEvent,
+    .event_destroy = &cudaDestroyEngineEvent,
     .empty_cache = &cudaEmptyCache,
     .pool_stats = &cudaPoolStats,
     .pool_set_release_threshold = &cudaPoolSetReleaseThreshold,
@@ -269,7 +340,12 @@ const BackendOps kHipOps{
                                hipCurrentDeviceId, deviceKind_t::DeviceHIP>,
     .release = &deviceReleaseDispatch<hipBuffer_t, hipStream_t, hipRelease>,
     .resize = &deviceResizeDispatch<hipBuffer_t, hipStream_t, hipResize>,
-    .transfer = &deviceTransferDispatch<hipStream_t, hipTransfer>,
+    .transfer = &deviceTransferDispatch<hipStream_t, hipTransfer,
+                                        getHipDeviceId, setHipDeviceId>,
+    .peer_transfer = &hipPeerTransfer,
+    .event_record = &hipRecordEngineEvent,
+    .event_wait = &hipWaitEngineEvent,
+    .event_destroy = &hipDestroyEngineEvent,
     .empty_cache = &hipEmptyCache,
     .pool_stats = &hipPoolStats,
     .pool_set_release_threshold = &hipPoolSetReleaseThreshold,
@@ -386,6 +462,7 @@ constexpr DeviceMemcpyKind mapCTransfKind2DevMemcpyKind(TransferKind kind) {
  */
 novaStatus_t deviceReserve(std::size_t bytes, deviceBuffer_t *out_buf,
                            bool pinned, deviceKind_t kind,
+                           std::int32_t requested_device_id,
                            std::int32_t *device_id, void *stream) {
   if (out_buf == nullptr) {
     return {.err = novaInvalidPointer,
@@ -402,7 +479,8 @@ novaStatus_t deviceReserve(std::size_t bytes, deviceBuffer_t *out_buf,
     *device_id = -1;
     return backendUnavailable(kind);
   }
-  return ops->reserve(bytes, pinned, out_buf, device_id, stream);
+  return ops->reserve(bytes, pinned, out_buf, requested_device_id, device_id,
+                      stream);
 }
 
 /**
@@ -506,7 +584,8 @@ novaStatus_t deviceResize(deviceBuffer_t *buf, std::size_t new_bytes,
  * @see hipTransfer()   HIP backend entry point.
  */
 novaStatus_t deviceTransfer(const void *src, void *dst, TransferKind kind,
-                            size_t bytes, void *stream, bool non_blocking) {
+                            size_t bytes, void *stream, bool non_blocking,
+                            int32_t device_id) {
 
   if (kind != deviceMemcpyHostToDevice && kind != deviceMemcpyDeviceToHost &&
       kind != deviceMemcpyDeviceToDevice) {
@@ -520,7 +599,85 @@ novaStatus_t deviceTransfer(const void *src, void *dst, TransferKind kind,
     return backendUnavailable(device);
   }
   return ops->transfer(bytes, mapCTransfKind2DevMemcpyKind(kind), src, dst,
-                       stream, non_blocking);
+                       stream, non_blocking, device_id);
+}
+
+/// Copies between GPU ordinals after checking and enabling peer access.
+novaStatus_t devicePeerTransfer(const void *src, void *dst, size_t bytes,
+                                std::int32_t src_id, std::int32_t dst_id) {
+  if (bytes == 0U) {
+    return {.err = novaSuccess,
+            .message = nova_get_error_msg(novaSuccess, nullptr)};
+  }
+  if (src == nullptr || dst == nullptr) {
+    return {.err = novaInvalidPointer,
+            .message = nova_get_error_msg(novaInvalidPointer, nullptr)};
+  }
+  if (src_id < 0 || dst_id < 0 || src_id == dst_id) {
+    return {.err = novaInvalidDeviceId,
+            .message = "A peer transfer needs two distinct GPU ordinals.\n"};
+  }
+
+  const deviceKind_t device = getDeviceBackend();
+  const BackendOps *ops = opsFor(device);
+  if (ops == nullptr) {
+    return backendUnavailable(device);
+  }
+  return ops->peer_transfer(bytes, src, dst, src_id, dst_id);
+}
+
+/// Records completion of one GPU's engine stream.
+novaStatus_t device_event_record(int32_t device_id, void **event) {
+  if (event == nullptr) {
+    return {.err = novaInvalidPointer,
+            .message = "Recording a device event needs an output slot.\n"};
+  }
+  if (*event != nullptr) {
+    return {.err = novaInvalidValue,
+            .message = "The device event output slot must be empty.\n"};
+  }
+  const deviceKind_t device = getDeviceBackend();
+  const BackendOps *ops = opsFor(device);
+  if (ops == nullptr) {
+    return backendUnavailable(device);
+  }
+  return ops->event_record(device_id, event);
+}
+
+/// Makes one GPU's engine stream wait for an event from any GPU.
+novaStatus_t device_event_wait(int32_t device_id, void *event) {
+  if (event == nullptr) {
+    return {.err = novaInvalidPointer,
+            .message = "Waiting for a device event needs a live event.\n"};
+  }
+  const deviceKind_t device = getDeviceBackend();
+  const BackendOps *ops = opsFor(device);
+  if (ops == nullptr) {
+    return backendUnavailable(device);
+  }
+  return ops->event_wait(device_id, event);
+}
+
+/// Destroys one event and clears its owning slot on success.
+novaStatus_t device_event_destroy(int32_t owner_device_id, void **event) {
+  if (event == nullptr) {
+    return {.err = novaInvalidPointer,
+            .message = "Destroying a device event needs an event slot.\n"};
+  }
+  if (*event == nullptr) {
+    return {.err = novaSuccess,
+            .message = nova_get_error_msg(novaSuccess, nullptr)};
+  }
+  const deviceKind_t device = getDeviceBackend();
+  const BackendOps *ops = opsFor(device);
+  if (ops == nullptr) {
+    return backendUnavailable(device);
+  }
+  const novaStatus_t status = ops->event_destroy(owner_device_id, event);
+  if (status.err == novaSuccess) {
+    *event = nullptr;
+  }
+  return status;
 }
 
 /**

@@ -1,0 +1,176 @@
+name: GPU Simulator (Multi-GPU)
+
+# Optional, non-required check. Hosted runners have no GPU, so these jobs run
+# the single-process multi-GPU tests on racks of simulated NVIDIA or AMD cards
+# using PantheonSim (https://github.com/pantheongpu/pantheonsim). They verify
+# ordinal-correct allocation, streams, transfers, events and peer copies. The
+# simulator checks behavior, not timing, so this complements but never replaces
+# a run on physical GPUs.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - "ncore/**"
+      - "cmake/**"
+      - "tools/codegen/**"
+      - "scripts/ci/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/multi-gpu-sim.yml"
+  push:
+    branches: [dev, main]
+    paths:
+      - "ncore/**"
+      - "cmake/**"
+      - "tools/codegen/**"
+      - "scripts/ci/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/multi-gpu-sim.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# setup-pantheonsim supports only the 24.04 and 22.04 runner images, so pin
+# 24.04 instead of following ubuntu-latest.
+jobs:
+  cuda-multi-gpu-tests:
+    name: CUDA multi-GPU (${{ matrix.gpu }}, ${{ matrix.count }} devices)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - gpu: nvidia/t4
+            count: 2
+            arch: "75-virtual"
+          - gpu: nvidia/a100
+            count: 4
+            arch: "80-virtual"
+          - gpu: nvidia/h100
+            count: 6
+            arch: "90-virtual"
+          - gpu: nvidia/rtx-pro-6000-server
+            count: 8
+            arch: "120-virtual"
+          - gpu: nvidia/h100
+            count: 16
+            arch: "90-virtual"
+
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: scripts/ci/run_gpu_tests.sh cuda deps
+
+      - name: Set up the simulated GPU rack and CUDA toolkit
+        uses: pantheongpu/setup-pantheonsim@deff5781e8adfd83dec98dd5242dcbc96a564773 # v0.1.10
+        with:
+          gpu: ${{ matrix.gpu }}
+          count: ${{ matrix.count }}
+          cuda-toolkit: "13.0"
+
+      - name: List simulated GPUs
+        run: nvidia-smi -L
+
+      - name: Check rack configuration
+        run: test "$VGPU_DEVICE_COUNT" -eq "${{ matrix.count }}"
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_C_COMPILER=gcc-15 \
+            -DCMAKE_CXX_COMPILER=g++-15 \
+            -DCMAKE_CUDA_HOST_COMPILER=g++-15 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DUSE_CUDA=ON \
+            -DCMAKE_CUDA_ARCHITECTURES=${{ matrix.arch }} \
+            -DNCORE_MAX_GPUS=16 \
+            -DBUILD_TESTING=ON \
+            -DUSE_LTO=OFF
+
+      - name: Build
+        run: cmake --build build -j3
+
+      - name: Multi-GPU tests
+        run: scripts/ci/run_gpu_tests.sh cuda test-multi
+
+  hip-multi-gpu-tests:
+    name: HIP multi-GPU (${{ matrix.gpu }}, ${{ matrix.count }} devices)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - gpu: amd/mi250x
+            count: 2
+            arch: gfx90a
+          - gpu: amd/mi300x
+            count: 2
+            arch: gfx942
+          - gpu: amd/mi325x
+            count: 4
+            arch: gfx942
+          - gpu: amd/mi350x
+            count: 8
+            arch: gfx950
+          - gpu: amd/rx6800
+            count: 2
+            arch: gfx1030
+          - gpu: amd/rx6700xt
+            count: 2
+            arch: gfx1031
+
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: scripts/ci/run_gpu_tests.sh hip deps
+
+      - name: Set up the simulated GPU rack and ROCm
+        uses: pantheongpu/setup-pantheonsim@deff5781e8adfd83dec98dd5242dcbc96a564773 # v0.1.10
+        with:
+          gpu: ${{ matrix.gpu }}
+          count: ${{ matrix.count }}
+          cuda-toolkit: none
+          rocm: "7.2"
+
+      - name: List simulated GPUs
+        run: rocm-smi
+
+      - name: Check rack configuration
+        run: test "$VGPU_DEVICE_COUNT" -eq "${{ matrix.count }}"
+
+      - name: Install the HSA runtime and comgr
+        run: sudo apt-get install -y hsa-rocr comgr rocm-cmake
+
+      - name: Configure
+        run: |
+          export ROCM_PATH=/opt/rocm
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_C_COMPILER=gcc-15 \
+            -DCMAKE_CXX_COMPILER=g++-15 \
+            -DCMAKE_HIP_COMPILER=/opt/rocm/lib/llvm/bin/clang++ \
+            -DCMAKE_PREFIX_PATH=/opt/rocm \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DUSE_HIP=ON \
+            -DCMAKE_HIP_ARCHITECTURES=${{ matrix.arch }} \
+            -DNCORE_MAX_GPUS=16 \
+            -DBUILD_TESTING=ON \
+            -DUSE_LTO=OFF
+
+      - name: Build
+        run: cmake --build build -j3
+
+      - name: Multi-GPU tests
+        run: scripts/ci/run_gpu_tests.sh hip test-multi

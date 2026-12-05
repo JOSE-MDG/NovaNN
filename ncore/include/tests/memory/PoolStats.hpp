@@ -16,9 +16,7 @@
 
 namespace tests::memory {
 
-/**
- * @brief Reads the pool statistics of the device this build reserves on.
- */
+/// @brief Reads the pool statistics of the device this build reserves on.
 inline novaStatus_t getPoolStats(std::int32_t device_id,
                                  DeviceMemoryPoolStats *stats) {
   return devicePoolStats(kTestDeviceBackend, device_id, stats);

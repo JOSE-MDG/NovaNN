@@ -41,9 +41,7 @@ class GpuOracleEquivalence : public ::testing::TestWithParam<PairInfo> {};
 
 } // namespace
 
-/**
- * @brief Verifies one pair converts bitwise-identically on the device.
- */
+/// @brief Verifies one pair converts bitwise-identically on the device.
 TEST_P(GpuOracleEquivalence, DeviceMatchesCpuBitwise) {
   NOVA_TEST_REQUIRE_GPU();
   const PairInfo &prm = GetParam();

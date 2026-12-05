@@ -116,16 +116,12 @@ inline bool fastProvenCoalesced(const ElementWiseParams &p) noexcept {
          p.outputAlignBytes >= 16;
 }
 
-/**
- * @brief Always true: every shape fits the cheap path.
- */
+/// @brief Always true: every shape fits the cheap path.
 inline bool coversElementWiseFast(const ElementWiseParams &) noexcept {
   return true;
 }
 
-/**
- * @brief Fixed coarsening, capped grid, masked tail.
- */
+/// @brief Fixed coarsening, capped grid, masked tail.
 inline LaunchConfig
 resolveElementWiseFast(const ElementWiseParams &p) noexcept {
   if (p.numElements == 0) {
@@ -148,9 +144,7 @@ resolveElementWiseFast(const ElementWiseParams &p) noexcept {
   return detail::clampConfig(cfg, p.device, p.kernel);
 }
 
-/**
- * @brief Vector width, roofline coarsening, wave-sized grid.
- */
+/// @brief Vector width, roofline coarsening, wave-sized grid.
 inline ElementWisePlan
 resolveElementWiseFullPlan(const ElementWiseParams &p) noexcept {
   ElementWisePlan plan{};
@@ -209,9 +203,7 @@ resolveElementWiseFullPlan(const ElementWiseParams &p) noexcept {
   return plan;
 }
 
-/**
- * @brief Plan reduced to its grid/block pair.
- */
+/// @brief Plan reduced to its grid/block pair.
 inline LaunchConfig resolveElementWise(const ElementWiseParams &p) noexcept {
   return resolveElementWiseFullPlan(p).config;
 }

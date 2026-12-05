@@ -33,19 +33,19 @@
 #include <ncore/tensor.h>
 
 /**
- * @brief Translate a @ref Device_ enum to the C-string expected by
- *        the Rust FFI.
+ * @brief Translate a @ref DeviceTag to the C-string expected by the
+ *        Rust FFI.
  *
  * @param[in] device  The device selection (CPU, GPU, or META).
  *
- * @return @c "cpu" for @c DEVICE_CPU, @c "device" for @c DEVICE_GPU,
+ * @return @c "cpu" for @c DeviceCPU, @c "device" for @c DeviceGPU,
  *         or @c "none" as a fallback for META / unknown values.
  */
 static inline const char *map_device2string(Device_ device) {
-  switch (device) {
-  case DEVICE_CPU:
+  switch (device.tag) {
+  case DeviceCPU:
     return "cpu";
-  case DEVICE_GPU:
+  case DeviceGPU:
     return "device";
   default:
     return "none";
@@ -70,8 +70,8 @@ static inline const char *map_device2string(Device_ device) {
  * attached to the tensor pointed to by @p ten.
  *
  * @param[in]  bytes          Theoretical allocation size in bytes.
- * @param[in]  device         Target device (@c DEVICE_CPU, @c DEVICE_GPU,
- *                            or @c DEVICE_META).
+ * @param[in]  device         Target device (@c DeviceCPU, @c DeviceGPU,
+ *                            or @c DeviceMeta).
  * @param[in]  pin_memory     If @c true, request page-locked host memory
  *                            (CPU only).
  * @param[out] handle         Pointer to receive the raw RustHandle.
@@ -113,7 +113,7 @@ novaStatus_t safe_allocator(size_t bytes, Device_ device, bool pin_memory,
     status.message = nova_get_error_msg(status.err, nullptr);
     return status;
   }
-  if (device == DEVICE_META) {
+  if (device_tag_equal(device, kDeviceMeta)) {
     if (!create_storage) {
       *handle = (RustHandle){0};
     } else if (ten == nullptr || is_allocated(ten)) {
@@ -132,7 +132,7 @@ novaStatus_t safe_allocator(size_t bytes, Device_ device, bool pin_memory,
     return status;
   }
 
-  const bool is_device = (device == DEVICE_GPU);
+  const bool is_device = device_tag_equal(device, kDeviceGPU);
   const size_t rounded =
       resolve_rounded_bytes(bytes, is_device, pin_memory, &status);
   if (status.err != novaSuccess) {
@@ -147,7 +147,8 @@ novaStatus_t safe_allocator(size_t bytes, Device_ device, bool pin_memory,
    */
   const size_t align = 64;
   if (!create_storage) {
-    *handle = reserve(rounded, bytes, map_device2string(device), pin_memory,
+    *handle = reserve(rounded, bytes, map_device2string(device),
+                      device.tag == DeviceGPU ? device.id : -1, pin_memory,
                       align, &status);
     return status;
   } else {
@@ -157,7 +158,7 @@ novaStatus_t safe_allocator(size_t bytes, Device_ device, bool pin_memory,
       return status;
     }
 
-    if (ten->device == DEVICE_META) {
+    if (device_tag_equal(ten->device, kDeviceMeta)) {
       status.err = novaSuccess;
       status.message = nova_get_error_msg(status.err, nullptr);
       return status;
@@ -174,6 +175,7 @@ novaStatus_t safe_allocator(size_t bytes, Device_ device, bool pin_memory,
 
     RustHandle storage_handle = {};
     storage_handle = reserve(rounded, bytes, map_device2string(device),
+                             device.tag == DeviceGPU ? device.id : -1,
                              pin_memory, align, &status);
 
     if (status.err != novaSuccess) {

@@ -108,6 +108,8 @@ typedef struct {
  *                         > 0 and not greater than @p size.
  * @param[in]  device     Target device: @c cpu or @c device.
  *                         A null pointer selects @c cpu.
+ * @param[in]  device_id  GPU ordinal for @c device allocations. A negative
+ *                        value selects the current device. Ignored for host.
  * @param[in]  pin_memory If @c true and @p device is @c cpu,
  *                        allocate page-locked host memory.  Must be
  *                        @c false when @p device is @c device.
@@ -121,7 +123,8 @@ typedef struct {
  *         reference), or a handle with @c id == 0 on failure.
  */
 RustHandle reserve(size_t size, size_t requested, const char *device,
-                   bool pin_memory, size_t align, novaStatus_t *status);
+                   int32_t device_id, bool pin_memory, size_t align,
+                   novaStatus_t *status);
 
 /**
  * @brief Increment the reference count of a Rust allocation.

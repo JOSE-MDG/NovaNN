@@ -14,7 +14,7 @@
 //! |---------------|----------------------------------------------------------|
 //! | [`cpp`]       | `deviceReserve`, `deviceRelease`, `deviceResize`,        |
 //! |               | `getDeviceBackend`                                       |
-//! | [`reserve()`] | `reserve(size, device, pin_memory, align, status)`       |
+//! | [`reserve()`] | `reserve(size, requested, device, device_id, pin_memory, align, status)` |
 //! | [`lifecycle`] | `retain`, `release`                                      |
 //! | [`resize()`]  | `resize`                                                 |
 //! | [`cache()`]   | `empty_cache`                                            |

@@ -82,15 +82,15 @@ Family familyOf(const tests::casting::PairInfo &p) {
 /// FormatSpec model deliberately cannot encode it; the dedicated
 /// bitPatternIdentity/Float8_e8m0fnu_test.cpp pins those pairs instead.
 bool usesE8M0(const tests::casting::PairInfo &p) {
-  return p.src == DType_::Float8E8M0fnu || p.dst == DType_::Float8E8M0fnu;
+  return p.src == kFloat8E8M0fnu || p.dst == kFloat8E8M0fnu;
 }
 
 /// Expected raw destination pattern for a floating destination.
 uint64_t expectedFloatPattern(DType_ dst, double decoded) {
-  switch (dst) {
-  case DType_::Float32:
+  switch (dst.tag) {
+  case DTypeTag::Float32:
     return f32BitsOf(static_cast<float>(decoded));
-  case DType_::Float64:
+  case DTypeTag::Float64:
     return f64BitsOf(decoded);
   default:
     return referenceEncode(specOf(dst), decoded);
@@ -105,7 +105,7 @@ std::vector<double> interestingValues(DType_ dtype) {
     vals.push_back(-v);
   };
 
-  if (dtype == DType_::Float32 || dtype == DType_::Float64) {
+  if (dtype == kFloat32 || dtype == kFloat64) {
     for (const double mag : {0.25, 0.5, 1.0, 1.5, 2.0, 3.0}) {
       for (int e = -20; e <= 20; e += 4) {
         pushSigned(mag * std::ldexp(1.0, e));
@@ -179,51 +179,42 @@ TEST(ScalarOracle, OracleSelfCheckDecodeMatchesKnownValues) {
     const char *name;
   };
   constexpr std::array<Sentinel, 12> kSentinels{{
-      {.dtype = DType_::Float16,
-       .pattern = 0x3C00,
-       .want = 1.0,
-       .name = "fp16 one"},
-      {.dtype = DType_::Float16,
+      {.dtype = kFloat16, .pattern = 0x3C00, .want = 1.0, .name = "fp16 one"},
+      {.dtype = kFloat16,
        .pattern = 0x0400,
        .want = 6.103515625e-05,
        .name = "fp16 min normal"},
-      {.dtype = DType_::Float16,
+      {.dtype = kFloat16,
        .pattern = 0x0001,
        .want = 5.9604644775390625e-08,
        .name = "fp16 min sub"},
-      {.dtype = DType_::BFloat16,
-       .pattern = 0x3F80,
-       .want = 1.0,
-       .name = "bf16 one"},
-      {.dtype = DType_::BFloat16,
+      {.dtype = kBFloat16, .pattern = 0x3F80, .want = 1.0, .name = "bf16 one"},
+      {.dtype = kBFloat16,
        .pattern = 0x0080,
        .want = 1.1754943508222875e-38,
        .name = "bf16 min normal"},
-      {.dtype = DType_::Float8E4M3fn,
+      {.dtype = kFloat8E4M3fn,
        .pattern = 0x38,
        .want = 1.0,
        .name = "e4m3 one"},
-      {.dtype = DType_::Float8E4M3fn,
+      {.dtype = kFloat8E4M3fn,
        .pattern = 0x08,
        .want = 0.015625,
        .name = "e4m3 min normal"},
-      {.dtype = DType_::Float8E4M3fn,
+      {.dtype = kFloat8E4M3fn,
        .pattern = 0x7E,
        .want = 448.0,
        .name = "e4m3 max finite"},
-      {.dtype = DType_::Float8E5M2,
-       .pattern = 0x3C,
-       .want = 1.0,
-       .name = "e5m2 one"},
-      {.dtype = DType_::Float8E5M2,
+      {.dtype = kFloat8E5M2, .pattern = 0x3C, .want = 1.0, .name = "e5m2 one"},
+      {.dtype = kFloat8E5M2,
        .pattern = 0x04,
        .want = 6.103515625e-05,
        .name = "e5m2 min normal"},
-      {.dtype = DType_::Float8E5M2,
+      {.dtype = kFloat8E5M2,
        .pattern = 0x7B,
        .want = 57344.0,
        .name = "e5m2 max finite"},
-      {.dtype = DType_::Float4E2M1fn,
+      {.dtype = kFloat4E2M1fn,
        .pattern = 0x07,
        .want = 6.0,
        .name = "fp4 max magnitude"},
@@ -240,15 +231,15 @@ TEST(ScalarOracle, OracleSelfCheckDecodeMatchesKnownValues) {
  */
 TEST(ScalarOracle, OracleSelfCheckEncodePowersOfTwoAndDomain) {
   const std::array<std::pair<FormatSpec, DType_>, 5> formats{{
-      {kFp16, DType_::Float16},
-      {kBf16, DType_::BFloat16},
-      {kFp8E4M3, DType_::Float8E4M3fn},
-      {kFp8E5M2, DType_::Float8E5M2},
-      {kFp4E2M1, DType_::Float4E2M1fn},
+      {kFp16, kFloat16},
+      {kBf16, kBFloat16},
+      {kFp8E4M3, kFloat8E4M3fn},
+      {kFp8E5M2, kFloat8E5M2},
+      {kFp4E2M1, kFloat4E2M1fn},
   }};
 
   for (const auto &[spec, dtype] : formats) {
-    SCOPED_TRACE(dtype);
+    SCOPED_TRACE(dtype_repr(dtype));
 
     const int emin = 1 - spec.bias;
     // Finite-only formats keep their top binade normal (E4M3FN: 2^8 = 256
@@ -316,7 +307,7 @@ TEST(ScalarOracle, FpToFpMatchesOracle) {
     // Kernel bodies call the bf16 C API, whose __bf16 ABI edges are
     // re-narrowed by Clang; see
     // ncore/tests/dtypes/utils/BFloat16ClangLimitations.md.
-    if (pair.src == DType_::BFloat16 || pair.dst == DType_::BFloat16) {
+    if (pair.src == kBFloat16 || pair.dst == kBFloat16) {
       continue;
     }
 #endif
@@ -412,14 +403,14 @@ TEST(ScalarOracle, IntToFpMatchesOracle) {
         // Kernels narrow through float before reduced encodes.
         const double narrowed = static_cast<double>(
             static_cast<float>(static_cast<double>(candidates[i])));
-        switch (pair.dst) {
-        case DType_::Float32:
+        switch (pair.dst.tag) {
+        case DTypeTag::Float32:
           EXPECT_EQ(
               readRaw(pairFix.dst.getCTensor(), i),
               f32BitsOf(static_cast<float>(static_cast<double>(candidates[i]))))
               << pair.label << " candidate[" << i << "]";
           break;
-        case DType_::Float64:
+        case DTypeTag::Float64:
           EXPECT_EQ(readRaw(pairFix.dst.getCTensor(), i),
                     f64BitsOf(static_cast<double>(candidates[i])))
               << pair.label << " candidate[" << i << "]";
@@ -486,7 +477,7 @@ TEST(ScalarOracle, RandomPatternsMatchOracleForFpToFp) {
     if (familyOf(pair) != Family::FpToFp || usesE8M0(pair)) {
       continue;
     }
-    if (pair.src == DType_::Float32 || pair.src == DType_::Float64) {
+    if (pair.src == kFloat32 || pair.src == kFloat64) {
       continue; // Reduced-source pattern sweep; full-IEEE covered above.
     }
     SCOPED_TRACE(pair.label);
@@ -520,8 +511,7 @@ TEST(ScalarOracle, RandomPatternsMatchOracleForFpToFp) {
 TEST(ScalarOracle, Fp4LaneOrderIsLowNibbleFirst) {
   {
     SCOPED_TRACE("fp4->f32");
-    auto pair =
-        makePair(DType_::Float4E2M1fn, DType_::Float32, 2, kDefaultSeed);
+    auto pair = makePair(kFloat4E2M1fn, kFloat32, 2, kDefaultSeed);
     ASSERT_TRUE(pair.ok);
     writeRaw(pair.src.mutableCTensor(), 0,
              0xB); // lo nibble: -1.5 (E2M1 sign|1.5)
@@ -533,8 +523,7 @@ TEST(ScalarOracle, Fp4LaneOrderIsLowNibbleFirst) {
   }
   {
     SCOPED_TRACE("f32->fp4");
-    auto pair =
-        makePair(DType_::Float32, DType_::Float4E2M1fn, 2, kDefaultSeed);
+    auto pair = makePair(kFloat32, kFloat4E2M1fn, 2, kDefaultSeed);
     ASSERT_TRUE(pair.ok);
     tests::casting::writeFloatValue(pair.src.mutableCTensor(), 0, -1.5);
     tests::casting::writeFloatValue(pair.src.mutableCTensor(), 1, 0.5);
@@ -553,8 +542,8 @@ TEST(ScalarOracle, Fp4LaneOrderIsLowNibbleFirst) {
  */
 TEST(ScalarOracle, KernelTouchesExactlyTheExpectedElements) {
   auto run = [](DType_ src, DType_ dst, size_t count, double fill) {
-    SCOPED_TRACE(testing::Message()
-                 << static_cast<int>(src) << "->" << static_cast<int>(dst));
+    SCOPED_TRACE(testing::Message() << static_cast<int>(src.tag) << "->"
+                                    << static_cast<int>(dst.tag));
     auto pair = makePair(src, dst, count, kDefaultSeed);
     EXPECT_TRUE(pair.ok);
     if (!pair.ok) {
@@ -577,6 +566,6 @@ TEST(ScalarOracle, KernelTouchesExactlyTheExpectedElements) {
     }
   };
 
-  run(DType_::Float4E2M1fn, DType_::Float32, 8, 1.0); // Packed edge.
-  run(DType_::Float32, DType_::Float16, 9, 1.0);      // Unpacked edge.
+  run(kFloat4E2M1fn, kFloat32, 8, 1.0); // Packed edge.
+  run(kFloat32, kFloat16, 9, 1.0);      // Unpacked edge.
 }

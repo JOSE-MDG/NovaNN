@@ -171,8 +171,8 @@ inline FullCacheKey fullKeyFor(const GemmParams &p, uint32_t arch) noexcept {
   h = foldU64(h, p.K);
   h = foldU64(h, static_cast<uint64_t>(p.splitK));
   h = foldU64(h, static_cast<uint64_t>(p.schedule));
-  h = foldU64(h, static_cast<uint64_t>(p.inputDtype));
-  h = foldU64(h, static_cast<uint64_t>(p.accumDtype));
+  h = foldU64(h, static_cast<uint64_t>(p.inputDtype.tag));
+  h = foldU64(h, static_cast<uint64_t>(p.accumDtype.tag));
   h = foldU64(h, p.aRowMajor ? 1U : 0U);
   h = foldU64(h, p.bRowMajor ? 1U : 0U);
   h = foldU64(h, p.numStages);
@@ -186,8 +186,8 @@ inline FullCacheKey fullKeyFor(const GemmParams &p, uint32_t arch) noexcept {
     h = foldU64(h, p.tuningTable->numEntries);
   }
   key.shapeBucket = h;
-  key.dtypeTag = foldDtypeTag(static_cast<uint64_t>(p.inputDtype),
-                              static_cast<uint64_t>(p.accumDtype));
+  key.dtypeTag = foldDtypeTag(static_cast<uint64_t>(p.inputDtype.tag),
+                              static_cast<uint64_t>(p.accumDtype.tag));
   key.archTag = arch;
   return key;
 }

@@ -59,7 +59,7 @@ std::vector<SviParam> buildParams() {
   for (const auto &p : allPairs()) {
     // E8M0 has no FormatSpec; its specials are pinned with an independent
     // frexp-based reference in bitPatternIdentity/Float8_e8m0fnu_test.cpp.
-    if (p.src == DType_::Float8E8M0fnu || p.dst == DType_::Float8E8M0fnu) {
+    if (p.src == kFloat8E8M0fnu || p.dst == kFloat8E8M0fnu) {
       continue;
     }
     if (isFloatDtype(p.src)) {
@@ -73,12 +73,12 @@ enum class NanPolicy : std::uint8_t { CanonicalNan, SaturateMaxFinite };
 enum class InfPolicy : std::uint8_t { PreserveInfinity, SaturateMaxFinite };
 
 InfPolicy infPolicyOf(DType_ dst) {
-  switch (dst) {
-  case DType_::Float16:
-  case DType_::BFloat16:
-  case DType_::Float8E5M2:
-  case DType_::Float32:
-  case DType_::Float64:
+  switch (dst.tag) {
+  case DTypeTag::Float16:
+  case DTypeTag::BFloat16:
+  case DTypeTag::Float8E5M2:
+  case DTypeTag::Float32:
+  case DTypeTag::Float64:
     return InfPolicy::PreserveInfinity;
   default:
     return InfPolicy::SaturateMaxFinite;
@@ -95,14 +95,14 @@ bool signRaw(DType_ dtype, uint64_t pattern) {
 /// Checks destination element @p idx against the policy for a NaN source.
 void expectNanResult(const SviParam &p, bool srcNegative, const Tensor &dst,
                      size_t idx) {
-  if (p.dst == DType_::Float4E2M1fn) {
+  if (p.dst == kFloat4E2M1fn) {
     // Finite-only: saturates to max magnitude with the source sign.
     const uint64_t want =
         (srcNegative ? UINT64_C(0x8) : UINT64_C(0x0)) | UINT64_C(0x7);
     EXPECT_EQ(readRaw(dst, idx), want) << p.label;
     return;
   }
-  if (p.dst == DType_::BFloat16) {
+  if (p.dst == kBFloat16) {
     // Documented: bf16_from_float canonicalizes to 0x7FC0, dropping sign.
     EXPECT_EQ(readRaw(dst, idx), UINT64_C(0x7FC0)) << p.label;
     return;
@@ -246,7 +246,7 @@ TEST_P(SpecialValueInvariant, SubnormalsRoundOrFlushCorrectly) {
   // Kernel bodies call the bf16 C API, whose __bf16 ABI edges are
   // re-narrowed by Clang; see
   // ncore/tests/dtypes/utils/BFloat16ClangLimitations.md.
-  if (p.src == DType_::BFloat16 || p.dst == DType_::BFloat16) {
+  if (p.src == kBFloat16 || p.dst == kBFloat16) {
     GTEST_SKIP() << "bf16 pair under Clang __bf16 ABI limitation";
   }
 #endif
@@ -279,7 +279,7 @@ TEST_P(SpecialValueInvariant, FpToIntSpecialsAreDefined) {
   if (isFloatDtype(p.dst)) {
     GTEST_SKIP() << "int-destination case";
   }
-  if (p.src == DType_::Float4E2M1fn) {
+  if (p.src == kFloat4E2M1fn) {
     // FP4 has no NaN or infinity encoding.
     GTEST_SKIP() << "finite-only source format";
   }
@@ -347,7 +347,7 @@ TEST_P(SpecialValueInvariant, DispatchAgreesWithScalarOnSpecials) {
   // Kernel bodies call the bf16 C API, whose __bf16 ABI edges are
   // re-narrowed by Clang; see
   // ncore/tests/dtypes/utils/BFloat16ClangLimitations.md.
-  if (p.src == DType_::BFloat16 || p.dst == DType_::BFloat16) {
+  if (p.src == kBFloat16 || p.dst == kBFloat16) {
     GTEST_SKIP() << "bf16 pair under Clang __bf16 ABI limitation";
   }
 #endif
@@ -387,7 +387,7 @@ TEST_P(SpecialValueInvariant, DispatchAgreesWithScalarOnSpecials) {
             << "element=" << i;
         continue;
       }
-      if (p.dst == DType_::Float4E2M1fn) {
+      if (p.dst == kFloat4E2M1fn) {
         expectNanResult(p, std::string(sv.name) == "qnan_neg", wrapperDst, i);
       } else if (isFloatDtype(p.dst)) {
         EXPECT_TRUE(isNaNPattern(p.dst, readRaw(wrapperDst, i)))
@@ -405,7 +405,7 @@ TEST_P(SpecialValueInvariant, DispatchAgreesWithScalarOnSpecials) {
  *        unpacking kernels.
  */
 TEST(SpecialValueInvariant, PackedFp4LanesCarrySpecialsIndependently) {
-  auto pair = makePair(DType_::Float4E2M1fn, DType_::Float32, 2, kDefaultSeed);
+  auto pair = makePair(kFloat4E2M1fn, kFloat32, 2, kDefaultSeed);
   ASSERT_TRUE(pair.ok);
 
   // Byte 0x07: low lane +6.0 (max), high lane +0.0.
@@ -415,8 +415,8 @@ TEST(SpecialValueInvariant, PackedFp4LanesCarrySpecialsIndependently) {
 
   EXPECT_FLOAT_EQ(tests::casting::readAsF32(pair.dst.getCTensor(), 0), 6.0F);
   EXPECT_FLOAT_EQ(tests::casting::readAsF32(pair.dst.getCTensor(), 1), 0.0F);
-  EXPECT_FALSE(signRaw(DType_::Float32, f32BitsOf(tests::casting::readAsF32(
-                                            pair.dst.getCTensor(), 1))));
+  EXPECT_FALSE(signRaw(kFloat32, f32BitsOf(tests::casting::readAsF32(
+                                     pair.dst.getCTensor(), 1))));
 
   // Byte 0x87: low lane -6.0, high lane -0.0; signs stay per-lane.
   writeRaw(pair.src.mutableCTensor(), 0, 0xF);

@@ -157,9 +157,7 @@ double documentedMaxFinite(const FormatSpec &spec) {
 
 } // namespace
 
-/**
- * @brief Verifies decode(max finite) equals the documented numeric bound.
- */
+/// @brief Verifies decode(max finite) equals the documented numeric bound.
 TEST(RangeAndDensity, MaxFiniteMatchesDocumentedBound) {
   auto formats = buildFormats();
   for (const FormatUnderTest &fmt : formats) {
@@ -275,9 +273,7 @@ TEST(RangeAndDensity, PatternWalkIsStrictlyMonotonic) {
   }
 }
 
-/**
- * @brief Verifies std::numeric_limits<Half> against the reference model.
- */
+/// @brief Verifies std::numeric_limits<Half> against the reference model.
 TEST(RangeAndDensity, NumericLimitsHalfAgreeWithReferenceModel) {
   using L = std::numeric_limits<ncore::dtypes::Half>;
   auto decode = [](ncore::dtypes::Half h) {
@@ -299,9 +295,7 @@ TEST(RangeAndDensity, NumericLimitsHalfAgreeWithReferenceModel) {
   EXPECT_TRUE(isNaNF32Bits(nanBits));
 }
 
-/**
- * @brief Verifies std::numeric_limits<BFloat16> against the reference model.
- */
+/// @brief Verifies std::numeric_limits<BFloat16> against the reference model.
 TEST(RangeAndDensity, NumericLimitsBFloat16AgreeWithReferenceModel) {
   using L = std::numeric_limits<ncore::dtypes::BFloat16>;
   auto decode = [](ncore::dtypes::BFloat16 b) {

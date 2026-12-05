@@ -92,14 +92,10 @@ struct alignas(2) Half {
   NCORE_HOST_DEVICE static constexpr from_bits_t from_bits() { return {}; }
 
 #ifdef NOVA_HAS_HIP
-  /**
-   * @brief Default constructor. Left uninitialized for performance.
-   */
+  /// @brief Default constructor. Left uninitialized for performance.
   NCORE_HOST_DEVICE Half() = default;
 #else
-  /**
-   * @brief Default constructor. Left uninitialized for performance.
-   */
+  /// @brief Default constructor. Left uninitialized for performance.
   Half() = default;
 #endif
 

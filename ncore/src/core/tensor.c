@@ -77,6 +77,13 @@ Tensor create_tensor(const shape_t shape, DType_ dtype, Device_ device,
 
   Tensor tensor = {};
   shape_t storage_shape = {};
+  Device_ normalized_device = device;
+  const novaStatus_t normalized_status = normalize_device(&normalized_device);
+  if (normalized_status.err != novaSuccess) {
+    *status = normalized_status;
+    return tensor;
+  }
+  device = normalized_device;
   storage_shape_(storage_shape, shape, dtype, ndims, status);
   if (status->err != novaSuccess) {
     return tensor;
@@ -98,10 +105,12 @@ Tensor create_tensor(const shape_t shape, DType_ dtype, Device_ device,
   tensor.is_pinned_ = pin_memory;
   compute_tensor_size_(&tensor, storage_shape);
   compute_tensor_strides_(&tensor, ndims, storage_shape, tensor.item_size);
-  if (device == DEVICE_META) {
+  if (device_tag_equal(device, kDeviceMeta)) {
     tensor.storage = nullptr;
     tensor.data.data = nullptr;
     tensor.is_allocated_ = false;
+    status->err = novaSuccess;
+    status->message = nova_get_error_msg(novaSuccess, nullptr);
     if (requires_grad) {
       tensor.grad = create_unallocated_grad_tensor(shape, dtype, device,
                                                    pin_memory, ndims, status);
@@ -159,6 +168,14 @@ Tensor create_scalar_tensor(DType_ dtype, Device_ device, bool requires_grad,
                             bool pin_memory, novaStatus_t *status) {
   Tensor tensor = {};
 
+  Device_ normalized_device = device;
+  const novaStatus_t normalized_status = normalize_device(&normalized_device);
+  if (normalized_status.err != novaSuccess) {
+    *status = normalized_status;
+    return tensor;
+  }
+  device = normalized_device;
+
   tensor.shape[0] = 0;
   tensor.strides[0] = 0;
   tensor.size = 1;
@@ -178,10 +195,12 @@ Tensor create_scalar_tensor(DType_ dtype, Device_ device, bool requires_grad,
   tensor.version_ = 0;
   tensor.is_pinned_ = pin_memory;
 
-  if (device == DEVICE_META) {
+  if (device_tag_equal(device, kDeviceMeta)) {
     tensor.storage = nullptr;
     tensor.data.data = nullptr;
     tensor.is_allocated_ = false;
+    status->err = novaSuccess;
+    status->message = nova_get_error_msg(novaSuccess, nullptr);
     if (requires_grad) {
       tensor.grad = create_unallocated_scalar_grad_tensor(dtype, device,
                                                           pin_memory, status);
@@ -303,7 +322,7 @@ Tensor create_view(const Tensor *restrict src, const shape_t new_shape,
   if (dst.storage == nullptr) {
     // A META tensor carries metadata only, so the view shares the
     // source's layout and there is no reference to retain.
-    if (src->device != DEVICE_META) {
+    if (!device_tag_equal(src->device, kDeviceMeta)) {
       status->err = novaInvalidTensor;
       status->message = "A view shares the source's storage.\n"
                         "Only a META tensor may have no storage.\n";
@@ -940,7 +959,8 @@ bool is_grad_view(TensorGrad grad) { return grad->is_view_; }
  * @see in_host()  Complementary check.
  */
 bool in_device(const Tensor *ten) {
-  return (bool)(is_allocated(ten) && ten->device == DEVICE_GPU &&
+  return (bool)(is_allocated(ten) &&
+                device_tag_equal(ten->device, kDeviceGPU) &&
                 is_device_memory_handle(&ten->storage->handle));
 }
 
@@ -965,7 +985,7 @@ bool in_device(const Tensor *ten) {
  *                                    by transfers and repr, not here.
  */
 bool in_host(const Tensor *ten) {
-  return (bool)(is_allocated(ten) && ten->device == DEVICE_CPU);
+  return (bool)(is_allocated(ten) && device_tag_equal(ten->device, kDeviceCPU));
 }
 
 /**
@@ -1132,7 +1152,8 @@ novaStatus_t broadcast(const Tensor *const inputs[], Tensor *const outputs[],
                      "The destination already holds storage or a gradient.\n"};
       goto fail;
     }
-    if (inputs[i]->device != DEVICE_META && !is_allocated(inputs[i])) {
+    if (!device_tag_equal(inputs[i]->device, kDeviceMeta) &&
+        !is_allocated(inputs[i])) {
       st = (novaStatus_t){.err = novaInvalidTensor,
                           .message =
                               "Broadcasting builds a view over the input's "

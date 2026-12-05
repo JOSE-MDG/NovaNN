@@ -5,9 +5,9 @@
  *
  * Device tiers:
  *
- * @li @c DEVICE_CPU - 0 - Host memory (default).
- * @li @c DEVICE_GPU - 1 - Accelerator memory (CUDA/ROCm).
- * @li @c DEVICE_META - 2 - Placeholder with no backing storage.
+ * @li @c DeviceCPU - 0 - Host memory (default).
+ * @li @c DeviceGPU - 1 - Accelerator memory (CUDA/ROCm).
+ * @li @c DeviceMeta - 2 - Placeholder with no backing storage.
  *
  * META tensors carry dtype and shape metadata only; nothing is
  * allocated, which makes them useful for shape inference and graph
@@ -16,7 +16,6 @@
 
 #pragma once
 
-#include <stdbool.h>
 #include <stdint.h>
 
 #include <ncore/core/status.h>
@@ -27,24 +26,96 @@ extern "C" {
 #endif
 
 /**
- * @enum Device_
- * @brief Target device for tensor data placement.
+ * @enum DeviceTag
+ * @brief Target device tag for tensor data placement.
  *
  * Backed by a @c uint8_t underlying type (C23) to keep the footprint
- * small in frequently copied structs.
+ * small in frequently copied structs. The tag indexes transfer
+ * dispatch; display text lives in @ref Device_.
  */
-typedef enum Device_ : uint8_t {
-  DEVICE_CPU = 0, ///< Host memory; accessible by all CPU kernels.
-  DEVICE_GPU = 1, ///< Accelerator memory; requires GPU-capable backend.
-  DEVICE_META = 2 ///< Placeholder; no data buffer is allocated.
+typedef enum DeviceTag : uint8_t {
+  DeviceCPU = 0, ///< Host memory; accessible by all CPU kernels.
+  DeviceGPU = 1, ///< Accelerator memory; requires GPU-capable backend.
+  DeviceMeta = 2 ///< Placeholder; no data buffer is allocated.
+} DeviceTag;
+
+/**
+ * @struct Device_
+ * @brief Device value: tag plus the string shown in tensor reprs.
+ *
+ * The string includes its display quotes. A zero-initialized value has
+ * a null string, which @ref device_repr() replaces with the canonical
+ * one for its tag.
+ */
+typedef struct Device_ {
+  DeviceTag tag;    ///< Numeric identity used by transfer dispatch.
+  int32_t id;       ///< Backend ordinal; -1 when no device.
+  const char *repr; ///< Display string, for example @c "'cuda:0'".
 } Device_;
+
+/**
+ * @def DEVICE_CONST_SPEC
+ * @brief Linkage and constness for the canonical device constants.
+ *
+ * C++ needs @c constexpr for the constants to initialize @c constexpr
+ * arrays; C uses internal-linkage @c static const to avoid warning
+ * about unused header objects.
+ */
+#ifdef __cplusplus
+#define DEVICE_CONST_SPEC inline constexpr
+#else
+#define DEVICE_CONST_SPEC [[maybe_unused]] static const
+#endif
+
+DEVICE_CONST_SPEC Device_ kDeviceCPU = {
+    .tag = DeviceCPU, .id = 0, .repr = "'cpu'"};
+/**
+ * @brief GPU sentinel: current device at the point of use.
+ *
+ * A value with @c id -1 resolves through @ref normalize_device() before
+ * it reaches storage. A tensor bound to a concrete GPU carries its own
+ * @c id, so the same constant can render @c 'cuda:1' without changing it.
+ */
+DEVICE_CONST_SPEC Device_ kDeviceGPU = {
+    .tag = DeviceGPU, .id = -1, .repr = nullptr};
+DEVICE_CONST_SPEC Device_ kDeviceMeta = {
+    .tag = DeviceMeta, .id = 0, .repr = "'meta'"};
+
+#undef DEVICE_CONST_SPEC
+
+/**
+ * @brief Compare device identity: tag and ordinal.
+ *
+ * The display string never takes part. Use @ref device_tag_equal for
+ * capability questions such as "is this a GPU?" where the ordinal is
+ * irrelevant: a concrete GPU tensor must still answer true against the
+ * @ref kDeviceGPU sentinel.
+ *
+ * @param[in] a  First device.
+ * @param[in] b  Second device.
+ * @return @c true when tag and ordinal both match.
+ */
+static inline bool device_equal(Device_ a, Device_ b) {
+  return a.tag == b.tag && a.id == b.id;
+}
+
+/**
+ * @brief Compare only the device tags.
+ *
+ * @param[in] a  First device.
+ * @param[in] b  Second device.
+ * @return @c true when the tags match.
+ */
+static inline bool device_tag_equal(Device_ a, Device_ b) {
+  return a.tag == b.tag;
+}
 
 /**
  * @enum DeviceKind
  * @brief Runtime backend used for GPU operations.
  *
  * Sequential values so they index directly into dispatch tables.
- * Backed by @c uint8_t for the same reason as @ref Device_.
+ * Backed by @c uint8_t for the same reason as @ref DeviceTag.
  */
 typedef enum DeviceKind : uint8_t {
   CUDA_DEVICE = 0, ///< NVIDIA CUDA runtime backend.
@@ -68,15 +139,13 @@ typedef enum TransferKind : uint8_t {
   deviceMemcpyDeviceToDevice = 3 ///< Copy between two device-memory buffers.
 } TransferKind;
 
-/**
- * @brief Forward declaration; the full type lives in @c tensor.h.
- */
+/// @brief Forward declaration; the full type lives in @c tensor.h.
 struct Tensor;
 
-/** @brief Type alias for the Tensor struct. */
+/// @brief Type alias for the Tensor struct.
 typedef struct Tensor Tensor;
 
-/** @brief Pointer-to-Tensor type alias, commonly used for gradient tensors. */
+/// @brief Pointer-to-Tensor type alias, commonly used for gradient tensors.
 typedef Tensor *TensorGrad;
 
 /**
@@ -151,35 +220,126 @@ NCORE_HOST_DEVICE novaStatus_t transfer_to(Device_ src, Device_ dst,
                                            const void *src_buf, void *dst_buf,
                                            size_t bytes, bool non_blocking);
 
-/**
- * @brief Return the active device id (CUDA or HIP).
+/** @brief Record completion of one GPU's engine stream.
  *
- * The id is a 0-based index into the device list of the active
- * runtime; currently only the first device (id @c 0) is supported by
- * the detection layer.
+ * The event is recorded on the engine stream of @p device_id and the
+ * opaque handle is returned through @p event. Consumer streams on any
+ * GPU can then wait on it with @ref device_event_wait(). The caller
+ * owns the handle and must release it with @ref device_event_destroy().
  *
- * @return Active device id, or @c -1 when no GPU device is available
- *         or detection has not yet been performed. Meaningful only
- *         after one of the availability functions returned @c true.
+ * @param[in]  device_id  GPU ordinal owning the engine stream.
+ * @param[out] event      Receives the opaque event handle. Must not be
+ *                        nullptr and must point to an empty slot.
+ * @return @ref novaSuccess on success, @ref novaInvalidPointer when
+ *         @p event is nullptr, @ref novaInvalidValue when the output
+ *         slot is not empty, or a backend status on failure.
  */
-int get_device_id();
+novaStatus_t device_event_record(int32_t device_id, void **event);
 
 /**
- * @brief Print detailed or concise device information to stdout.
+ * @brief Make one GPU's engine stream wait for an event.
  *
- * With @p verbose false a two-line summary is printed per device, true
- * prints the full property block (warp size, threads limits, driver
- * versions...). Safe to call before any availability check. If the
- * requested backend is unavailable, nothing is printed.
+ * Enqueues a wait on the engine stream of @p device_id for @p event,
+ * which may have been recorded on any GPU's engine stream. This is the
+ * supported cross-device ordering primitive.
  *
- * @param[in] kind     Backend to query.  Must be @c CUDA_DEVICE or
- *                     @c HIP_DEVICE.  @c NULL_DEVICE is a no-op.
- * @param[in] verbose  If @c true, print the detailed block.
- * @return novaStatus_t the result of the operation. On success, set to
- *                     @ref novaSuccess.  On failure, set to the
- *                     appropriate error code.
+ * @param[in] device_id  GPU ordinal whose engine stream waits.
+ * @param[in]  event     Opaque event previously recorded.
+ * @return @ref novaSuccess on success, @ref novaInvalidPointer when
+ *         @p event is nullptr, or a backend status on failure.
  */
-novaStatus_t print_device_info(DeviceKind kind, bool verbose);
+novaStatus_t device_event_wait(int32_t device_id, void *event);
+
+/**
+ * @brief Destroy an event created by @ref device_event_record().
+ *
+ * Releases the opaque event handle and clears the caller's slot on
+ * success.
+ *
+ * @param[in]  owner_device_id  GPU ordinal that owns the event.
+ * @param[out] event            Pointer to the event handle slot; set to
+ *                              nullptr on successful destruction. May be
+ *                              nullptr when the slot is already empty.
+ * @return @ref novaSuccess on success (also when the slot was empty),
+ *         @ref novaInvalidPointer when @p event is nullptr.
+ */
+novaStatus_t device_event_destroy(int32_t owner_device_id, void **event);
+
+/**
+ * @brief Return the number of GPU devices detected in this process.
+ *
+ * Forces detection on the first call and reuses the successful probe
+ * afterwards. Zero means no backend is compiled, no device is visible,
+ * or the runtime probe failed. The result is the detected count, which
+ * can exceed the executable cap used for tensor placement.
+ *
+ * @return Detected device count, or zero when no device is usable.
+ */
+int32_t get_device_count();
+
+/**
+ * @brief Select the current GPU device for the calling host thread.
+ *
+ * @details
+ * Validates @p device_id against the detected count and the executable
+ * cap, then delegates to @c cudaSetDevice or @c hipSetDevice. The
+ * current device is thread-local in both runtimes. Does not synchronize
+ * and does not affect other host threads.
+ *
+ * @param[in] device_id  Runtime ordinal to select.
+ * @return @ref novaStatus_t: @ref novaSuccess on success,
+ *         @ref novaInvalidDeviceId when out of range,
+ *         @ref novaDeviceNotAvailable when no GPU is detected, or
+ *         @ref novaBackendNotCompiled.
+ */
+novaStatus_t set_device(int32_t device_id);
+
+/**
+ * @brief Return the calling thread's current runtime GPU ordinal.
+ *
+ * @details
+ * Delegates to `cudaGetDevice` or `hipGetDevice`. The process snapshot's
+ * `default_id` is only a repr fallback and is not updated by
+ * @ref set_device(). A @ref Device_ value may carry its own ordinal;
+ * this function supplies the id when the value has the @c -1 sentinel.
+ *
+ * @return Current runtime ordinal, or @c -1 when no GPU is available.
+ */
+int32_t get_device_id(void);
+
+/**
+ * @brief Resolve a device value to one this process can place data on.
+ *
+ * @details
+ * Used by every tensor creation path before storage is touched. CPU and
+ * meta normalize to ordinal zero. A GPU sentinel resolves from the
+ * detection snapshot; a concrete GPU ordinal is checked against the
+ * detected count first and the executable limit second, so inspection
+ * of a higher ordinal stays possible through @ref print_device_info.
+ *
+ * @param[in,out] device  Device to normalize in place. Must not be nullptr.
+ * @return @ref novaSuccess, @ref novaDeviceNotAvailable when no GPU was
+ *         detected, @ref novaInvalidDeviceId for a rejected ordinal, or
+ *         @ref novaInvalidDevice for an unknown tag.
+ */
+novaStatus_t normalize_device(Device_ *device);
+
+/**
+ * @brief Print detailed or concise information about one GPU device.
+ *
+ * Only @ref kDeviceGPU is queryable. The ordinal names the device to
+ * inspect and is validated against the detected count, not against the
+ * executable cap, so a second ordinal can be examined on a multi-device
+ * machine while placement there is still refused.
+ *
+ * @param[in] device   GPU device whose ordinal selects the device.
+ * @param[in] verbose  If @c true, print the detailed block.
+ * @return @ref novaSuccess on success, @ref novaInvalidValue for a
+ *         non-GPU device, @ref novaDeviceNotAvailable when no GPU was
+ *         detected, or @ref novaInvalidDeviceId for an out-of-range
+ *         ordinal.
+ */
+novaStatus_t print_device_info(Device_ device, bool verbose);
 
 /**
  * @brief Return the cached device kind from the last detection.
@@ -197,6 +357,25 @@ DeviceKind get_detected_device_kind();
  */
 bool is_device_detection_done();
 
+/**
+ * @brief Return the display string of a device.
+ *
+ * A GPU value renders from its @c id, or from @ref get_device_id() when
+ * the value carries no ordinal, so the number tracks the real device.
+ * Other values use their own string, then the canonical one for the
+ * tag. Out-of-range tags yield @c "'unknown'". The returned GPU string
+ * lives in a thread-local buffer valid until the next call.
+ *
+ * @param[in] device  Device to query.
+ * @return Display string, never @c nullptr.
+ */
+const char *device_repr(Device_ device);
+
 #ifdef __cplusplus
-}
+} // extern "C"
+
+/// @brief Compare device tags. Ordinals do not take part.
+inline bool operator==(Device_ a, Device_ b) { return device_tag_equal(a, b); }
+/// @brief Compare device tags. Ordinals do not take part.
+inline bool operator!=(Device_ a, Device_ b) { return !device_tag_equal(a, b); }
 #endif
