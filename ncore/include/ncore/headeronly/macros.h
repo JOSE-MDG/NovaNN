@@ -166,7 +166,7 @@
  * @brief Total number of @ref novaError_t enumerators, useful to size
  *        arrays indexed by error code.
  */
-#define NUM_ERRORS 41
+#define NUM_ERRORS 52
 
 /**
  * @def NUM_PARALLEL_GROUPS
