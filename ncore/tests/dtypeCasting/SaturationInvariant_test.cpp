@@ -73,9 +73,7 @@ std::vector<SatParam> buildParams() {
 class SaturationInvariant : public ::testing::TestWithParam<SatParam> {};
 } // namespace
 
-/**
- * @brief Verifies overflow above the destination maximum clamps to max.
- */
+/// @brief Verifies overflow above the destination maximum clamps to max.
 TEST_P(SaturationInvariant, FloatOverflowClampsToMax) {
   const SatParam &p = GetParam();
   if (!tests::casting::isFloatDtype(p.src)) {
@@ -132,9 +130,7 @@ TEST_P(SaturationInvariant, FloatUnderflowClampsToMin) {
   }
 }
 
-/**
- * @brief Verifies NaN inputs map to 0 in every integer destination.
- */
+/// @brief Verifies NaN inputs map to 0 in every integer destination.
 TEST_P(SaturationInvariant, NanMapsToZero) {
   const SatParam &p = GetParam();
   if (!tests::casting::isFloatDtype(p.src)) {
@@ -204,37 +200,37 @@ TEST_P(SaturationInvariant, ExactBoundariesMapToExtremes) {
   };
 
   std::vector<Pin> pins;
-  switch (p.dst) {
-  case DType_::Signed8:
+  switch (p.dst.tag) {
+  case DTypeTag::Signed8:
     pins = {{.input = 127.0, .name = "s8 max"},
             {.input = -128.0, .name = "s8 min"},
             {.input = 255.0, .name = "s8 clamp-high"}};
     break;
-  case DType_::UnSigned8:
+  case DTypeTag::UnSigned8:
     pins = {{.input = 255.0, .name = "u8 max"},
             {.input = 0.0, .name = "u8 zero"},
             {.input = -1.0, .name = "u8 clamp-low"}};
     break;
-  case DType_::Signed16:
+  case DTypeTag::Signed16:
     pins = {{.input = 32767.0, .name = "s16 max"},
             {.input = -32768.0, .name = "s16 min"}};
     break;
-  case DType_::UnSigned16:
+  case DTypeTag::UnSigned16:
     pins = {{.input = 65535.0, .name = "u16 max"}};
     break;
-  case DType_::Signed32:
+  case DTypeTag::Signed32:
     // Largest f32 below 2^31: the kernel's clamp constant.
     pins = {{.input = 2147483520.0, .name = "f32 s32 hi pin"},
             {.input = -2147483648.0, .name = "f32 s32 lo pin"}};
     break;
-  case DType_::UnSigned32:
+  case DTypeTag::UnSigned32:
     pins = {{.input = 4294967040.0, .name = "f32 u32 hi pin"}};
     break;
-  case DType_::Signed64:
+  case DTypeTag::Signed64:
     pins = {{.input = 9223371487098961920.0, .name = "f32 s64 hi pin"},
             {.input = -9223372036854775808.0, .name = "f32 s64 lo pin"}};
     break;
-  case DType_::UnSigned64:
+  case DTypeTag::UnSigned64:
     pins = {{.input = 18446744073709549568.0, .name = "f64 u64 hi pin"}};
     break;
   default:
@@ -345,19 +341,19 @@ TEST_P(SaturationInvariant, TailElementsAlsoSaturate) {
  */
 TEST(SaturationInvariant, Fp4SourcesNeverTriggerUb) {
   constexpr std::array<DType_, 8> kIntDsts{{
-      DType_::Signed8,
-      DType_::UnSigned8,
-      DType_::Signed16,
-      DType_::UnSigned16,
-      DType_::Signed32,
-      DType_::UnSigned32,
-      DType_::Signed64,
-      DType_::UnSigned64,
+      kSigned8,
+      kUnSigned8,
+      kSigned16,
+      kUnSigned16,
+      kSigned32,
+      kUnSigned32,
+      kSigned64,
+      kUnSigned64,
   }};
 
   for (const DType_ dst : kIntDsts) {
-    SCOPED_TRACE(testing::Message() << "dst=" << static_cast<int>(dst));
-    auto pair = makePair(DType_::Float4E2M1fn, dst, 16, kDefaultSeed);
+    SCOPED_TRACE(testing::Message() << "dst=" << static_cast<int>(dst.tag));
+    auto pair = makePair(kFloat4E2M1fn, dst, 16, kDefaultSeed);
     ASSERT_TRUE(pair.ok);
 
     for (uint32_t nibble = 0; nibble < 16U; ++nibble) {
@@ -370,7 +366,7 @@ TEST(SaturationInvariant, Fp4SourcesNeverTriggerUb) {
         const double decoded =
             tests::casting::referenceDecode(tests::casting::kFp4E2M1, nibble);
         EXPECT_EQ(readAs<D>(pair.dst.getCTensor(), nibble),
-                  referenceSaturate<D>(decoded, DType_::Float4E2M1fn))
+                  referenceSaturate<D>(decoded, kFloat4E2M1fn))
             << "nibble=0x" << std::hex << nibble;
       }
     });
