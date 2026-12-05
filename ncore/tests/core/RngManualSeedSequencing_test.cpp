@@ -2,13 +2,13 @@
  * @file RngManualSeedSequencing_test.cpp
  * @brief Cross-device coherence of the process defaults under reseeding.
  *
- * manual_seed() reseeds both process defaults. A CPU sample taken by
- * an observer at time t must never be newer than a GPU sample taken
- * later: the device defaults advance together through one seeding, so
- * a later GPU read can only see the same seed or a newer one. A mixed
+ * manual_seed() reseeds the CPU default and each GPU ordinal default. A
+ * CPU sample taken by an observer at time t must never be newer than a
+ * later sample from GPU ordinal 0: the defaults advance together, so
+ * the GPU read can only see the same seed or a newer one. A mixed
  * window between the CPU and GPU seeding lets observers catch a GPU
- * default that lags a CPU sample taken after it, which this test
- * counts as a sequencing violation.
+ * default that lags a CPU sample taken after it, which this test counts
+ * as a sequencing violation.
  */
 
 #include <gtest/gtest.h>
@@ -20,17 +20,25 @@
 #include <ncore/core/status.h>
 #include <ncore/rand/generator.h>
 
+#include <tests/common/Gpu.hpp>
+
 namespace {
 
 /// Seed steps the reseeding thread walks through per repetition.
 constexpr uint64_t kSeedSteps = 40000;
+
+constexpr Device_ kGpu0{
+    .tag = DeviceGPU,
+    .id = 0,
+    .repr = nullptr,
+};
 
 /// Antenna thread pairs: read the CPU default, then the GPU default.
 void observeMismatches(std::atomic<bool> *stop,
                        std::atomic<uint64_t> *violations) {
   while (!stop->load(std::memory_order_relaxed)) {
     Generator_ cpu = {};
-    if (default_generator(DEVICE_CPU, &cpu).err != novaSuccess) {
+    if (default_generator(kDeviceCPU, &cpu).err != novaSuccess) {
       ADD_FAILURE() << "CPU default copy failed";
       return;
     }
@@ -38,7 +46,7 @@ void observeMismatches(std::atomic<bool> *stop,
       return;
     }
     Generator_ gpu = {};
-    if (default_generator(DEVICE_GPU, &gpu).err != novaSuccess) {
+    if (default_generator(kGpu0, &gpu).err != novaSuccess) {
       ADD_FAILURE() << "GPU default copy failed";
       return;
     }
@@ -49,6 +57,8 @@ void observeMismatches(std::atomic<bool> *stop,
 }
 
 TEST(RngManualSeedSequencing, GpuDefaultNeverLagsAStaleCpuSample) {
+  NOVA_TEST_REQUIRE_GPU();
+
   std::atomic<bool> stop{false};
   std::atomic<uint64_t> violations{0};
 
