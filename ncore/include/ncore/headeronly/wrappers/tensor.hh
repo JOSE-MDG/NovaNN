@@ -74,9 +74,7 @@ public:
   // Constructors
   // ================================================================
 
-  /**
-   * @brief Default constructor. Creates an empty (uninitialized) tensor.
-   */
+  /// @brief Default constructor. Creates an empty (uninitialized) tensor.
   TensorCXX();
 
   /**
@@ -95,9 +93,7 @@ public:
   TensorCXX(const std::vector<size_t> &shape, DType_ dtype, Device_ device,
             bool requires_grad, bool pin_memory, novaStatus_t *st);
 
-  /**
-   * @brief Destructor. Releases the underlying tensor buffer.
-   */
+  /// @brief Destructor. Releases the underlying tensor buffer.
   ~TensorCXX();
 
   /**
@@ -144,8 +140,8 @@ public:
    * @param[in] tag           Must be @ref unallocated.
    * @param[in] shape         Logical dimension sizes.
    * @param[in] dtype         Data type of the tensor elements.
-   * @param[in] device        Target device (@c DEVICE_CPU, @c DEVICE_GPU,
-   *                          or @c DEVICE_META).
+   * @param[in] device        Target device (@c kDeviceCPU, @c kDeviceGPU,
+   *                          or @c kDeviceMeta).
    * @param[in] requires_grad Whether to attach an unallocated gradient.
    * @param[in] pin_memory    Whether the future buffer should be pinned.
    * @param[in,out] st        Status output; @ref novaSuccess on success.
@@ -422,18 +418,19 @@ public:
    * supported; any other combination fails with
    * @ref novaInvalidTransfDirection.
    *
-   * @param[in]  device Target device (must be the opposite of the
-   *                    current one).
-   * @param[out] st     Status output; @ref novaSuccess on success.
+   * @param[in]  device       Target device (must be the opposite of the
+   *                          current one).
+   * @param[in]  non_blocking Skip the host wait on host-involving transfers.
+   * @param[out] st           Status output; @ref novaSuccess on success.
    * @return A new tensor on the target device.
    *
    * @pre  The current device and @p device must be one of the pairs
-   *       @c DEVICE_CPU → @c DEVICE_GPU or @c DEVICE_GPU → @c DEVICE_CPU.
+   *       @c kDeviceCPU → @c kDeviceGPU or @c kDeviceGPU → @c kDeviceCPU.
    *
    * @see transf_tensor_from_host()    CPU → GPU transfer.
    * @see transf_tensor_from_device()  GPU → CPU transfer.
    */
-  TensorCXX to(Device_ device, novaStatus_t &st) noexcept;
+  TensorCXX to(Device_ device, bool non_blocking, novaStatus_t &st) noexcept;
 
   /**
    * @brief Returns a new tensor with the given dtype (same device).
@@ -452,13 +449,13 @@ public:
    *
    * @details
    * Convenience wrapper over @ref to(Device_, novaStatus_t&) with the
-   * target fixed to @c DEVICE_GPU.  The tensor must currently reside
+   * target fixed to @c kDeviceGPU.  The tensor must currently reside
    * on CPU.
    *
    * @param[out] st Status output; @ref novaSuccess on success.
    * @return A new tensor on the CUDA device.
    *
-   * @pre  The tensor must reside on CPU (@c DEVICE_CPU).
+   * @pre  The tensor must reside on CPU (@c kDeviceCPU).
    */
   TensorCXX cuda(novaStatus_t &st) noexcept;
 
@@ -718,11 +715,11 @@ inline TensorCXX::ScalarRef<type>::ScalarRef(TensorCXX &tensor,
 template <typename type>
 inline TensorCXX::ScalarRef<type>::operator type() const {
   type value{};
-  if (tensor_->getDevice() == DEVICE_CPU) {
+  if (tensor_->getDevice() == kDeviceCPU) {
     value = reinterpret_cast<type *>(tensor_->c_tensor.data.data)[index_];
-  } else if (tensor_->getDevice() == DEVICE_GPU) {
+  } else if (tensor_->getDevice() == kDeviceGPU) {
     novaStatus_t st =
-        transfer_to(DEVICE_GPU, DEVICE_CPU,
+        transfer_to(tensor_->c_tensor.device, kDeviceCPU,
                     tensor_->c_tensor.data.data + (index_ * tensor_->item_size),
                     &value, sizeof(type), false);
     if (st.err != novaSuccess) {
@@ -736,11 +733,11 @@ inline TensorCXX::ScalarRef<type>::operator type() const {
 template <typename type>
 inline TensorCXX::ScalarRef<type> &
 TensorCXX::ScalarRef<type>::operator=(type value) {
-  if (tensor_->getDevice() == DEVICE_CPU) {
+  if (tensor_->getDevice() == kDeviceCPU) {
     reinterpret_cast<type *>(tensor_->c_tensor.data.data)[index_] = value;
-  } else if (tensor_->getDevice() == DEVICE_GPU) {
+  } else if (tensor_->getDevice() == kDeviceGPU) {
     novaStatus_t st =
-        transfer_to(DEVICE_CPU, DEVICE_GPU, &value,
+        transfer_to(kDeviceCPU, tensor_->c_tensor.device, &value,
                     tensor_->c_tensor.data.data + (index_ * tensor_->item_size),
                     sizeof(type), false);
     // No return channel; a failed transfer leaves the element unchanged
@@ -760,7 +757,7 @@ TensorCXX::ScalarRef<type>::operator=(const ScalarRef &other) {
 /// @brief Returns a proxy to the element at the given linear index.
 template <typename type>
 inline TensorCXX::ScalarRef<type> TensorCXX::at(size_t index) {
-  if (getDevice() == DEVICE_META) {
+  if (getDevice() == kDeviceMeta) {
     throw std::runtime_error("A meta tensor cannot be indexed");
   }
   return ScalarRef<type>(*this, index);
@@ -771,25 +768,26 @@ inline TensorCXX::ScalarRef<type> TensorCXX::at(size_t index) {
 // ================================================================
 
 /// @brief Transfers the tensor to the specified device (CPU ↔ GPU).
-inline TensorCXX TensorCXX::to(Device_ device, novaStatus_t &st) noexcept {
+inline TensorCXX TensorCXX::to(Device_ device, bool non_blocking,
+                               novaStatus_t &st) noexcept {
   TensorCXX ten;
   const auto current_device = getDevice();
 
-  if (current_device == DEVICE_GPU && device == DEVICE_CPU) {
+  if (current_device == kDeviceGPU && device == kDeviceCPU) {
     TensorCXX out(shape, getDType(), device, c_tensor.requires_grad_, false,
                   &st);
     if (st.err != novaSuccess) {
       return out;
     }
-    st = transf_tensor_from_device(&c_tensor, &out.c_tensor, false);
+    st = transf_tensor_from_device(&c_tensor, &out.c_tensor, non_blocking);
     return out;
-  } else if (current_device == DEVICE_CPU && device == DEVICE_GPU) {
+  } else if (current_device == kDeviceCPU && device == kDeviceGPU) {
     TensorCXX out(shape, getDType(), device, c_tensor.requires_grad_, false,
                   &st);
     if (st.err != novaSuccess) {
       return out;
     }
-    st = transf_tensor_from_host(&c_tensor, &out.c_tensor, false);
+    st = transf_tensor_from_host(&c_tensor, &out.c_tensor, non_blocking);
     return out;
   } else {
     st.err = novaInvalidTransfDirection;
@@ -815,12 +813,12 @@ inline TensorCXX TensorCXX::to(DType_ dtype, novaStatus_t &st) const noexcept {
 /// @brief Convenience wrapper: transfers the tensor from CPU to CUDA.
 inline TensorCXX TensorCXX::cuda(novaStatus_t &st) noexcept {
   const auto device = getDevice();
-  if (device != DEVICE_CPU) {
+  if (device != kDeviceCPU) {
     st.err = novaInvalidTransfDirection;
     st.message = nova_get_error_msg(st.err, nullptr);
     return {};
   }
-  TensorCXX out(shape, getDType(), DEVICE_GPU, c_tensor.requires_grad_, false,
+  TensorCXX out(shape, getDType(), kDeviceGPU, c_tensor.requires_grad_, false,
                 &st);
 
   if (st.err != novaSuccess) {

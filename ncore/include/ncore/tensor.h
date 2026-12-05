@@ -61,7 +61,7 @@ typedef size_t strides_t[NOVA_MAX_DIMS];
 struct Node;
 typedef struct Node Node;
 
-/** @brief Pointer-to-Node type alias used in @ref Tensor::grad_fn_. */
+/// @brief Pointer-to-Node type alias used in @ref Tensor::grad_fn_.
 typedef Node *BackwardNode;
 
 /**
@@ -99,7 +99,7 @@ struct Tensor {
   int64_t version_;    ///< Mutation counter for in-place alias detection.
 };
 
-/** @brief Gradient tensor type alias: a pointer to a @ref Tensor. */
+/// @brief Gradient tensor type alias: a pointer to a @ref Tensor.
 typedef Tensor *TensorGrad;
 
 /**
@@ -110,14 +110,14 @@ typedef Tensor *TensorGrad;
  * When @p requires_grad is @c true, an unallocated gradient tensor is
  * created in @c grad with the same shape, dtype, and device.
  *
- * For @c DEVICE_META, storage stays @c nullptr and the Rust allocator
+ * For @c kDeviceMeta, storage stays @c nullptr and the Rust allocator
  * is never invoked.
  *
  * @param[in]  shape         Dimension sizes (only the first @c ndims
  *                           entries are read).
  * @param[in]  dtype         Element data type (@ref DType_).
- * @param[in]  device        Target device (@c DEVICE_CPU,
- *                           @c DEVICE_GPU, or @c DEVICE_META).
+ * @param[in]  device        Target device (@c kDeviceCPU,
+ *                           @c kDeviceGPU, or @c kDeviceMeta).
  * @param[in]  requires_grad If @c true, creates an unallocated
  *                           gradient tensor in @c grad.
  * @param[in]  pin_memory    If @c true, request page-locked host
@@ -140,8 +140,8 @@ Tensor create_tensor(const shape_t shape, DType_ dtype, Device_ device,
  * Shape and strides are zeroed, @c ndims is 0 and @c size is 1.
  *
  * @param[in]  dtype         Element data type (@ref DType_).
- * @param[in]  device        Target device (@c DEVICE_CPU,
- *                           @c DEVICE_GPU, or @c DEVICE_META).
+ * @param[in]  device        Target device (@c kDeviceCPU,
+ *                           @c kDeviceGPU, or @c kDeviceMeta).
  * @param[in]  requires_grad If @c true, creates an unallocated
  *                           scalar gradient tensor.
  * @param[in]  pin_memory    If @c true, request page-locked host
@@ -387,7 +387,7 @@ bool is_grad_view(TensorGrad grad);
 /**
  * @brief Check whether a tensor's data resides in GPU device memory.
  *
- * Requires allocation, @c ten->device == @c DEVICE_GPU, and a
+ * Requires allocation, @c device_tag_equal(ten->device, kDeviceGPU), and a
  * device-managed storage handle. Genuine VRAM residency: pinned host
  * tensors have device-managed handles too, but they do not count
  * here.
@@ -401,7 +401,7 @@ bool in_device(const Tensor *ten);
 /**
  * @brief Check whether a tensor's data resides in CPU host memory.
  *
- * Requires allocation and @c ten->device == @c DEVICE_CPU. Pinned host
+ * Requires allocation and @c device_tag_equal(ten->device, kDeviceCPU). Pinned host
  * memory counts: it is still CPU memory and host kernels can address it.
  *
  * @param[in] ten  Tensor to check.  Must not be @c nullptr.
