@@ -42,12 +42,12 @@ using tests::casting::writeRaw;
 
 /// The six quantized dtypes (no cast kernels are registered for them).
 constexpr std::array<DType_, 6> kQuantizedDtypes{{
-    DType_::QSigned8,
-    DType_::QUnSigned8,
-    DType_::QSigned16,
-    DType_::QUnSigned16,
-    DType_::QSigned32,
-    DType_::QUnSigned32,
+    kQSigned8,
+    kQUnSigned8,
+    kQSigned16,
+    kQUnSigned16,
+    kQSigned32,
+    kQUnSigned32,
 }};
 
 /// One family-representative conversion with absolute expectations.
@@ -63,44 +63,44 @@ struct FamilySample {
 /// involved formats.
 constexpr std::array<FamilySample, 7> kFamilySamples{{
     // Float -> Float: fp16 1.0 -> f32 1.0.
-    {.src = DType_::Float16,
-     .dst = DType_::Float32,
+    {.src = kFloat16,
+     .dst = kFloat32,
      .srcPattern = 0x3C00,
      .dstPattern = 0x3F800000,
      .label = "fp->fp"},
     // Float -> Int: f32 3.5 truncates to s8 3.
-    {.src = DType_::Float32,
-     .dst = DType_::Signed8,
+    {.src = kFloat32,
+     .dst = kSigned8,
      .srcPattern = 0x40600000,
      .dstPattern = 0x03,
      .label = "fp->int"},
     // Int -> Float: s8 -3 -> f32 -3.0.
-    {.src = DType_::Signed8,
-     .dst = DType_::Float32,
+    {.src = kSigned8,
+     .dst = kFloat32,
      .srcPattern = 0xFD,
      .dstPattern = 0xC0400000,
      .label = "int->fp"},
     // Signed -> Signed: s8 -5 -> s32 -5 (32-bit two's complement).
-    {.src = DType_::Signed8,
-     .dst = DType_::Signed32,
+    {.src = kSigned8,
+     .dst = kSigned32,
      .srcPattern = 0xFB,
      .dstPattern = 0xFFFFFFFBULL,
      .label = "s->s"},
     // Unsigned -> Unsigned: u8 200 -> u32 200.
-    {.src = DType_::UnSigned8,
-     .dst = DType_::UnSigned32,
+    {.src = kUnSigned8,
+     .dst = kUnSigned32,
      .srcPattern = 0xC8,
      .dstPattern = 0xC8,
      .label = "u->u"},
     // Signed -> Unsigned: s16 -1 -> u8 0 (ts16_to_u8 clamps negatives).
-    {.src = DType_::Signed16,
-     .dst = DType_::UnSigned8,
+    {.src = kSigned16,
+     .dst = kUnSigned8,
      .srcPattern = 0xFFFF,
      .dstPattern = 0x00,
      .label = "s->u"},
     // Unsigned -> Signed: u64 100 -> s8 100.
-    {.src = DType_::UnSigned64,
-     .dst = DType_::Signed8,
+    {.src = kUnSigned64,
+     .dst = kSigned8,
      .srcPattern = 100,
      .dstPattern = 100,
      .label = "u->s"},
@@ -122,12 +122,11 @@ TEST(Dispatch, AllSupportedPairsResolveToNonNull) {
   }
 }
 
-/**
- * @brief Verifies diagonal entries are null: identity casts need no kernel.
- */
+/// @brief Verifies diagonal entries are null: identity casts need no kernel.
 TEST(Dispatch, DiagonalPairsAreNull) {
   for (size_t i = 0; i < NUM_DTYPES; ++i) {
-    const auto d = static_cast<DType_>(i);
+    const DType_ d = {
+        .tag = static_cast<DTypeTag>(i), .abbr = nullptr, .repr = nullptr};
     EXPECT_EQ(get_dispatched_cast_func(d, d), nullptr) << "dtype index=" << i;
   }
 }
@@ -139,11 +138,12 @@ TEST(Dispatch, DiagonalPairsAreNull) {
 TEST(Dispatch, QuantizedPairsAreNull) {
   for (const DType_ q : kQuantizedDtypes) {
     for (size_t i = 0; i < NUM_DTYPES; ++i) {
-      const auto d = static_cast<DType_>(i);
+      const DType_ d = {
+          .tag = static_cast<DTypeTag>(i), .abbr = nullptr, .repr = nullptr};
       EXPECT_EQ(get_dispatched_cast_func(q, d), nullptr)
-          << "row q=" << static_cast<int>(q) << " d=" << i;
+          << "row q=" << static_cast<int>(q.tag) << " d=" << i;
       EXPECT_EQ(get_dispatched_cast_func(d, q), nullptr)
-          << "col d=" << i << " q=" << static_cast<int>(q);
+          << "col d=" << i << " q=" << static_cast<int>(q.tag);
     }
   }
 }
@@ -209,17 +209,17 @@ TEST(Dispatch, CastWritesExpectedValuesPerFamily) {
 TEST(Dispatch, CastPreservesMetadataAndLogicalSize) {
   {
     SCOPED_TRACE("f32->f16");
-    auto pair = makePair(DType_::Float32, DType_::Float16, 8, 1U);
+    auto pair = makePair(kFloat32, kFloat16, 8, 1U);
     ASSERT_TRUE(pair.ok);
 
-    const novaStatus_t st = cast(&pair.src.mutableCTensor(),
-                                 &pair.dst.mutableCTensor(), DType_::Float16);
+    const novaStatus_t st =
+        cast(&pair.src.mutableCTensor(), &pair.dst.mutableCTensor(), kFloat16);
     ASSERT_EQ(st.err, novaSuccess);
 
     const Tensor view = pair.dst.getCTensor();
     EXPECT_TRUE(is_allocated(&view));
-    EXPECT_EQ(view.dtype, DType_::Float16);
-    EXPECT_EQ(view.device, DEVICE_CPU);
+    EXPECT_TRUE(view.dtype == kFloat16);
+    EXPECT_TRUE(view.device == kDeviceCPU);
     EXPECT_EQ(view.ndims, size_t{1});
     EXPECT_EQ(view.shape[0], size_t{8});
     EXPECT_EQ(view.size, size_t{8});
@@ -227,26 +227,23 @@ TEST(Dispatch, CastPreservesMetadataAndLogicalSize) {
   }
   {
     SCOPED_TRACE("f32->fp4");
-    auto pair = makePair(DType_::Float32, DType_::Float4E2M1fn, 8, 1U);
+    auto pair = makePair(kFloat32, kFloat4E2M1fn, 8, 1U);
     ASSERT_TRUE(pair.ok);
     ASSERT_EQ(pair.dst.getSize(), size_t{4}); // Packed storage units.
 
-    const novaStatus_t st =
-        cast(&pair.src.mutableCTensor(), &pair.dst.mutableCTensor(),
-             DType_::Float4E2M1fn);
+    const novaStatus_t st = cast(&pair.src.mutableCTensor(),
+                                 &pair.dst.mutableCTensor(), kFloat4E2M1fn);
     ASSERT_EQ(st.err, novaSuccess);
 
     const Tensor view = pair.dst.getCTensor();
     EXPECT_TRUE(is_allocated(&view));
-    EXPECT_EQ(view.dtype, DType_::Float4E2M1fn);
+    EXPECT_TRUE(view.dtype == kFloat4E2M1fn);
     EXPECT_EQ(view.size, size_t{4});
     EXPECT_EQ(view.logical_size, size_t{8}); // 2 logical elements per byte.
   }
 }
 
-/**
- * @brief Verifies dtype_size against independent literal byte widths.
- */
+/// @brief Verifies dtype_size against independent literal byte widths.
 TEST(Dispatch, DtypeSizeMatchesStorageTypeSizeof) {
   constexpr std::array<size_t, NUM_DTYPES> kSizes{{
       4, 8,       // Float32, Float64
@@ -258,19 +255,19 @@ TEST(Dispatch, DtypeSizeMatchesStorageTypeSizeof) {
       8, 8,       // Signed64, UnSigned64
   }};
   for (size_t i = 0; i < NUM_DTYPES; ++i) {
-    EXPECT_EQ(dtype_size(static_cast<DType_>(i)), kSizes[i])
+    EXPECT_EQ(dtype_size(DType_{static_cast<DTypeTag>(i), nullptr, nullptr}),
+              kSizes[i])
         << "dtype index=" << i;
   }
 }
 
-/**
- * @brief Verifies the packing factor is 2 exclusively for Float4E2M1fn.
- */
+/// @brief Verifies the packing factor is 2 exclusively for Float4E2M1fn.
 TEST(Dispatch, PackingFactorIsTwoOnlyForFloat4) {
   for (size_t i = 0; i < NUM_DTYPES; ++i) {
-    const auto d = static_cast<DType_>(i);
+    const DType_ d = {
+        .tag = static_cast<DTypeTag>(i), .abbr = nullptr, .repr = nullptr};
     EXPECT_EQ(dtype_packing_factor(d),
-              d == DType_::Float4E2M1fn ? size_t{2} : size_t{1})
+              d == kFloat4E2M1fn ? size_t{2} : size_t{1})
         << "dtype index=" << i;
   }
 }
