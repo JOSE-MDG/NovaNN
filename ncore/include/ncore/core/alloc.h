@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include <stdbool.h>
 #include <stddef.h>
 
 #include <ncore/core/device.h>
@@ -30,8 +29,8 @@ extern "C" {
  * (device and pinned reservations round up while plain host is identity).
  *
  * @param[in]  bytes          Theoretical allocation size in bytes.
- * @param[in]  device         Target device (@c DEVICE_CPU, @c DEVICE_GPU,
- *                            or @c DEVICE_META).
+ * @param[in]  device         Target device (@c kDeviceCPU, @c kDeviceGPU,
+ *                            or @c kDeviceMeta).
  * @param[in]  pin_memory     If @c true, request page-locked host memory
  *                            (CPU only).
  * @param[out] handle         Pointer to receive the raw RustHandle.
