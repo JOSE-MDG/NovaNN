@@ -39,7 +39,7 @@ pub enum NovaError {
     InvalidNumThreads,
     /// A requested thread group is invalid.
     InvalidParallelGroup,
-    /// The handle used is valid or has expired.
+    /// The handle used is invalid or has expired.
     InvalidHandle,
     /// An operation would exceed a buffer boundary.
     BufferOverflow,
@@ -91,10 +91,32 @@ pub enum NovaError {
     ThreadNotInitialized,
     /// The GPU device ID is outside the runtime or configured slot range.
     InvalidDeviceId,
-    /// A valid resource cannot be changed while allocations remain in use.
+    /// A resource is busy or unavailable for the requested operation.
     ResourceBusy,
     /// The device does not natively support memory pools.
     MemoryPoolsNotNativelySupported,
+    /// The backend driver is missing, too old, or installed as a stub.
+    DriverNotAvailable,
+    /// The installed driver cannot satisfy the requested runtime version.
+    DriverVersionMismatch,
+    /// The operating system reported a failure.
+    OperatingSystemError,
+    /// The operation is not permitted by process or device policy.
+    PermissionDenied,
+    /// The runtime context is invalid, destroyed, or incompatible.
+    InvalidContext,
+    /// A kernel failed after it was launched.
+    KernelExecutionError,
+    /// A stream-capture constraint was violated.
+    StreamCaptureError,
+    /// An asynchronous operation has not completed yet.
+    NotReady,
+    /// A resource is not in a valid state for the requested operation.
+    IllegalState,
+    /// A requested symbol, file, or object was not found.
+    NotFound,
+    /// An operation exceeded its allowed time.
+    Timeout,
 }
 
 /// C-compatible status containing an error code and diagnostic message.
