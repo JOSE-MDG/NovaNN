@@ -127,6 +127,7 @@ extern "C" {
  */
 novaStatus_t deviceReserve(std::size_t bytes, deviceBuffer_t *out_buf,
                            bool pinned, deviceKind_t kind,
+                           std::int32_t requested_device_id,
                            std::int32_t *device_id, void *stream = nullptr);
 
 /**
@@ -230,7 +231,24 @@ novaStatus_t deviceResize(deviceBuffer_t *buf, std::size_t new_bytes,
  */
 novaStatus_t deviceTransfer(const void *src, void *dst, TransferKind kind,
                             size_t bytes, void *stream = nullptr,
-                            bool non_blocking = false);
+                            bool non_blocking = false,
+                            std::int32_t device_id = -1);
+
+/**
+ * @brief Copy between two GPU ordinals with peer access and stream ordering.
+ *
+ * @param[in] src       Source device pointer.
+ * @param[out] dst      Destination device pointer.
+ * @param[in] bytes     Number of bytes to copy.
+ * @param[in] src_id    Source GPU ordinal.
+ * @param[in] dst_id    Destination GPU ordinal.
+ *
+ * @return @ref novaSuccess when the peer copy is enqueued,
+ *         @ref novaBackendNotSupported when either direction lacks peer
+ *         access, or a backend status for a failed runtime operation.
+ */
+novaStatus_t devicePeerTransfer(const void *src, void *dst, size_t bytes,
+                                std::int32_t src_id, std::int32_t dst_id);
 
 /**
  * @brief Trims reclaimable backing from one backend device pool.

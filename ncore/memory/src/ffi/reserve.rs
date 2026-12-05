@@ -49,6 +49,7 @@ pub unsafe extern "C" fn reserve(
     size: usize,
     requested: usize,
     device: *const c_char,
+    device_id: i32,
     pin_memory: bool,
     align: usize,
     status: *mut NovaStatus,
@@ -78,7 +79,7 @@ pub unsafe extern "C" fn reserve(
             }
         }
     };
-    match reserve_op(size, requested, dev, pin_memory, align) {
+    match reserve_op(size, requested, dev, device_id, pin_memory, align) {
         Ok(handle) => handle,
         Err(e) => {
             unsafe {
