@@ -615,9 +615,7 @@ namespace ncore::dtypes {
 struct alignas(1) Float4_e2m1fn_x2 {
   uint8_t val_; ///< Packed byte: high nibble = val1, low nibble = val0.
 
-  /**
-   * @brief Default constructor. Left uninitialized for performance.
-   */
+  /// @brief Default constructor. Left uninitialized for performance.
   Float4_e2m1fn_x2() = default;
 
   /**

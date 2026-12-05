@@ -71,9 +71,7 @@ struct alignas(1) Float8_e5m2 {
   /// Returns a default-constructed @ref from_bits_t.
   NCORE_HOST_DEVICE static constexpr from_bits_t from_bits() { return {}; }
 
-  /**
-   * @brief Default constructor. Left uninitialized for performance.
-   */
+  /// @brief Default constructor. Left uninitialized for performance.
   Float8_e5m2() = default;
 
   /**
@@ -98,14 +96,10 @@ struct alignas(1) Float8_e5m2 {
    */
   inline NCORE_HOST_DEVICE operator float() const;
 
-  /**
-   * @brief Checks whether this value encodes NaN (patterns 0x7D-0x7F).
-   */
+  /// @brief Checks whether this value encodes NaN (patterns 0x7D-0x7F).
   inline NCORE_HOST_DEVICE bool isnan() const;
 
-  /**
-   * @brief Checks whether this value encodes infinity (pattern 0x7C).
-   */
+  /// @brief Checks whether this value encodes infinity (pattern 0x7C).
   inline NCORE_HOST_DEVICE bool isinf() const;
 };
 
