@@ -27,7 +27,7 @@ constexpr size_t kMaxSnapshot = 16;
 TEST(RngStateSnapshot, SnapshotWritesNothingPastThePassedCapacity) {
   Generator_ philox = {};
   ASSERT_EQ(philox_init(&philox.state.philox, kSeed, 0).err, novaSuccess);
-  philox.device = DEVICE_CPU;
+  philox.device = kDeviceCPU;
   philox.engine = Philox4x32;
 
   size_t capacity = 2;
@@ -44,7 +44,7 @@ TEST(RngStateSnapshot, SnapshotWritesNothingPastThePassedCapacity) {
 TEST(RngStateSnapshot, XoshiroSnapshotReportsFiveEntries) {
   Generator_ xoshiro = {};
   ASSERT_EQ(xoshiro256_init(&xoshiro.state.xoshiro, kSeed).err, novaSuccess);
-  xoshiro.device = DEVICE_CPU;
+  xoshiro.device = kDeviceCPU;
   xoshiro.engine = Xoshiro256;
 
   size_t capacity = kMaxSnapshot;
@@ -58,7 +58,7 @@ TEST(RngStateSnapshot, XoshiroSnapshotReportsFiveEntries) {
 TEST(RngStateSnapshot, PhiloxSnapshotReportsSevenEntries) {
   Generator_ philox = {};
   ASSERT_EQ(philox_init(&philox.state.philox, kSeed, 0).err, novaSuccess);
-  philox.device = DEVICE_CPU;
+  philox.device = kDeviceCPU;
   philox.engine = Philox4x32;
 
   size_t capacity = kMaxSnapshot;
@@ -71,7 +71,7 @@ TEST(RngStateSnapshot, PhiloxSnapshotReportsSevenEntries) {
 
 TEST(RngStateSnapshot, SnapshotCarriesTheEmittedOffset) {
   Generator_ src = {};
-  ASSERT_EQ(generator_init(&src, Philox4x32, DEVICE_CPU, kSeed, 0).err,
+  ASSERT_EQ(generator_init(&src, Philox4x32, kDeviceCPU, kSeed, 0).err,
             novaSuccess);
   uint32_t scratch[6] = {};
   ASSERT_EQ(generator_fill_u32(&src, scratch, 6).err, novaSuccess);
@@ -84,7 +84,7 @@ TEST(RngStateSnapshot, SnapshotCarriesTheEmittedOffset) {
 
   Generator_ dst = {};
   ASSERT_EQ(philox_init(&dst.state.philox, 0, 0).err, novaSuccess);
-  dst.device = DEVICE_CPU;
+  dst.device = kDeviceCPU;
   dst.engine = Philox4x32;
   ASSERT_EQ(generator_set_state(&dst, snap, capacity).err, novaSuccess);
   EXPECT_EQ(dst.offset, 6U)
@@ -97,7 +97,7 @@ TEST(RngStateSnapshot, SetStateRejectsEntriesBeyond32Bits) {
 
   Generator_ dst = {};
   ASSERT_EQ(philox_init(&dst.state.philox, 0, 0).err, novaSuccess);
-  dst.device = DEVICE_CPU;
+  dst.device = kDeviceCPU;
   dst.engine = Philox4x32;
   const novaStatus_t st = generator_set_state(&dst, snap, 7);
 

@@ -41,12 +41,12 @@ constexpr uint64_t kSeed = 123;
 constexpr uint64_t kSub = 7;
 constexpr uint64_t kSubDev = 11;
 
-/** One CPU Philox handle for the host side checks. */
+/// One CPU Philox handle for the host side checks.
 GeneratorCXX hostGen(uint64_t seed, uint64_t subsequence) {
-  return GeneratorCXX(Philox4x32, DEVICE_CPU, seed, subsequence);
+  return GeneratorCXX(Philox4x32, kDeviceCPU, seed, subsequence);
 }
 
-/** Identical inputs reproduce bit-identical lanes. */
+/// Identical inputs reproduce bit-identical lanes.
 TEST(RngGenerator, SameInputsProduceSameBits) {
   constexpr size_t kN = 256;
   GeneratorCXX a = hostGen(kSeed, kSub);
@@ -58,7 +58,7 @@ TEST(RngGenerator, SameInputsProduceSameBits) {
   EXPECT_EQ(0, std::memcmp(x, y, sizeof x));
 }
 
-/** Distinct subsequences draw independently. */
+/// Distinct subsequences draw independently.
 TEST(RngGenerator, DistinctSubsequencesDrawIndependently) {
   constexpr size_t kN = 256;
   GeneratorCXX a = hostGen(kSeed, 3);
@@ -95,7 +95,7 @@ TEST(RngGenerator, ByteFillMapsLanesLittleEndFirst) {
   }
 }
 
-/** A byte fill accepts a destination that is not aligned for uint32_t. */
+/// A byte fill accepts a destination that is not aligned for uint32_t.
 TEST(RngGenerator, ByteFillAcceptsUnalignedDestination) {
   constexpr size_t kBytes = 11;
   constexpr uint8_t kGuard = 0xA5;
@@ -127,7 +127,7 @@ TEST(RngGenerator, ByteFillAcceptsUnalignedDestination) {
   EXPECT_EQ(0, std::memcmp(shortAligned, shortUnaligned + 1, 3));
 }
 
-/** A zero demand succeeds without advancing the stream. */
+/// A zero demand succeeds without advancing the stream.
 TEST(RngGenerator, ZeroDemandDoesNotAdvanceTheStream) {
   uint32_t fresh[8] = {};
   expectOk(hostGen(kSeed, kSub).fillU32(fresh, 8), "fresh fill");
@@ -140,7 +140,7 @@ TEST(RngGenerator, ZeroDemandDoesNotAdvanceTheStream) {
   EXPECT_EQ(0, std::memcmp(fresh, cont, sizeof fresh));
 }
 
-/** A restore resumes the exact stream position of the snapshot. */
+/// A restore resumes the exact stream position of the snapshot.
 TEST(RngGenerator, SnapshotRestoreReproducesBoundaryFills) {
   GeneratorCXX a = hostGen(kSeed, kSub + 1);
 
@@ -161,7 +161,7 @@ TEST(RngGenerator, SnapshotRestoreReproducesBoundaryFills) {
   EXPECT_EQ(0, std::memcmp(second, last, sizeof second));
 }
 
-/** A clone continues the shared stream at its own pace. */
+/// A clone continues the shared stream at its own pace.
 TEST(RngGenerator, CloneForksAndDiverges) {
   GeneratorCXX base = hostGen(kSeed, kSub + 2);
   uint32_t prefix[4] = {};
@@ -199,35 +199,40 @@ TEST(RngGenerator, CopyForkMatchesClone) {
   EXPECT_EQ(0, std::memcmp(copyNext, baseNext, sizeof baseNext));
 }
 
-/** A clone of a failed handle reports the same failure. */
+/// A clone of a failed handle reports the same failure.
 TEST(RngGenerator, FailedInitCloneSurfacesOnNextCall) {
-  GeneratorCXX bad(Xoshiro256, DEVICE_GPU, kSeed, 0);
+  GeneratorCXX bad(Xoshiro256, kDeviceGPU, kSeed, 0);
   GeneratorCXX forked = bad.clone();
   const novaStatus_t st = forked.fillU32(nullptr, 0);
   EXPECT_EQ(st.err, novaInvalidValue)
       << (st.message != nullptr ? st.message : "");
 }
 
-/** A failed init surfaces on the next call. */
+/// A failed init surfaces on the next call.
 TEST(RngGenerator, FailedInitSurfacesOnNextCall) {
-  GeneratorCXX bad(Xoshiro256, DEVICE_GPU, kSeed, 0);
+  GeneratorCXX bad(Xoshiro256, kDeviceGPU, kSeed, 0);
   const novaStatus_t st = bad.fillU32(nullptr, 0);
   EXPECT_EQ(st.err, novaInvalidValue)
       << (st.message != nullptr ? st.message : "");
 }
 
-/** A handle and tensor placement mix reports novaInvalidDevice. */
+/// A handle and tensor placement mix reports novaInvalidDevice.
 TEST(RngGenerator, TensorPlacementMixReportsInvalidDevice) {
-  GeneratorCXX dev(Philox4x32, DEVICE_GPU, kSeed, 0);
+  const Device_ gpu0{
+      .tag = DeviceGPU,
+      .id = 0,
+      .repr = nullptr,
+  };
+  GeneratorCXX dev(Philox4x32, gpu0, kSeed, 0);
   novaStatus_t st{};
-  TensorCXX homeTen(std::vector<size_t>{4}, DType_::UnSigned32, DEVICE_CPU,
-                    false, false, &st);
+  TensorCXX homeTen(std::vector<size_t>{4}, kUnSigned32, kDeviceCPU, false,
+                    false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor ten = homeTen.mutableCTensor();
   EXPECT_EQ(dev.fill(ten).err, novaInvalidDevice);
 }
 
-/** Host and device placements emit the same lanes. */
+/// Host and device placements emit the same lanes.
 TEST(RngGenerator, DeviceFillMatchesHostBitwise) {
   NOVA_TEST_REQUIRE_GPU();
   constexpr size_t kN = 64;
@@ -236,8 +241,8 @@ TEST(RngGenerator, DeviceFillMatchesHostBitwise) {
   uint32_t hostBits[kN] = {};
   expectOk(host.fillU32(hostBits, kN), "host fill");
 
-  GeneratorCXX dev(Philox4x32, DEVICE_GPU, kSeed, kSubDev);
-  DeviceMirror mirror(kN, DType_::UnSigned32);
+  GeneratorCXX dev(Philox4x32, kDeviceGPU, kSeed, kSubDev);
+  DeviceMirror mirror(kN, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess)
       << (mirror.st.message != nullptr ? mirror.st.message : "");
   expectOk(dev.fillU32(mirror.devTen().data.u32, kN), "device fill");
@@ -247,7 +252,7 @@ TEST(RngGenerator, DeviceFillMatchesHostBitwise) {
                            kN * sizeof(uint32_t)));
 }
 
-/** Masked tail and parked lane continuation stay aligned on device. */
+/// Masked tail and parked lane continuation stay aligned on device.
 TEST(RngGenerator, DeviceTailAndContinuationMatchHost) {
   NOVA_TEST_REQUIRE_GPU();
   constexpr size_t kHead = 5;
@@ -259,8 +264,8 @@ TEST(RngGenerator, DeviceTailAndContinuationMatchHost) {
   expectOk(host.fillU32(hostBits, kHead), "host head");
   expectOk(host.fillU32(hostBits + kHead, kNext), "host tail");
 
-  GeneratorCXX dev(Philox4x32, DEVICE_GPU, kSeed, kSubDev + 1);
-  DeviceMirror mirror(kN, DType_::UnSigned32);
+  GeneratorCXX dev(Philox4x32, kDeviceGPU, kSeed, kSubDev + 1);
+  DeviceMirror mirror(kN, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess)
       << (mirror.st.message != nullptr ? mirror.st.message : "");
   expectOk(dev.fillU32(mirror.devTen().data.u32, kHead), "device head");
@@ -271,11 +276,11 @@ TEST(RngGenerator, DeviceTailAndContinuationMatchHost) {
                            kN * sizeof(uint32_t)));
 }
 
-/** A nonzero device tail is rejected before any lane is consumed. */
+/// A nonzero device tail is rejected before any lane is consumed.
 TEST(RngGenerator, DeviceByteTailRejected) {
   NOVA_TEST_REQUIRE_GPU();
-  GeneratorCXX dev(Philox4x32, DEVICE_GPU, kSeed, 0);
-  DeviceMirror mirror(4, DType_::UnSigned32);
+  GeneratorCXX dev(Philox4x32, kDeviceGPU, kSeed, 0);
+  DeviceMirror mirror(4, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess)
       << (mirror.st.message != nullptr ? mirror.st.message : "");
   const novaStatus_t rejected = dev.fillBytes(mirror.devTen().data.data, 6);
@@ -296,8 +301,8 @@ TEST(RngGenerator, DeviceU64FillMatchesHostBitwise) {
   expectOk(host.fillU64(hostBits, kHead), "host head");
   expectOk(host.fillU64(hostBits + kHead, kNext), "host tail");
 
-  GeneratorCXX dev(Philox4x32, DEVICE_GPU, kSeed, kSubDev + 2);
-  DeviceMirror mirror(kN, DType_::UnSigned64);
+  GeneratorCXX dev(Philox4x32, kDeviceGPU, kSeed, kSubDev + 2);
+  DeviceMirror mirror(kN, kUnSigned64);
   ASSERT_EQ(mirror.st.err, novaSuccess)
       << (mirror.st.message != nullptr ? mirror.st.message : "");
   expectOk(dev.fillU64(mirror.devTen().data.u64, kHead), "device head");
@@ -308,15 +313,15 @@ TEST(RngGenerator, DeviceU64FillMatchesHostBitwise) {
                            kN * sizeof(uint64_t)));
 }
 
-/** A device byte fill round-trips through the tensor layer. */
+/// A device byte fill round-trips through the tensor layer.
 TEST(RngGenerator, DeviceByteFillRoundTrip) {
   NOVA_TEST_REQUIRE_GPU();
   GeneratorCXX host = hostGen(kSeed, kSubDev + 3);
   uint8_t hostBits[8] = {};
   expectOk(host.fillBytes(hostBits, 8), "host byte fill");
 
-  GeneratorCXX dev(Philox4x32, DEVICE_GPU, kSeed, kSubDev + 3);
-  DeviceMirror mirror(2, DType_::UnSigned32);
+  GeneratorCXX dev(Philox4x32, kDeviceGPU, kSeed, kSubDev + 3);
+  DeviceMirror mirror(2, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess)
       << (mirror.st.message != nullptr ? mirror.st.message : "");
   expectOk(dev.fillBytes(mirror.devTen().data.data, 8), "device byte fill");
@@ -334,8 +339,8 @@ TEST(RngGenerator, DeviceFillSurvivesHostDelayBeforeRead) {
   uint32_t hostBits[8] = {};
   expectOk(host.fillU32(hostBits, 8), "host fill");
 
-  GeneratorCXX dev(Philox4x32, DEVICE_GPU, kSeed, kSubDev + 4);
-  DeviceMirror mirror(8, DType_::UnSigned32);
+  GeneratorCXX dev(Philox4x32, kDeviceGPU, kSeed, kSubDev + 4);
+  DeviceMirror mirror(8, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess)
       << (mirror.st.message != nullptr ? mirror.st.message : "");
   expectOk(dev.fillU32(mirror.devTen().data.u32, 8), "device fill");
