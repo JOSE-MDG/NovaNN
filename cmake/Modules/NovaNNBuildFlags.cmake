@@ -294,6 +294,9 @@ include(Detect/sanitizers/DetectSanitizers)
 
 #]=======================================================================]
 function(nova_configure_build_flags TARGET)
+  target_include_directories(${TARGET} PRIVATE
+    ${CMAKE_BINARY_DIR}
+  )
   target_compile_options(${TARGET} PRIVATE
     $<$<COMPILE_LANGUAGE:C,CXX>:${NOVA_COMMON_FLAGS}>
     $<$<COMPILE_LANGUAGE:C,CXX>:${NOVA_WARNING_FLAGS}>
