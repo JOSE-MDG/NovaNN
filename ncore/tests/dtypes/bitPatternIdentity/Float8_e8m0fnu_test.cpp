@@ -358,24 +358,21 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, RoundupMatchesCublasltDerivation) {
  *        null pair is ever invoked.
  */
 TEST(BitPatternIdentityFloat8_e8m0fnu, PairRegistryResolvesExactlyTwoKernels) {
-  EXPECT_NE(get_dispatched_cast_func(DType_::Float32, DType_::Float8E8M0fnu),
-            nullptr);
-  EXPECT_NE(get_dispatched_cast_func(DType_::Float8E8M0fnu, DType_::Float32),
-            nullptr);
+  EXPECT_NE(get_dispatched_cast_func(kFloat32, kFloat8E8M0fnu), nullptr);
+  EXPECT_NE(get_dispatched_cast_func(kFloat8E8M0fnu, kFloat32), nullptr);
 
   for (size_t i = 0; i < NUM_DTYPES; ++i) {
-    const auto d = static_cast<DType_>(i);
-    if (d == DType_::Float32) {
+    const DType_ d = {
+        .tag = static_cast<DTypeTag>(i), .abbr = nullptr, .repr = nullptr};
+    if (d == kFloat32) {
       continue;
     }
-    EXPECT_EQ(get_dispatched_cast_func(d, DType_::Float8E8M0fnu), nullptr)
+    EXPECT_EQ(get_dispatched_cast_func(d, kFloat8E8M0fnu), nullptr)
         << "dtype index=" << i;
-    EXPECT_EQ(get_dispatched_cast_func(DType_::Float8E8M0fnu, d), nullptr)
+    EXPECT_EQ(get_dispatched_cast_func(kFloat8E8M0fnu, d), nullptr)
         << "dtype index=" << i;
   }
-  EXPECT_EQ(
-      get_dispatched_cast_func(DType_::Float8E8M0fnu, DType_::Float8E8M0fnu),
-      nullptr);
+  EXPECT_EQ(get_dispatched_cast_func(kFloat8E8M0fnu, kFloat8E8M0fnu), nullptr);
 }
 
 /**
@@ -385,8 +382,8 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, PairRegistryResolvesExactlyTwoKernels) {
  */
 TEST(BitPatternIdentityFloat8_e8m0fnu, TensorClassificationMatchesFormat) {
   novaStatus_t st{};
-  ncore::wrappers::TensorCXX ten(std::vector<size_t>{4}, DType_::Float8E8M0fnu,
-                                 DEVICE_CPU, false, false, &st);
+  ncore::wrappers::TensorCXX ten(std::vector<size_t>{4}, kFloat8E8M0fnu,
+                                 kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor view = ten.getCTensor();
 
@@ -418,10 +415,10 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, CastEndToEndMatchesScalarKernel) {
   }};
   constexpr size_t kCount = 10;
 
-  auto dispatchPair = tests::casting::makePair(
-      DType_::Float32, DType_::Float8E8M0fnu, kCount, 1U);
-  auto wrapperPair = tests::casting::makePair(
-      DType_::Float32, DType_::Float8E8M0fnu, kCount, 1U);
+  auto dispatchPair =
+      tests::casting::makePair(kFloat32, kFloat8E8M0fnu, kCount, 1U);
+  auto wrapperPair =
+      tests::casting::makePair(kFloat32, kFloat8E8M0fnu, kCount, 1U);
   ASSERT_TRUE(dispatchPair.ok);
   ASSERT_TRUE(wrapperPair.ok);
   for (size_t i = 0; i < kCount; ++i) {
@@ -432,7 +429,7 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, CastEndToEndMatchesScalarKernel) {
 
   const novaStatus_t dispatchSt =
       cast(&dispatchPair.src.mutableCTensor(),
-           &dispatchPair.dst.mutableCTensor(), DType_::Float8E8M0fnu);
+           &dispatchPair.dst.mutableCTensor(), kFloat8E8M0fnu);
   ASSERT_EQ(dispatchSt.err, novaSuccess);
   novaStatus_t wrapperSt;
   tf32_to_fp8e8m0(&wrapperPair.src.mutableCTensor(),
@@ -455,7 +452,7 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, CastEndToEndMatchesScalarKernel) {
   // Cast back to f32: the decode must be bit-exactly the scalar kernel's.
   const novaStatus_t backSt =
       cast(&dispatchPair.dst.mutableCTensor(),
-           &dispatchPair.src.mutableCTensor(), DType_::Float32);
+           &dispatchPair.src.mutableCTensor(), kFloat32);
   ASSERT_EQ(backSt.err, novaSuccess);
   for (size_t i = 0; i < kCount; ++i) {
     const uint32_t reconstituted = static_cast<uint32_t>(

@@ -198,9 +198,7 @@ TEST(BitPatternIdentityBFloat16, FromF32BitsInvertsToF32Bits) {
   }
 }
 
-/**
- * @brief Verifies that bf16_to_bits is the identity over the full domain.
- */
+/// @brief Verifies that bf16_to_bits is the identity over the full domain.
 TEST(BitPatternIdentityBFloat16, StorageBitsAreIdentity) {
   for (uint32_t b = 0; b < kBf16Patterns; ++b) {
     const auto bits = static_cast<uint16_t>(b);
@@ -249,9 +247,7 @@ TEST(BitPatternIdentityBFloat16, StructConversionAgreesWithCApi) {
   }
 }
 
-/**
- * @brief Verifies textbook sentinel values as human-readable anchors.
- */
+/// @brief Verifies textbook sentinel values as human-readable anchors.
 TEST(BitPatternIdentityBFloat16, KnownSpecialsDecodeExactly) {
   struct Sentinel {
     uint16_t bits;

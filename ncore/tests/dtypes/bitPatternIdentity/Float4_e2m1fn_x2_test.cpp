@@ -86,9 +86,7 @@ TEST(BitPatternIdentityFloat4_e2m1fn_x2, LaneOrderIsLowNibbleFirst) {
   EXPECT_FLOAT_EQ(hi, -6.0F);
 }
 
-/**
- * @brief Verifies pack/unpack round-trip identity over all 256 bytes.
- */
+/// @brief Verifies pack/unpack round-trip identity over all 256 bytes.
 TEST(BitPatternIdentityFloat4_e2m1fn_x2, PackUnpackRoundTripsAllBytes) {
   for (uint32_t b = 0; b < kFp4PackedBytes; ++b) {
     const auto byte = static_cast<float4_e2m1fn_x2>(b);
