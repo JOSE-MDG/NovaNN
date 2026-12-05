@@ -64,7 +64,7 @@ TEST(MemoryPoolTerminal, DestroyedPoolRejectsSubsequentOperations) {
 
   deviceBuffer_t afterDestroyBuffer{};
   std::int32_t afterDestroyDeviceId = -1;
-  status = deviceReserve(64, &afterDestroyBuffer, false, kTestDeviceBackend,
+  status = deviceReserve(64, &afterDestroyBuffer, false, kTestDeviceBackend, -1,
                          &afterDestroyDeviceId);
   EXPECT_EQ(status.err, novaInvalidResourceHandle) << status.message;
   EXPECT_EQ(afterDestroyBuffer.ptr, nullptr);
