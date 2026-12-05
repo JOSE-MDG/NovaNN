@@ -42,9 +42,11 @@ static inline novaStatus_t statusWithRollbackFailure(novaStatus_t original,
                                                      novaError_t rollback_error,
                                                      const char *resource) {
   static thread_local std::array<char, 512> buffer;
+  std::array<char, 512> prefix;
+  snprintf(prefix.data(), sizeof(prefix), "%s",
+           original.message != nullptr ? original.message : "");
   snprintf(buffer.data(), sizeof(buffer),
-           "%sRollback also failed (%s): %s may leak.\n",
-           original.message != nullptr ? original.message : "",
+           "%sRollback also failed (%s): %s may leak.\n", prefix.data(),
            nova_get_error_msg(rollback_error, nullptr), resource);
   return {.err = original.err, .message = buffer.data()};
 }
@@ -54,9 +56,11 @@ static inline novaStatus_t
 statusWithSecondaryFailure(novaStatus_t original, novaError_t secondary_error,
                            const char *phase) {
   static thread_local std::array<char, 512> buffer;
+  std::array<char, 512> prefix;
+  snprintf(prefix.data(), sizeof(prefix), "%s",
+           original.message != nullptr ? original.message : "");
   snprintf(buffer.data(), sizeof(buffer), "%sSecondary failure during %s: %s\n",
-           original.message != nullptr ? original.message : "", phase,
-           nova_get_error_msg(secondary_error, nullptr));
+           prefix.data(), phase, nova_get_error_msg(secondary_error, nullptr));
   return {.err = original.err, .message = buffer.data()};
 }
 
@@ -75,6 +79,13 @@ statusWithSecondaryFailure(novaStatus_t original, novaError_t secondary_error,
 /**
  * @brief Map a CUDA error code to a @ref novaError_t.
  *
+ * @details
+ * Maps every @c cudaError_t category a backend call can surface to the Nova
+ * category with the same meaning. Codes without a closer Nova match report
+ * @ref novaRuntimeError instead of @ref novaNotImplemented: the operation was
+ * implemented and the runtime rejected it. The deprecated host and device
+ * pointer codes stay mapped because older drivers still emit them.
+ *
  * @param[in] err  The CUDA error to map.
  *
  * @return The corresponding Nova error category.
@@ -83,20 +94,200 @@ static inline novaError_t mapError(cudaError_t err) {
   switch (err) {
   case cudaSuccess:
     return novaSuccess;
+
   case cudaErrorInvalidValue:
+  case cudaErrorInvalidPitchValue:
+  case cudaErrorInvalidSymbol:
+  case cudaErrorInvalidTexture:
+  case cudaErrorInvalidTextureBinding:
+  case cudaErrorInvalidChannelDescriptor:
+  case cudaErrorAddressOfConstant:
+  case cudaErrorInvalidFilterSetting:
+  case cudaErrorInvalidNormSetting:
+  case cudaErrorMemoryValueTooLarge:
+  case cudaErrorInvalidSurface:
+  case cudaErrorDuplicateVariableName:
+  case cudaErrorDuplicateTextureName:
+  case cudaErrorDuplicateSurfaceName:
+  case cudaErrorInvalidSource:
+  case cudaErrorInvalidClusterSize:
+  case cudaErrorInvalidResourceType:
+  case cudaErrorInvalidResourceConfiguration:
     return novaInvalidValue;
+
+  case cudaErrorInvalidHostPointer:
+  case cudaErrorInvalidDevicePointer:
+    return novaInvalidPointer;
+
   case cudaErrorInvalidDevice:
     return novaInvalidDeviceId;
-  case cudaErrorMemoryAllocation:
-    return novaOutOfMemory;
-  case cudaErrorNotSupported:
-    return novaNotImplemented;
-  case cudaErrorExternalDevice:
-    return novaExternalDeviceError;
+
   case cudaErrorInvalidResourceHandle:
     return novaInvalidResourceHandle;
-  default:
+
+#if CUDART_VERSION >= 13010
+  case cudaErrorStreamDetached:
+    return novaInvalidResourceHandle;
+#endif
+
+  case cudaErrorIncompatibleDriverContext:
+  case cudaErrorInvalidGraphicsContext:
+  case cudaErrorMixedDeviceExecution:
+  case cudaErrorContextIsDestroyed:
+    return novaInvalidContext;
+
+  case cudaErrorInvalidMemcpyDirection:
+    return novaInvalidTransfDirection;
+
+  case cudaErrorMemoryAllocation:
+    return novaOutOfMemory;
+
+  case cudaErrorNoDevice:
+  case cudaErrorDevicesUnavailable:
+  case cudaErrorCudartUnloading:
+    return novaDeviceNotAvailable;
+
+  case cudaErrorInitializationError:
+  case cudaErrorDeviceUninitialized:
+    return novaDeviceNotInitialized;
+
+  case cudaErrorExternalDevice:
+    return novaExternalDeviceError;
+
+  case cudaErrorNotSupported:
+  case cudaErrorUnsupportedLimit:
+  case cudaErrorUnsupportedExecAffinity:
+  case cudaErrorUnsupportedDevSideSync:
+  case cudaErrorCompatNotSupportedOnDevice:
+  case cudaErrorCdpNotSupported:
+  case cudaErrorPeerAccessUnsupported:
+    return novaBackendNotSupported;
+
+  case cudaErrorNotYetImplemented:
     return novaNotImplemented;
+
+  case cudaErrorInsufficientDriver:
+  case cudaErrorStubLibrary:
+    return novaDriverNotAvailable;
+
+  case cudaErrorCallRequiresNewerDriver:
+  case cudaErrorSystemDriverMismatch:
+  case cudaErrorCdpVersionMismatch:
+#if CUDART_VERSION >= 13020
+  case cudaErrorVersionTranslation:
+#endif
+    return novaDriverVersionMismatch;
+
+  case cudaErrorOperatingSystem:
+  case cudaErrorSystemNotReady:
+    return novaOperatingSystemError;
+
+  case cudaErrorNotPermitted:
+  case cudaErrorDeviceNotLicensed:
+    return novaPermissionDenied;
+
+  case cudaErrorInvalidConfiguration:
+  case cudaErrorMissingConfiguration:
+  case cudaErrorLaunchMaxDepthExceeded:
+  case cudaErrorLaunchFileScopedTex:
+  case cudaErrorLaunchFileScopedSurf:
+  case cudaErrorInvalidDeviceFunction:
+  case cudaErrorInvalidKernelImage:
+  case cudaErrorNoKernelImageForDevice:
+  case cudaErrorInvalidPtx:
+  case cudaErrorUnsupportedPtxVersion:
+  case cudaErrorJitCompilerNotFound:
+  case cudaErrorJitCompilationDisabled:
+  case cudaErrorLaunchOutOfResources:
+  case cudaErrorLaunchIncompatibleTexturing:
+  case cudaErrorCooperativeLaunchTooLarge:
+    return novaKernelLaunchError;
+
+  case cudaErrorLaunchFailure:
+  case cudaErrorIllegalAddress:
+  case cudaErrorIllegalInstruction:
+  case cudaErrorMisalignedAddress:
+  case cudaErrorInvalidAddressSpace:
+  case cudaErrorInvalidPc:
+  case cudaErrorHardwareStackError:
+  case cudaErrorAssert:
+  case cudaErrorECCUncorrectable:
+  case cudaErrorNvlinkUncorrectable:
+  case cudaErrorContained:
+  case cudaErrorTensorMemoryLeak:
+  case cudaErrorPriorLaunchFailure:
+    return novaKernelExecutionError;
+
+  case cudaErrorLaunchTimeout:
+  case cudaErrorTimeout:
+    return novaTimeout;
+
+  case cudaErrorStreamCaptureUnsupported:
+  case cudaErrorStreamCaptureInvalidated:
+  case cudaErrorStreamCaptureMerge:
+  case cudaErrorStreamCaptureUnmatched:
+  case cudaErrorStreamCaptureUnjoined:
+  case cudaErrorStreamCaptureIsolation:
+  case cudaErrorStreamCaptureImplicit:
+  case cudaErrorCapturedEvent:
+  case cudaErrorStreamCaptureWrongThread:
+    return novaStreamCaptureError;
+
+  case cudaErrorNotReady:
+    return novaNotReady;
+
+  case cudaErrorIllegalState:
+  case cudaErrorArrayIsMapped:
+  case cudaErrorAlreadyMapped:
+  case cudaErrorAlreadyAcquired:
+  case cudaErrorNotMapped:
+  case cudaErrorNotMappedAsArray:
+  case cudaErrorNotMappedAsPointer:
+  case cudaErrorPeerAccessAlreadyEnabled:
+  case cudaErrorPeerAccessNotEnabled:
+  case cudaErrorHostMemoryAlreadyRegistered:
+  case cudaErrorHostMemoryNotRegistered:
+  case cudaErrorTextureNotBound:
+  case cudaErrorProfilerDisabled:
+  case cudaErrorProfilerNotInitialized:
+  case cudaErrorProfilerAlreadyStarted:
+  case cudaErrorProfilerAlreadyStopped:
+    return novaIllegalState;
+
+  case cudaErrorDeviceAlreadyInUse:
+  case cudaErrorTooManyPeers:
+  case cudaErrorSetOnActiveProcess:
+  case cudaErrorSyncDepthExceeded:
+  case cudaErrorLaunchPendingCountExceeded:
+  case cudaErrorMpsMaxClientsReached:
+  case cudaErrorMpsMaxConnectionsReached:
+    return novaResourceBusy;
+
+  case cudaErrorFileNotFound:
+  case cudaErrorSharedObjectSymbolNotFound:
+  case cudaErrorSymbolNotFound:
+  case cudaErrorFunctionNotLoaded:
+    return novaNotFound;
+
+  case cudaErrorSynchronizationError:
+  case cudaErrorTextureFetchFailed:
+  case cudaErrorSoftwareValidityNotEstablished:
+  case cudaErrorStartupFailure:
+  case cudaErrorMapBufferObjectFailed:
+  case cudaErrorUnmapBufferObjectFailed:
+  case cudaErrorSharedObjectInitFailed:
+  case cudaErrorLossyQuery:
+  case cudaErrorGraphExecUpdateFailure:
+  case cudaErrorMpsConnectionFailed:
+  case cudaErrorMpsRpcFailure:
+  case cudaErrorMpsServerNotReady:
+  case cudaErrorMpsClientTerminated:
+  case cudaErrorUnknown:
+  case cudaErrorApiFailureBase:
+    return novaRuntimeError;
+
+  default:
+    return novaRuntimeError;
   }
 }
 
@@ -104,22 +295,8 @@ static inline novaError_t mapError(cudaError_t err) {
  * @brief Map a CUDA runtime error to a @ref novaStatus_t.
  *
  * @details
- * Converts @c cudaError_t codes returned by @c cudaMemcpyAsync
- * and @c cudaStreamSynchronize into the project-standard
- * @ref novaStatus_t format.  Each error code is mapped to a
- * unique @ref novaError_t category, and the human-readable
- * error string is selected from the Nova status table via
- * @ref nova_get_error_msg.
- *
- * The mapped codes are: @c cudaSuccess → @ref novaSuccess,
- * @c cudaErrorInvalidValue → @ref novaInvalidValue,
- * @c cudaErrorInvalidDevice → @ref novaInvalidDeviceId,
- * @c cudaErrorMemoryAllocation → @ref novaOutOfMemory,
- * @c cudaErrorNotSupported → @ref novaNotImplemented,
- * @c cudaErrorExternalDevice → @ref novaExternalDeviceError,
- * @c cudaErrorInvalidMemcpyDirection → @ref novaInvalidTransfDirection,
- * @c cudaErrorInvalidResourceHandle → @ref novaInvalidResourceHandle,
- * and every other error → @ref novaNotImplemented.
+ * Wraps @ref mapError with the message selected from the Nova status table,
+ * so both entry points share one classification.
  *
  * @param[in] err  The CUDA error to map.
  *
@@ -127,35 +304,8 @@ static inline novaError_t mapError(cudaError_t err) {
  *         the message string obtained from @ref nova_get_error_msg.
  */
 static inline novaStatus_t mapError2Status(cudaError_t err) {
-  switch (err) {
-  case cudaSuccess:
-    return {.err = novaSuccess,
-            .message = nova_get_error_msg(novaSuccess, nullptr)};
-  case cudaErrorInvalidValue:
-    return {.err = novaInvalidValue,
-            .message = nova_get_error_msg(novaInvalidValue, nullptr)};
-  case cudaErrorMemoryAllocation:
-    return {.err = novaOutOfMemory,
-            .message = nova_get_error_msg(novaOutOfMemory, nullptr)};
-  case cudaErrorNotSupported:
-    return {.err = novaNotImplemented,
-            .message = nova_get_error_msg(novaNotImplemented, nullptr)};
-  case cudaErrorInvalidDevice:
-    return {.err = novaInvalidDeviceId,
-            .message = nova_get_error_msg(novaInvalidDeviceId, nullptr)};
-  case cudaErrorExternalDevice:
-    return {.err = novaExternalDeviceError,
-            .message = nova_get_error_msg(novaExternalDeviceError, nullptr)};
-  case cudaErrorInvalidMemcpyDirection:
-    return {.err = novaInvalidTransfDirection,
-            .message = nova_get_error_msg(novaInvalidTransfDirection, nullptr)};
-  case cudaErrorInvalidResourceHandle:
-    return {.err = novaInvalidResourceHandle,
-            .message = nova_get_error_msg(novaInvalidResourceHandle, nullptr)};
-  default:
-    return {.err = novaNotImplemented,
-            .message = nova_get_error_msg(novaNotImplemented, nullptr)};
-  }
+  const novaError_t mapped = mapError(err);
+  return {.err = mapped, .message = nova_get_error_msg(mapped, nullptr)};
 }
 
 /**
@@ -347,8 +497,11 @@ static inline novaStatus_t supportMemoryPool(std::int32_t device_id,
  * @brief Map a HIP error code to a @ref novaError_t.
  *
  * @details
- * HIP exposes no @c hipErrorExternalDevice equivalent; unsupported or
- * otherwise unclassified failures map to @ref novaNotImplemented.
+ * Maps every @c hipError_t category a backend call can surface to the Nova
+ * category with the same meaning. Codes without a closer Nova match report
+ * @ref novaRuntimeError instead of @ref novaNotImplemented: the operation was
+ * implemented and the runtime rejected it. HIP aliases that share a numeric
+ * value with another enumerator appear once.
  *
  * @param[in] err  The HIP error to map.
  *
@@ -358,20 +511,126 @@ static inline novaError_t mapError(hipError_t err) {
   switch (err) {
   case hipSuccess:
     return novaSuccess;
+
   case hipErrorInvalidValue:
+  case hipErrorInvalidPitchValue:
+  case hipErrorInvalidSymbol:
+  case hipErrorInvalidImage:
+  case hipErrorInvalidKernelFile:
+  case hipErrorInvalidSource:
+  case hipErrorInvalidChannelDescriptor:
+  case hipErrorInvalidTexture:
     return novaInvalidValue;
-  case hipErrorInvalidDevice:
-    return novaInvalidDeviceId;
-  case hipErrorOutOfMemory:
-    return novaOutOfMemory;
-  case hipErrorNotSupported:
-    return novaNotImplemented;
+
   case hipErrorInvalidDevicePointer:
     return novaInvalidPointer;
+
+  case hipErrorInvalidDevice:
+    return novaInvalidDeviceId;
+
   case hipErrorInvalidResourceHandle:
     return novaInvalidResourceHandle;
+
+  case hipErrorInvalidContext:
+  case hipErrorContextAlreadyCurrent:
+  case hipErrorContextIsDestroyed:
+  case hipErrorInvalidGraphicsContext:
+    return novaInvalidContext;
+
+  case hipErrorInvalidMemcpyDirection:
+    return novaInvalidTransfDirection;
+
+  case hipErrorOutOfMemory:
+    return novaOutOfMemory;
+
+  case hipErrorNoDevice:
+    return novaDeviceNotAvailable;
+
+  case hipErrorNotInitialized:
+  case hipErrorDeinitialized:
+    return novaDeviceNotInitialized;
+
+  case hipErrorNotSupported:
+  case hipErrorUnsupportedLimit:
+  case hipErrorPeerAccessUnsupported:
+    return novaBackendNotSupported;
+
+  case hipErrorInsufficientDriver:
+    return novaDriverNotAvailable;
+
+  case hipErrorOperatingSystem:
+    return novaOperatingSystemError;
+
+  case hipErrorInvalidConfiguration:
+  case hipErrorMissingConfiguration:
+  case hipErrorInvalidDeviceFunction:
+  case hipErrorNoBinaryForGpu:
+  case hipErrorLaunchOutOfResources:
+  case hipErrorCooperativeLaunchTooLarge:
+    return novaKernelLaunchError;
+
+  case hipErrorPriorLaunchFailure:
+  case hipErrorLaunchFailure:
+  case hipErrorIllegalAddress:
+  case hipErrorECCNotCorrectable:
+  case hipErrorAssert:
+    return novaKernelExecutionError;
+
+  case hipErrorLaunchTimeOut:
+    return novaTimeout;
+
+  case hipErrorStreamCaptureUnsupported:
+  case hipErrorStreamCaptureInvalidated:
+  case hipErrorStreamCaptureMerge:
+  case hipErrorStreamCaptureUnmatched:
+  case hipErrorStreamCaptureUnjoined:
+  case hipErrorStreamCaptureIsolation:
+  case hipErrorStreamCaptureImplicit:
+  case hipErrorCapturedEvent:
+  case hipErrorStreamCaptureWrongThread:
+    return novaStreamCaptureError;
+
+  case hipErrorNotReady:
+    return novaNotReady;
+
+  case hipErrorIllegalState:
+  case hipErrorArrayIsMapped:
+  case hipErrorAlreadyMapped:
+  case hipErrorAlreadyAcquired:
+  case hipErrorNotMapped:
+  case hipErrorNotMappedAsArray:
+  case hipErrorNotMappedAsPointer:
+  case hipErrorPeerAccessAlreadyEnabled:
+  case hipErrorPeerAccessNotEnabled:
+  case hipErrorHostMemoryAlreadyRegistered:
+  case hipErrorHostMemoryNotRegistered:
+  case hipErrorProfilerDisabled:
+  case hipErrorProfilerNotInitialized:
+  case hipErrorProfilerAlreadyStarted:
+  case hipErrorProfilerAlreadyStopped:
+    return novaIllegalState;
+
+  case hipErrorContextAlreadyInUse:
+  case hipErrorSetOnActiveProcess:
+    return novaResourceBusy;
+
+  case hipErrorNotFound:
+  case hipErrorFileNotFound:
+  case hipErrorSharedObjectSymbolNotFound:
+    return novaNotFound;
+
+  case hipErrorMapBufferObjectFailed:
+  case hipErrorUnmapFailed:
+  case hipErrorSharedObjectInitFailed:
+  case hipErrorGraphExecUpdateFailure:
+  case hipErrorUnknown:
+  case hipErrorRuntimeMemory:
+  case hipErrorRuntimeOther:
+  case hipErrorTbd:
+    return novaRuntimeError;
+
   default:
-    return novaNotImplemented;
+    return novaRuntimeError;
   }
 }
 
@@ -379,22 +638,8 @@ static inline novaError_t mapError(hipError_t err) {
  * @brief Map a HIP runtime error to a @ref novaStatus_t.
  *
  * @details
- * Converts @c hipError_t codes returned by @c hipMemcpyAsync
- * and @c hipStreamSynchronize into the project-standard
- * @ref novaStatus_t format.  Each error code is mapped to a
- * unique @ref novaError_t category, and the human-readable
- * error string is selected from the Nova status table via
- * @ref nova_get_error_msg.
- *
- * HIP exposes no @c hipErrorExternalDevice equivalent, so the
- * mapped codes are: @c hipSuccess → @ref novaSuccess,
- * @c hipErrorInvalidValue → @ref novaInvalidValue,
- * @c hipErrorInvalidDevice → @ref novaInvalidDeviceId,
- * @c hipErrorOutOfMemory → @ref novaOutOfMemory,
- * @c hipErrorNotSupported → @ref novaNotImplemented,
- * @c hipErrorInvalidMemcpyDirection → @ref novaInvalidTransfDirection,
- * @c hipErrorInvalidResourceHandle → @ref novaInvalidResourceHandle,
- * and every other error → @ref novaNotImplemented.
+ * Wraps @ref mapError with the message selected from the Nova status table,
+ * so both entry points share one classification.
  *
  * @param[in] err  The HIP error to map.
  *
@@ -402,32 +647,8 @@ static inline novaError_t mapError(hipError_t err) {
  *         the message string obtained from @ref nova_get_error_msg.
  */
 static inline novaStatus_t mapError2Status(hipError_t err) {
-  switch (err) {
-  case hipSuccess:
-    return {.err = novaSuccess,
-            .message = nova_get_error_msg(novaSuccess, nullptr)};
-  case hipErrorInvalidValue:
-    return {.err = novaInvalidValue,
-            .message = nova_get_error_msg(novaInvalidValue, nullptr)};
-  case hipErrorOutOfMemory:
-    return {.err = novaOutOfMemory,
-            .message = nova_get_error_msg(novaOutOfMemory, nullptr)};
-  case hipErrorNotSupported:
-    return {.err = novaNotImplemented,
-            .message = nova_get_error_msg(novaNotImplemented, nullptr)};
-  case hipErrorInvalidDevice:
-    return {.err = novaInvalidDeviceId,
-            .message = nova_get_error_msg(novaInvalidDeviceId, nullptr)};
-  case hipErrorInvalidMemcpyDirection:
-    return {.err = novaInvalidTransfDirection,
-            .message = nova_get_error_msg(novaInvalidTransfDirection, nullptr)};
-  case hipErrorInvalidResourceHandle:
-    return {.err = novaInvalidResourceHandle,
-            .message = nova_get_error_msg(novaInvalidResourceHandle, nullptr)};
-  default:
-    return {.err = novaNotImplemented,
-            .message = nova_get_error_msg(novaNotImplemented, nullptr)};
-  }
+  const novaError_t mapped = mapError(err);
+  return {.err = mapped, .message = nova_get_error_msg(mapped, nullptr)};
 }
 
 /**

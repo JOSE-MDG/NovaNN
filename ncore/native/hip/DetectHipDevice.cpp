@@ -31,6 +31,7 @@
 #include <hip/hip_runtime_api.h>
 
 #include "DetectHipDevice.hpp"
+#include "common.hh"
 
 novaStatus_t probeHipDevice(int32_t *count) {
   if (count == nullptr) {
@@ -46,7 +47,7 @@ novaStatus_t probeHipDevice(int32_t *count) {
             .message = nova_get_error_msg(novaSuccess, nullptr)};
   }
   if (err != hipSuccess) {
-    return {.err = novaDeviceNotAvailable, .message = hipGetErrorString(err)};
+    return mapError2Status(err);
   }
 
   *count = raw_count > 0 ? raw_count : 0;
@@ -69,7 +70,7 @@ novaStatus_t getHipDeviceId(int32_t *device_id) {
   const hipError_t err = hipGetDevice(&raw);
   if (err != hipSuccess) {
     *device_id = -1;
-    return {.err = novaDeviceNotAvailable, .message = hipGetErrorString(err)};
+    return mapError2Status(err);
   }
   *device_id = raw;
   return {.err = novaSuccess,
@@ -79,7 +80,7 @@ novaStatus_t getHipDeviceId(int32_t *device_id) {
 novaStatus_t setHipDeviceId(int32_t device_id) {
   const hipError_t err = hipSetDevice(device_id);
   if (err != hipSuccess) {
-    return {.err = novaInvalidDeviceId, .message = hipGetErrorString(err)};
+    return mapError2Status(err);
   }
   return {.err = novaSuccess,
           .message = nova_get_error_msg(novaSuccess, nullptr)};

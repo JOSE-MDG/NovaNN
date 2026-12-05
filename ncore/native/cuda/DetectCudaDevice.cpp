@@ -24,6 +24,7 @@
 #include <cuda_runtime_api.h>
 
 #include "DetectCudaDevice.hpp"
+#include "common.hh"
 
 novaStatus_t probeCudaDevice(int32_t *count) {
   if (count == nullptr) {
@@ -35,7 +36,7 @@ novaStatus_t probeCudaDevice(int32_t *count) {
   int rawCount = 0;
   const cudaError_t err = cudaGetDeviceCount(&rawCount);
   if (err != cudaSuccess) {
-    return {.err = novaDeviceNotAvailable, .message = cudaGetErrorString(err)};
+    return mapError2Status(err);
   }
 
   *count = rawCount > 0 ? rawCount : 0;
@@ -58,7 +59,7 @@ novaStatus_t getCudaDeviceId(int32_t *device_id) {
   const cudaError_t err = cudaGetDevice(&raw);
   if (err != cudaSuccess) {
     *device_id = -1;
-    return {.err = novaDeviceNotAvailable, .message = cudaGetErrorString(err)};
+    return mapError2Status(err);
   }
   *device_id = raw;
   return {.err = novaSuccess,
@@ -68,7 +69,7 @@ novaStatus_t getCudaDeviceId(int32_t *device_id) {
 novaStatus_t setCudaDeviceId(int32_t device_id) {
   const cudaError_t err = cudaSetDevice(device_id);
   if (err != cudaSuccess) {
-    return {.err = novaInvalidDeviceId, .message = cudaGetErrorString(err)};
+    return mapError2Status(err);
   }
   return {.err = novaSuccess,
           .message = nova_get_error_msg(novaSuccess, nullptr)};

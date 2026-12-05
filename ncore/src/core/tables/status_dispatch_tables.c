@@ -148,9 +148,33 @@ INITIALIZE(init_status_msg_dispatch) {
   status_msg_dispatch[novaInvalidDeviceId] =
       "GPU device ID is outside the runtime or configured device range\n";
   status_msg_dispatch[novaResourceBusy] =
-      "Resource is busy: outstanding allocations prevent pool destruction\n";
+      "Resource is busy or unavailable for the requested operation\n";
 
   /* Memory pools */
   status_msg_dispatch[novaMemoryPoolsNotNativelySupported] =
       "The device does not natively support memory pools\n";
+
+  /* Backend runtime mapping */
+  status_msg_dispatch[novaDriverNotAvailable] =
+      "The backend driver is unavailable or installed as a stub\n";
+  status_msg_dispatch[novaDriverVersionMismatch] =
+      "The installed driver version is incompatible with the runtime request\n";
+  status_msg_dispatch[novaOperatingSystemError] =
+      "The operating system reported a failure during the operation\n";
+  status_msg_dispatch[novaPermissionDenied] =
+      "The operation is not permitted by process or device policy\n";
+  status_msg_dispatch[novaInvalidContext] =
+      "The runtime context is invalid, destroyed, or incompatible\n";
+  status_msg_dispatch[novaKernelExecutionError] =
+      "GPU kernel execution failed\n";
+  status_msg_dispatch[novaStreamCaptureError] =
+      "A stream-capture constraint was violated\n";
+  status_msg_dispatch[novaNotReady] =
+      "An asynchronous operation has not completed yet\n";
+  status_msg_dispatch[novaIllegalState] =
+      "A resource is not in a valid state for the requested operation\n";
+  status_msg_dispatch[novaNotFound] =
+      "A requested symbol, file, or object was not found\n";
+  status_msg_dispatch[novaTimeout] =
+      "The operation exceeded its allowed time\n";
 }

@@ -34,8 +34,8 @@ std::array<std::array<bool, NCORE_COMPILE_TIME_MAX_GPUS>,
            NCORE_COMPILE_TIME_MAX_GPUS>
     peer_access_enabled{};
 
-novaStatus_t peerAccessError(cudaError_t err) {
-  if (err == cudaErrorPeerAccessUnsupported || err == cudaErrorTooManyPeers) {
+novaStatus_t peerEnableError(cudaError_t err) {
+  if (err == cudaErrorPeerAccessUnsupported) {
     return {.err = novaBackendNotSupported,
             .message = "CUDA does not support peer access for this device "
                        "pair.\n"};
@@ -52,7 +52,7 @@ novaStatus_t enablePeerDirection(std::int32_t device_id, std::int32_t peer_id) {
               .message = nova_get_error_msg(novaSuccess, nullptr)};
     }
     if (err != cudaSuccess) {
-      return peerAccessError(err);
+      return peerEnableError(err);
     }
     return {.err = novaSuccess,
             .message = nova_get_error_msg(novaSuccess, nullptr)};
@@ -64,12 +64,12 @@ novaStatus_t enablePeerPair(std::int32_t src_id, std::int32_t dst_id) {
   cudaError_t err =
       cudaDeviceCanAccessPeer(&src_can_access_dst, src_id, dst_id);
   if (err != cudaSuccess) {
-    return peerAccessError(err);
+    return mapError2Status(err);
   }
   int dst_can_access_src = 0;
   err = cudaDeviceCanAccessPeer(&dst_can_access_src, dst_id, src_id);
   if (err != cudaSuccess) {
-    return peerAccessError(err);
+    return mapError2Status(err);
   }
   if (src_can_access_dst == 0 || dst_can_access_src == 0) {
     return {.err = novaBackendNotSupported,
@@ -153,14 +153,14 @@ novaStatus_t cudaPeerTransfer(std::size_t bytes, const void *src, void *dst,
     return status;
   }
 
-  cudaStream_t dst_stream = nullptr;
-  status = CudaEngineStream::get(dst_id, &dst_stream);
+  cudaStream_t dstStream = nullptr;
+  status = CudaEngineStream::get(dst_id, &dstStream);
   if (status.err != novaSuccess) {
     return status;
   }
 
-  const auto combine_status = [](novaStatus_t first, novaStatus_t second,
-                                 const char *phase) {
+  const auto combineStatus = [](novaStatus_t first, novaStatus_t second,
+                                const char *phase) {
     if (second.err == novaSuccess) {
       return first;
     }
@@ -176,45 +176,45 @@ novaStatus_t cudaPeerTransfer(std::size_t bytes, const void *src, void *dst,
   if (status.err == novaSuccess) {
     status = cudaWaitEngineEvent(dst_id, ready);
   }
-  bool copy_attempted = false;
+  bool copyAttempted = false;
   if (status.err == novaSuccess) {
     status = withDeviceId(dst_id, [&]() -> novaStatus_t {
-      copy_attempted = true;
+      copyAttempted = true;
       return mapError2Status(
-          cudaMemcpyPeerAsync(dst, dst_id, src, src_id, bytes, dst_stream));
+          cudaMemcpyPeerAsync(dst, dst_id, src, src_id, bytes, dstStream));
     });
   }
 
-  if (copy_attempted) {
-    bool source_ordered = false;
-    novaStatus_t dependency_status = cudaRecordEngineEvent(dst_id, &complete);
-    if (dependency_status.err == novaSuccess && complete != nullptr) {
-      dependency_status = cudaWaitEngineEvent(src_id, complete);
-      source_ordered = dependency_status.err == novaSuccess;
-    } else if (dependency_status.err == novaSuccess) {
-      dependency_status = {
+  if (copyAttempted) {
+    bool sourceOrdered = false;
+    novaStatus_t dependencyStatus = cudaRecordEngineEvent(dst_id, &complete);
+    if (dependencyStatus.err == novaSuccess && complete != nullptr) {
+      dependencyStatus = cudaWaitEngineEvent(src_id, complete);
+      sourceOrdered = dependencyStatus.err == novaSuccess;
+    } else if (dependencyStatus.err == novaSuccess) {
+      dependencyStatus = {
           .err = novaInvalidResourceHandle,
           .message = "The peer-copy completion event was not created.\n",
       };
     }
 
-    if (!source_ordered) {
-      const novaStatus_t drained = withDeviceId(dst_id, [dst_stream]() {
-        return mapError2Status(cudaStreamSynchronize(dst_stream));
+    if (!sourceOrdered) {
+      const novaStatus_t drained = withDeviceId(dst_id, [dstStream]() {
+        return mapError2Status(cudaStreamSynchronize(dstStream));
       });
       if (drained.err == novaSuccess) {
-        source_ordered = true;
+        sourceOrdered = true;
       } else {
-        dependency_status = combine_status(
-            dependency_status, drained,
+        dependencyStatus = combineStatus(
+            dependencyStatus, drained,
             "draining the destination stream after peer-copy ordering failed");
       }
     }
     status =
-        combine_status(status, dependency_status,
-                       "establishing the peer-copy source lifetime dependency");
-    if (!source_ordered) {
-      status = combine_status(
+        combineStatus(status, dependencyStatus,
+                      "establishing the peer-copy source lifetime dependency");
+    if (!sourceOrdered) {
+      status = combineStatus(
           status,
           {.err = novaExternalDeviceError,
            .message =
@@ -230,7 +230,7 @@ novaStatus_t cudaPeerTransfer(std::size_t bytes, const void *src, void *dst,
         status = statusWithRollbackFailure(status, cleanup.err,
                                            "the CUDA completion event");
       } else {
-        status = combine_status(
+        status = combineStatus(
             status, cleanup,
             "restoring the calling thread's CUDA device after event cleanup");
       }
@@ -243,7 +243,7 @@ novaStatus_t cudaPeerTransfer(std::size_t bytes, const void *src, void *dst,
         status = statusWithRollbackFailure(status, cleanup.err,
                                            "the CUDA readiness event");
       } else {
-        status = combine_status(
+        status = combineStatus(
             status, cleanup,
             "restoring the calling thread's CUDA device after event cleanup");
       }
@@ -270,22 +270,22 @@ novaStatus_t cudaRecordEngineEvent(std::int32_t device_id, void **event) {
   if (status.err != novaSuccess) {
     return status;
   }
-  cudaEvent_t native_event = nullptr;
-  status = withDeviceId(device_id, [&native_event]() -> novaStatus_t {
+  cudaEvent_t nativeEvent = nullptr;
+  status = withDeviceId(device_id, [&nativeEvent]() -> novaStatus_t {
     return mapError2Status(
-        cudaEventCreateWithFlags(&native_event, cudaEventDisableTiming));
+        cudaEventCreateWithFlags(&nativeEvent, cudaEventDisableTiming));
   });
   if (status.err != novaSuccess) {
-    if (native_event != nullptr) {
-      bool event_destroyed = false;
+    if (nativeEvent != nullptr) {
+      bool eventDestroyed = false;
       const novaStatus_t cleanup =
-          withDeviceId(device_id, [native_event, &event_destroyed]() {
-            const novaStatus_t destroy_status =
-                mapError2Status(cudaEventDestroy(native_event));
-            event_destroyed = destroy_status.err == novaSuccess;
-            return destroy_status;
+          withDeviceId(device_id, [nativeEvent, &eventDestroyed]() {
+            const novaStatus_t destroyStatus =
+                mapError2Status(cudaEventDestroy(nativeEvent));
+            eventDestroyed = destroyStatus.err == novaSuccess;
+            return destroyStatus;
           });
-      if (!event_destroyed) {
+      if (!eventDestroyed) {
         return statusWithRollbackFailure(status, cleanup.err, "the CUDA event");
       }
       if (cleanup.err != novaSuccess) {
@@ -295,19 +295,19 @@ novaStatus_t cudaRecordEngineEvent(std::int32_t device_id, void **event) {
     }
     return status;
   }
-  status = withDeviceId(device_id, [native_event, stream]() -> novaStatus_t {
-    return mapError2Status(cudaEventRecord(native_event, stream));
+  status = withDeviceId(device_id, [nativeEvent, stream]() -> novaStatus_t {
+    return mapError2Status(cudaEventRecord(nativeEvent, stream));
   });
   if (status.err != novaSuccess) {
-    bool event_destroyed = false;
+    bool eventDestroyed = false;
     const novaStatus_t cleanup =
-        withDeviceId(device_id, [native_event, &event_destroyed]() {
-          const novaStatus_t destroy_status =
-              mapError2Status(cudaEventDestroy(native_event));
-          event_destroyed = destroy_status.err == novaSuccess;
-          return destroy_status;
+        withDeviceId(device_id, [nativeEvent, &eventDestroyed]() {
+          const novaStatus_t destroyStatus =
+              mapError2Status(cudaEventDestroy(nativeEvent));
+          eventDestroyed = destroyStatus.err == novaSuccess;
+          return destroyStatus;
         });
-    if (!event_destroyed) {
+    if (!eventDestroyed) {
       return statusWithRollbackFailure(status, cleanup.err, "the CUDA event");
     }
     if (cleanup.err != novaSuccess) {
@@ -316,7 +316,7 @@ novaStatus_t cudaRecordEngineEvent(std::int32_t device_id, void **event) {
     }
     return status;
   }
-  *event = static_cast<void *>(native_event);
+  *event = static_cast<void *>(nativeEvent);
   return status;
 }
 
@@ -334,9 +334,9 @@ novaStatus_t cudaWaitEngineEvent(std::int32_t device_id, void *event) {
   if (status.err != novaSuccess) {
     return status;
   }
-  const auto native_event = static_cast<cudaEvent_t>(event);
-  return withDeviceId(device_id, [native_event, stream]() -> novaStatus_t {
-    return mapError2Status(cudaStreamWaitEvent(stream, native_event, 0U));
+  auto *const nativeEvent = static_cast<cudaEvent_t>(event);
+  return withDeviceId(device_id, [nativeEvent, stream]() -> novaStatus_t {
+    return mapError2Status(cudaStreamWaitEvent(stream, nativeEvent, 0U));
   });
 }
 
@@ -350,15 +350,15 @@ novaStatus_t cudaDestroyEngineEvent(std::int32_t owner_device_id,
   if (status.err != novaSuccess) {
     return status;
   }
-  const auto native_event = static_cast<cudaEvent_t>(*event);
-  bool event_destroyed = false;
-  status = withDeviceId(owner_device_id, [native_event, &event_destroyed]() {
-    const novaStatus_t destroy_status =
-        mapError2Status(cudaEventDestroy(native_event));
-    event_destroyed = destroy_status.err == novaSuccess;
-    return destroy_status;
+  auto *const nativeEvent = static_cast<cudaEvent_t>(*event);
+  bool eventDestroyed = false;
+  status = withDeviceId(owner_device_id, [nativeEvent, &eventDestroyed]() {
+    const novaStatus_t destroyStatus =
+        mapError2Status(cudaEventDestroy(nativeEvent));
+    eventDestroyed = destroyStatus.err == novaSuccess;
+    return destroyStatus;
   });
-  if (event_destroyed) {
+  if (eventDestroyed) {
     *event = nullptr;
   }
   return status;

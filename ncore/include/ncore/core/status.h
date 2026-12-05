@@ -82,6 +82,19 @@ typedef enum novaError_t : uint8_t {
   /* Memory pools */
   novaMemoryPoolsNotNativelySupported,
 
+  /* Backend runtime mapping */
+  novaDriverNotAvailable,
+  novaDriverVersionMismatch,
+  novaOperatingSystemError,
+  novaPermissionDenied,
+  novaInvalidContext,
+  novaKernelExecutionError,
+  novaStreamCaptureError,
+  novaNotReady,
+  novaIllegalState,
+  novaNotFound,
+  novaTimeout,
+
 } novaError_t;
 
 /**
