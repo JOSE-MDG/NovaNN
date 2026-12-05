@@ -45,95 +45,65 @@ extern "C" {
 novaStatus_t uniform_cpu_impl(Tensor *ten, float low, float high,
                               Generator_ *generator);
 
-/**
- * @brief Fill @p ten with uniform float32 samples using AVX-512.
- */
+/// @brief Fill @p ten with uniform float32 samples using AVX-512.
 void uniform_cpu_impl_f32_avx512(Tensor *ten, float low, float high,
                                  Generator_ *generator, novaStatus_t *st);
 
-/**
- * @brief Fill @p ten with uniform float32 samples using AVX/AVX2.
- */
+/// @brief Fill @p ten with uniform float32 samples using AVX/AVX2.
 void uniform_cpu_impl_f32_avx_avx2_fma(Tensor *ten, float low, float high,
                                        Generator_ *generator, novaStatus_t *st);
 
-/**
- * @brief Fill @p ten with uniform float32 samples using portable code.
- */
+/// @brief Fill @p ten with uniform float32 samples using portable code.
 void uniform_cpu_impl_f32_scalar(Tensor *ten, float low, float high,
                                  Generator_ *generator, novaStatus_t *st);
 
-/**
- * @brief Fill @p ten with uniform float64 samples using AVX-512.
- */
+/// @brief Fill @p ten with uniform float64 samples using AVX-512.
 void uniform_cpu_impl_f64_avx512dq(Tensor *ten, float low, float high,
                                    Generator_ *generator, novaStatus_t *st);
 
-/**
- * @brief Fill @p ten with uniform float64 samples using AVX/AVX2.
- */
+/// @brief Fill @p ten with uniform float64 samples using AVX/AVX2.
 void uniform_cpu_impl_f64_avx_avx2_fma(Tensor *ten, float low, float high,
                                        Generator_ *generator, novaStatus_t *st);
 
-/**
- * @brief Fill @p ten with uniform float64 samples using portable code.
- */
+/// @brief Fill @p ten with uniform float64 samples using portable code.
 void uniform_cpu_impl_f64_scalar(Tensor *ten, float low, float high,
                                  Generator_ *generator, novaStatus_t *st);
 
-/**
- * @brief Fill @p ten with uniform float16 samples using AVX-512.
- */
+/// @brief Fill @p ten with uniform float16 samples using AVX-512.
 void uniform_cpu_impl_fp16_avx512(Tensor *ten, float low, float high,
                                   Generator_ *generator, novaStatus_t *st);
 
-/**
- * @brief Fill @p ten with uniform float16 samples using AVX/AVX2 and F16C.
- */
+/// @brief Fill @p ten with uniform float16 samples using AVX/AVX2 and F16C.
 void uniform_cpu_impl_fp16_avx_avx2_fma_f16c(Tensor *ten, float low, float high,
                                              Generator_ *generator,
                                              novaStatus_t *st);
 
-/**
- * @brief Fill @p ten with uniform float16 samples using portable code.
- */
+/// @brief Fill @p ten with uniform float16 samples using portable code.
 void uniform_cpu_impl_fp16_scalar(Tensor *ten, float low, float high,
                                   Generator_ *generator, novaStatus_t *st);
 
-/**
- * @brief Fill @p ten with uniform bfloat16 samples using AVX-512.
- */
+/// @brief Fill @p ten with uniform bfloat16 samples using AVX-512.
 void uniform_cpu_impl_bf16_avx512bf16(Tensor *ten, float low, float high,
                                       Generator_ *generator, novaStatus_t *st);
 
-/**
- * @brief Fill @p ten with uniform bfloat16 samples using AVX/AVX2.
- */
+/// @brief Fill @p ten with uniform bfloat16 samples using AVX/AVX2.
 void uniform_cpu_impl_bf16_avx_avx2_fma(Tensor *ten, float low, float high,
                                         Generator_ *generator,
                                         novaStatus_t *st);
 
-/**
- * @brief Fill @p ten with uniform bfloat16 samples using portable code.
- */
+/// @brief Fill @p ten with uniform bfloat16 samples using portable code.
 void uniform_cpu_impl_bf16_scalar(Tensor *ten, float low, float high,
                                   Generator_ *generator, novaStatus_t *st);
 
-/**
- * @brief Fill @p ten with uniform float4_e2m1fn samples using portable code.
- */
+/// @brief Fill @p ten with uniform float4_e2m1fn samples using portable code.
 void uniform_cpu_impl_fp4e2m1_scalar(Tensor *ten, float low, float high,
                                      Generator_ *generator, novaStatus_t *st);
 
-/**
- * @brief Fill @p ten with uniform float8_e4m3fn samples using portable code.
- */
+/// @brief Fill @p ten with uniform float8_e4m3fn samples using portable code.
 void uniform_cpu_impl_fp8e4m3_scalar(Tensor *ten, float low, float high,
                                      Generator_ *generator, novaStatus_t *st);
 
-/**
- * @brief Fill @p ten with uniform float8_e5m2 samples using portable code.
- */
+/// @brief Fill @p ten with uniform float8_e5m2 samples using portable code.
 void uniform_cpu_impl_fp8e5m2_scalar(Tensor *ten, float low, float high,
                                      Generator_ *generator, novaStatus_t *st);
 
