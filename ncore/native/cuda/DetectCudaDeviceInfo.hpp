@@ -3,13 +3,11 @@
  * @brief CUDA device property queries and formatted output.
  *
  * @details
- * Declares the @ref cudaDetectedDeviceProps_t struct that carries
- * the properties of a detected CUDA device, and the two public
- * functions that retrieve and display those properties.
- *
- * The properties are cached after the first query; subsequent calls
- * return the cached values without additional CUDA runtime API
- * calls.
+ * Declares the @ref cudaDetectedDeviceProps_t struct that carries the
+ * properties of one CUDA device, plus the queries that resolve a
+ * property by ordinal. An overload without an ordinal uses the process
+ * default device. Results are cached per ordinal, so inspecting a
+ * second device returns its own values.
  *
  * @see DetectCudaDeviceInfo.cpp  Implementation of property queries.
  * @see DetectCudaDevice.hpp      Device availability detection.
@@ -26,19 +24,18 @@
 
 /**
  * @struct cudaDetectedDeviceProps_t
- * @brief Properties of a detected CUDA device.
+ * @brief Properties of one CUDA device.
  *
  * @details
- * Populated by @ref getCudaDeviceProperties on the first call and
- * cached thereafter.  The @ref isAvailable member indicates whether
- * the struct contains valid data; all other fields are undefined
- * when @ref isAvailable is @c false.
+ * Populated by @ref getCudaDeviceProperties and cached per ordinal. The
+ * @ref isAvailable member indicates whether the struct contains valid
+ * data; all other fields are undefined when @ref isAvailable is @c false.
  *
  * Provides an @c explicit operator bool() for convenient
  * availability checking:
  *
  * @code{.cpp}
- * cudaDetectedDeviceProps_t props = getCudaDeviceProperties(&status);
+ * cudaDetectedDeviceProps_t props = getCudaDeviceProperties(0, &status);
  * if (props) {
  *     std::cout << props.name << "\n";
  * }
@@ -82,10 +79,9 @@ struct cudaDetectedDeviceProps_t {
  * @details
  * Carries the clock figures that current toolkits no longer report
  * through @c cudaGetDeviceProperties, queried via
- * @c cudaDeviceGetAttribute instead. Populated by
- * @ref getCudaDeviceAttributes on the first call and cached thereafter.
- * Each field degrades to 0 (unknown) on query failure without failing
- * detection: attributes are auxiliary by contract.
+ * @c cudaDeviceGetAttribute instead. Cached per ordinal. Each field
+ * degrades to 0 (unknown) on query failure without failing detection:
+ * attributes are auxiliary by contract.
  */
 struct cudaDetectedDeviceAttrs_t {
   int clockRate;       ///< SM peak clock in kHz (0 when unknown).
@@ -93,47 +89,51 @@ struct cudaDetectedDeviceAttrs_t {
 };
 
 /**
- * @brief Retrieve auxiliary device attributes.
+ * @brief Retrieve auxiliary device attributes for one ordinal.
  *
  * @details
- * Returns a cached @ref cudaDetectedDeviceAttrs_t populated on the
- * first call. Subsequent calls return the cached value without
- * additional runtime API calls. The status is always success:
- * failed queries degrade individual fields to 0.
- * Query after detection: the device id is captured on the first call,
- * so a later device switch keeps returning the first device attrs
- * until process restart.
+ * Failed queries degrade individual fields to 0, so the status is
+ * always success. Results are cached per ordinal; a device switch does
+ * not make a later call return another device's attributes.
+ *
+ * @param[in]  device_id  Ordinal to query.
+ * @param[out] status     Receives @c novaSuccess.
+ * @return Cached attributes (zeros where unknown).
+ */
+cudaDetectedDeviceAttrs_t
+getCudaDeviceAttributes(int32_t device_id, novaStatus_t *status) noexcept;
+
+/**
+ * @brief Retrieve auxiliary attributes for the default device.
  *
  * @param[out] status  Receives @c novaSuccess.
- *
- * @return Cached device attributes (zeros where unknown).
- *
- * @note Thread-safe.  The result is cached in a @c static local
- *       variable initialized exactly once (C++11 guarantee).
+ * @return Cached attributes for the default detected ordinal.
  */
 cudaDetectedDeviceAttrs_t
 getCudaDeviceAttributes(novaStatus_t *status) noexcept;
 
 /**
- * @brief Retrieve the properties of the detected CUDA device.
+ * @brief Retrieve the properties of one CUDA device.
  *
  * @details
- * Returns a cached @ref cudaDetectedDeviceProps_t populated on the
- * first call.  Subsequent calls return the cached value without
- * additional CUDA runtime API calls.
+ * Results are cached per ordinal. A failed query leaves
+ * @ref cudaDetectedDeviceProps_t::isAvailable unset and reports the
+ * error through @p status.
  *
- * @param[out] status  Receives @c novaSuccess on success, or an
- *                     error code with a descriptive message on
- *                     failure.
- *
- * @return Cached device properties.  Check @ref isAvailable to
- *         determine whether the data is valid.
- *
- * @note Thread-safe.  The result is cached in a @c static local
- *       variable initialized exactly once (C++11 guarantee).
+ * @param[in]  device_id  Ordinal to query.
+ * @param[out] status     Receives @c novaSuccess on success.
+ * @return Cached device properties. Check @c isAvailable for validity.
  *
  * @see printCudaDeviceInfo()  Prints the properties to stdout.
- * @see cudaDetectedDeviceProps_t  The returned struct type.
+ */
+cudaDetectedDeviceProps_t
+getCudaDeviceProperties(int32_t device_id, novaStatus_t *status) noexcept;
+
+/**
+ * @brief Retrieve the properties of the default CUDA device.
+ *
+ * @param[out] status  Receives @c novaSuccess on success.
+ * @return Cached device properties for the default detected ordinal.
  */
 cudaDetectedDeviceProps_t
 getCudaDeviceProperties(novaStatus_t *status) noexcept;
@@ -143,28 +143,21 @@ extern "C" {
 #endif
 
 /**
- * @brief Print CUDA device properties to stdout.
+ * @brief Print CUDA properties for one ordinal to stdout.
  *
  * @details
- * Queries the CUDA runtime for device 0 properties and prints
- * them using ANSI color codes.  When @p verbose is @c false, a
- * concise two-line summary is printed.  When @p verbose is @c true,
- * a detailed multi-line block is printed.
+ * With @p verbose @c false a concise summary is printed. With @p verbose
+ * @c true the full property block is printed. The title carries the
+ * requested ordinal so inspecting device 1 is unambiguous.
  *
- * @param[in] verbose  If @c true, print the full property block.
- *                     If @c false, print a concise summary.
- *
- * @return @ref novaStatus_t with the result of the detection.
- *         On success, set to @ref novaSuccess.  On failure, set to
- *         the appropriate error code.
- *
- * @note Does not require a prior call to @ref isCudaDeviceAvailable.
- *       Queries the CUDA runtime directly.
+ * @param[in] device_id  Ordinal to inspect.
+ * @param[in] verbose    If @c true, print the full property block.
+ * @return @ref novaStatus_t with the result of the query.
  *
  * @see getCudaDeviceProperties()  Returns the raw property struct.
  * @see print_device_info()  Core device layer wrapper.
  */
-novaStatus_t printCudaDeviceInfo(bool verbose);
+novaStatus_t printCudaDeviceInfo(int32_t device_id, bool verbose);
 
 #ifdef __cplusplus
 }

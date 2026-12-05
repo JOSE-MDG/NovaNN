@@ -4,17 +4,15 @@
  *
  * @details
  * Implements the property retrieval and printing API declared in
- * @ref DetectCudaDeviceInfo.hpp.  Queries the CUDA runtime for
- * device 0 properties (name, compute capability, memory, SMs,
- * warp size, thread limits, driver/runtime versions) and formats
- * them for human-readable output.  Properties are queried once and
- * cached; @ref formatMemory, @ref formatBandwidth and
- * @ref formatCudaVersion are internal formatting helpers.
+ * @ref DetectCudaDeviceInfo.hpp. Queries name, compute capability,
+ * memory, SMs, warp size, thread limits and driver/runtime versions for
+ * the requested ordinal. Results are cached per ordinal by
+ * @ref DeviceInfoCache, so inspecting device 1 never reuses device 0's
+ * values.
  *
  * Compiled only behind @c NOVA_HAS_CUDA and
- * @c __has_include(<cuda_runtime_api.h>).  When CUDA headers are
- * unavailable, stub functions returning error statuses are
- * provided.
+ * @c __has_include(<cuda_runtime_api.h>). When CUDA headers are
+ * unavailable, stub functions returning error statuses are provided.
  *
  * @see DetectCudaDeviceInfo.hpp  Type and function declarations.
  * @see DetectCudaDevice.cpp      Device availability detection.
@@ -31,11 +29,12 @@
 #include <ncore/headeronly/heuristics/kernels/patterns/common.hh>
 #include <ncore/headeronly/macros.h>
 
+#include "device/DeviceInfoCache.hh"
+
 #ifdef NOVA_HAS_CUDA
 #if __has_include(<cuda_runtime_api.h>)
 #include <cuda_runtime_api.h>
 
-#include "DetectCudaDevice.hpp"
 #include "DetectCudaDeviceInfo.hpp"
 
 namespace {
@@ -44,7 +43,6 @@ namespace {
  * @brief Format a byte count as a human-readable memory string.
  *
  * @param[in] bytes  The byte count to format.
- *
  * @return A formatted string with one decimal place for GiB/MiB.
  */
 std::string formatMemory(size_t bytes) {
@@ -56,12 +54,10 @@ std::string formatMemory(size_t bytes) {
     out << static_cast<double>(bytes) / (1024.0 * 1024.0 * 1024.0) << " GiB";
     return out.str();
   }
-
   if (bytes >= static_cast<size_t>(1024) * 1024) {
     out << static_cast<double>(bytes) / (1024.0 * 1024.0) << " MiB";
     return out.str();
   }
-
   return std::to_string(bytes) + " bytes";
 }
 
@@ -73,14 +69,12 @@ std::string formatMemory(size_t bytes) {
  * place (decimal giga, the industry unit for DRAM bandwidth).
  *
  * @param[in] bytesPerSec  Theoretical bandwidth in bytes per second.
- *
  * @return A formatted string (e.g., "672.0 GB/s").
  */
 std::string formatBandwidth(uint64_t bytesPerSec) {
   std::ostringstream out;
   out.setf(std::ios::fixed);
   out.precision(1);
-
   out << static_cast<double>(bytesPerSec) / 1e9 << " GB/s";
   return out.str();
 }
@@ -89,11 +83,9 @@ std::string formatBandwidth(uint64_t bytesPerSec) {
  * @brief Convert a CUDA integer version to a "major.minor" string.
  *
  * @details
- * CUDA encodes versions as @c major * 1000 + minor * 10.  This
- * function extracts and formats the two components.
+ * CUDA encodes versions as @c major * 1000 + minor * 10.
  *
  * @param[in] version  The CUDA integer version encoding.
- *
  * @return A string in the format "major.minor".
  */
 std::string formatCudaVersion(int version) {
@@ -103,186 +95,211 @@ std::string formatCudaVersion(int version) {
 }
 
 /**
- * @brief Query the CUDA runtime and populate device properties.
+ * @brief Return the default ordinal for the convenience overloads.
  *
- * @details
- * Calls @c cudaGetDeviceProperties, @c cudaDriverGetVersion, and
- * @c cudaRuntimeGetVersion to fill a @ref cudaDetectedDeviceProps_t
- * struct.  The result is cached in a @c static local variable for
- * subsequent calls.
- *
- * If device detection has already been performed (via
- * @ref is_device_detection_done), uses the detected device index;
- * otherwise defaults to device 0.
- *
- * @param[out] status  Receives @c novaSuccess on success, or an
- *                     error code with the CUDA error string on
- *                     failure.
- *
- * @return A cached @ref cudaDetectedDeviceProps_t with valid data
- *         when @p status indicates success.
+ * @return The detected default id, or zero when detection has not run.
  */
-cudaDetectedDeviceProps_t initCudaDeviceProperties(novaStatus_t *status) {
-  static const cudaDetectedDeviceProps_t result =
-      [&status]() -> cudaDetectedDeviceProps_t {
-    const int deviceId = is_device_detection_done() ? getCudaDeviceId() : 0;
-    cudaDeviceProp prop{};
-    cudaError_t err = cudaGetDeviceProperties(&prop, deviceId);
-
-    if (err != cudaSuccess) {
-      status->err = (err == cudaErrorInvalidValue) ? novaInvalidValue
-                                                   : novaDeviceNotAvailable;
-      status->message = cudaGetErrorString(err);
-      return {};
-    }
-
-    int driverVer = 0;
-    int runtimeVer = 0;
-
-    cudaError_t driverErr = cudaDriverGetVersion(&driverVer);
-    if (driverErr != cudaSuccess) {
-      status->err = (driverErr == cudaErrorInvalidValue)
-                        ? novaInvalidValue
-                        : novaDeviceNotAvailable;
-      status->message = cudaGetErrorString(driverErr);
-      return {};
-    }
-    cudaError_t runtimeErr = cudaRuntimeGetVersion(&runtimeVer);
-    if (runtimeErr != cudaSuccess) {
-      status->err = (runtimeErr == cudaErrorInvalidValue)
-                        ? novaInvalidValue
-                        : novaDeviceNotAvailable;
-      status->message = cudaGetErrorString(runtimeErr);
-      return {};
-    }
-
-    namespace hk = ncore::heuristics::kernels;
-    novaStatus_t attrStatus{};
-    const cudaDetectedDeviceAttrs_t attrs =
-        getCudaDeviceAttributes(&attrStatus);
-    const uint32_t arch =
-        static_cast<uint32_t>((prop.major * 100) + prop.minor);
-    const uint64_t peak = hk::detail::cudaPeakFp32Flops(
-        arch, static_cast<uint32_t>(prop.multiProcessorCount),
-        static_cast<uint32_t>(attrs.clockRate));
-    const uint64_t bandwidth = hk::detail::theoreticalBandwidth(
-        static_cast<uint32_t>(attrs.memoryClockRate),
-        static_cast<uint32_t>(prop.memoryBusWidth));
-
-    return {.isAvailable = true,
-            .name = prop.name,
-            .runtimeVersion = formatCudaVersion(runtimeVer),
-            .driverVersion = formatCudaVersion(driverVer),
-            .totalGlobalMem = formatMemory(prop.totalGlobalMem),
-            .comCapability =
-                std::to_string(prop.major) + "." + std::to_string(prop.minor),
-            .multiProcessorCount = prop.multiProcessorCount,
-            .warpSize = prop.warpSize,
-            .maxThreadsPerBlock = prop.maxThreadsPerBlock,
-            .maxThreadsPerMultiProcessor = prop.maxThreadsPerMultiProcessor,
-            .maxBlocksPerMultiProcessor = prop.maxBlocksPerMultiProcessor,
-            .major = prop.major,
-            .minor = prop.minor,
-            .clockRate = attrs.clockRate,
-            .memoryClockRate = attrs.memoryClockRate,
-            .memoryBusWidth = prop.memoryBusWidth,
-            .sharedMemPerBlock = prop.sharedMemPerBlock,
-            .sharedMemPerMultiprocessor = prop.sharedMemPerMultiprocessor,
-            .sharedMemPerBlockOptin = prop.sharedMemPerBlockOptin,
-            .reservedSharedMemPerBlock = prop.reservedSharedMemPerBlock,
-            .regsPerMultiprocessor = prop.regsPerMultiprocessor,
-            .maxGridSize = {prop.maxGridSize[0], prop.maxGridSize[1],
-                            prop.maxGridSize[2]},
-            .l2CacheSize = prop.l2CacheSize,
-            .persistingL2CacheMaxSize = prop.persistingL2CacheMaxSize,
-            .peakFp32Flops = peak,
-            .memBandwidth = formatBandwidth(bandwidth)};
-  }();
-  if (!result.isAvailable) {
-    status->err = novaDeviceNotAvailable;
-    status->message = nova_get_error_msg(status->err, nullptr);
-    return result;
-  }
-
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(status->err, nullptr);
-  return result;
+int32_t activeCudaDeviceId() {
+  const int32_t id = get_device_id();
+  return id >= 0 ? id : 0;
 }
-} // namespace
 
 /**
- * @brief Retrieve auxiliary device attributes.
+ * @brief Query the runtime for auxiliary attributes of one ordinal.
  *
  * @details
- * Queries the SM and DRAM peak clocks via @c cudaDeviceGetAttribute
- * (absent from @c cudaDeviceProp in current toolkits) on the detected
- * device, defaulting to device 0 before detection ran. The result is
- * cached in a @c static local variable; later calls pay no runtime
- * cost. A failed query degrades that field to 0 without failing.
- * Query after detection: the device id is captured on the first call,
- * so a later device switch keeps returning the first device attrs
- * until process restart.
+ * Failed queries degrade their field to 0 without failing. The result
+ * is not cached here; the public accessor owns the cache.
  *
- * @param[out] status  Receives @c novaSuccess.
- *
- * @return Cached attributes (zeros where unknown).
+ * @param[in]  device_id  Ordinal to query.
+ * @param[out] status     Receives @c novaSuccess.
+ * @return Attributes with zeros where unknown.
  */
+cudaDetectedDeviceAttrs_t queryCudaDeviceAttributes(int32_t device_id,
+                                                    novaStatus_t *status) {
+  int clockKHz = 0;
+  int memClockKHz = 0;
+  if (cudaDeviceGetAttribute(&clockKHz, cudaDevAttrClockRate, device_id) !=
+      cudaSuccess) {
+    clockKHz = 0;
+  }
+  if (cudaDeviceGetAttribute(&memClockKHz, cudaDevAttrMemoryClockRate,
+                             device_id) != cudaSuccess) {
+    memClockKHz = 0;
+  }
+  *status = {
+      .err = novaSuccess,
+      .message = nova_get_error_msg(novaSuccess, nullptr),
+  };
+  return {
+      .clockRate = clockKHz,
+      .memoryClockRate = memClockKHz,
+  };
+}
+
+/**
+ * @brief Query the runtime for properties of one ordinal.
+ *
+ * @details
+ * Calls @c cudaGetDeviceProperties, @c cudaDriverGetVersion and
+ * @c cudaRuntimeGetVersion for @p device_id. No caching happens here;
+ * the public accessor owns the per-ordinal cache.
+ *
+ * @param[in]  device_id  Ordinal to query.
+ * @param[out] status     Receives @c novaSuccess on success.
+ * @return Device properties; check @c isAvailable before using them.
+ */
+cudaDetectedDeviceProps_t queryCudaDeviceProperties(int32_t device_id,
+                                                    novaStatus_t *status) {
+  cudaDeviceProp prop{};
+  const cudaError_t err = cudaGetDeviceProperties(&prop, device_id);
+  if (err != cudaSuccess) {
+    *status = {
+        .err = (err == cudaErrorInvalidValue) ? novaInvalidValue
+                                              : novaDeviceNotAvailable,
+        .message = cudaGetErrorString(err),
+    };
+    return {.isAvailable = false};
+  }
+
+  int driverVer = 0;
+  int runtimeVer = 0;
+  const cudaError_t driverErr = cudaDriverGetVersion(&driverVer);
+  if (driverErr != cudaSuccess) {
+    *status = {
+        .err = (driverErr == cudaErrorInvalidValue) ? novaInvalidValue
+                                                    : novaDeviceNotAvailable,
+        .message = cudaGetErrorString(driverErr),
+    };
+    return {.isAvailable = false};
+  }
+  const cudaError_t runtimeErr = cudaRuntimeGetVersion(&runtimeVer);
+  if (runtimeErr != cudaSuccess) {
+    *status = {
+        .err = (runtimeErr == cudaErrorInvalidValue) ? novaInvalidValue
+                                                     : novaDeviceNotAvailable,
+        .message = cudaGetErrorString(runtimeErr),
+    };
+    return {.isAvailable = false};
+  }
+
+  novaStatus_t attrStatus{};
+  const cudaDetectedDeviceAttrs_t attrs =
+      getCudaDeviceAttributes(device_id, &attrStatus);
+  namespace hk = ncore::heuristics::kernels;
+  const uint32_t arch = static_cast<uint32_t>((prop.major * 100) + prop.minor);
+  const uint64_t peak = hk::detail::cudaPeakFp32Flops(
+      arch, static_cast<uint32_t>(prop.multiProcessorCount),
+      static_cast<uint32_t>(attrs.clockRate));
+  const uint64_t bandwidth = hk::detail::theoreticalBandwidth(
+      static_cast<uint32_t>(attrs.memoryClockRate),
+      static_cast<uint32_t>(prop.memoryBusWidth));
+
+  *status = {
+      .err = novaSuccess,
+      .message = nova_get_error_msg(novaSuccess, nullptr),
+  };
+  return {
+      .isAvailable = true,
+      .name = prop.name,
+      .runtimeVersion = formatCudaVersion(runtimeVer),
+      .driverVersion = formatCudaVersion(driverVer),
+      .totalGlobalMem = formatMemory(prop.totalGlobalMem),
+      .comCapability =
+          std::to_string(prop.major) + "." + std::to_string(prop.minor),
+      .multiProcessorCount = prop.multiProcessorCount,
+      .warpSize = prop.warpSize,
+      .maxThreadsPerBlock = prop.maxThreadsPerBlock,
+      .maxThreadsPerMultiProcessor = prop.maxThreadsPerMultiProcessor,
+      .maxBlocksPerMultiProcessor = prop.maxBlocksPerMultiProcessor,
+      .major = prop.major,
+      .minor = prop.minor,
+      .clockRate = attrs.clockRate,
+      .memoryClockRate = attrs.memoryClockRate,
+      .memoryBusWidth = prop.memoryBusWidth,
+      .sharedMemPerBlock = prop.sharedMemPerBlock,
+      .sharedMemPerMultiprocessor = prop.sharedMemPerMultiprocessor,
+      .sharedMemPerBlockOptin = prop.sharedMemPerBlockOptin,
+      .reservedSharedMemPerBlock = prop.reservedSharedMemPerBlock,
+      .regsPerMultiprocessor = prop.regsPerMultiprocessor,
+      .maxGridSize = {prop.maxGridSize[0], prop.maxGridSize[1],
+                      prop.maxGridSize[2]},
+      .l2CacheSize = prop.l2CacheSize,
+      .persistingL2CacheMaxSize = prop.persistingL2CacheMaxSize,
+      .peakFp32Flops = peak,
+      .memBandwidth = formatBandwidth(bandwidth),
+  };
+}
+
+/// @brief Cached auxiliary attributes, indexed by ordinal.
+DeviceInfoCache<cudaDetectedDeviceAttrs_t> attrsCache;
+
+/// @brief Cached device properties, indexed by ordinal.
+DeviceInfoCache<cudaDetectedDeviceProps_t> propsCache;
+
+} // namespace
+
 cudaDetectedDeviceAttrs_t
-getCudaDeviceAttributes(novaStatus_t *status) noexcept {
-  static const cudaDetectedDeviceAttrs_t attrs = [] {
-    const int deviceId = is_device_detection_done() ? getCudaDeviceId() : 0;
-    int clockKHz = 0;
-    int memClockKHz = 0;
-    if (cudaDeviceGetAttribute(&clockKHz, cudaDevAttrClockRate, deviceId) !=
-        cudaSuccess) {
-      clockKHz = 0;
-    }
-    if (cudaDeviceGetAttribute(&memClockKHz, cudaDevAttrMemoryClockRate,
-                               deviceId) != cudaSuccess) {
-      memClockKHz = 0;
-    }
-    return cudaDetectedDeviceAttrs_t{.clockRate = clockKHz,
-                                     .memoryClockRate = memClockKHz};
-  }();
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(status->err, nullptr);
+getCudaDeviceAttributes(int32_t device_id, novaStatus_t *status) noexcept {
+  const auto cached = attrsCache.get(device_id);
+  if (cached.has_value()) {
+    *status = {
+        .err = novaSuccess,
+        .message = nova_get_error_msg(novaSuccess, nullptr),
+    };
+    return *cached;
+  }
+  novaStatus_t queryStatus{};
+  const cudaDetectedDeviceAttrs_t attrs =
+      queryCudaDeviceAttributes(device_id, &queryStatus);
+  if (queryStatus.err == novaSuccess) {
+    attrsCache.store(device_id, attrs);
+  }
+  *status = queryStatus;
   return attrs;
 }
 
-/**
- * @brief Print CUDA device properties to stdout.
- *
- * @details
- * Queries device 0 properties via @ref initCudaDeviceProperties
- * and prints them using ANSI color codes.  When @p verbose is
- * @c false, a concise two-line summary is printed.  When @p verbose
- * is @c true, a detailed multi-line block is printed.
- *
- * @param[in] verbose  If @c true, print the full property block
- *                     (name, compute capability, memory, SMs, warp
- *                     size, thread limits, driver/runtime versions).
- *                     If @c false, print a concise summary.
- *
- * @return @ref novaStatus_t with the result of the detection.
- *         On success, set to @ref novaSuccess.  On failure, set to
- *         the appropriate error code.
- *
- * @note Does not require a prior call to @ref isCudaDeviceAvailable.
- *       Queries the CUDA runtime directly.
- *
- * @see getCudaDeviceProperties()  Returns the raw property struct.
- * @see print_device_info()  Core device layer wrapper.
- */
-novaStatus_t printCudaDeviceInfo(bool verbose) {
-  novaStatus_t status;
-  cudaDetectedDeviceProps_t result = initCudaDeviceProperties(&status);
+cudaDetectedDeviceAttrs_t
+getCudaDeviceAttributes(novaStatus_t *status) noexcept {
+  return getCudaDeviceAttributes(activeCudaDeviceId(), status);
+}
 
+cudaDetectedDeviceProps_t
+getCudaDeviceProperties(int32_t device_id, novaStatus_t *status) noexcept {
+  const auto cached = propsCache.get(device_id);
+  if (cached.has_value()) {
+    *status = {
+        .err = novaSuccess,
+        .message = nova_get_error_msg(novaSuccess, nullptr),
+    };
+    return *cached;
+  }
+  novaStatus_t queryStatus{};
+  const cudaDetectedDeviceProps_t props =
+      queryCudaDeviceProperties(device_id, &queryStatus);
+  if (queryStatus.err == novaSuccess) {
+    propsCache.store(device_id, props);
+  }
+  *status = queryStatus;
+  return props;
+}
+
+cudaDetectedDeviceProps_t
+getCudaDeviceProperties(novaStatus_t *status) noexcept {
+  return getCudaDeviceProperties(activeCudaDeviceId(), status);
+}
+
+novaStatus_t printCudaDeviceInfo(int32_t device_id, bool verbose) {
+  novaStatus_t status{};
+  const cudaDetectedDeviceProps_t result =
+      getCudaDeviceProperties(device_id, &status);
   if (status.err != novaSuccess) {
     return status;
   }
 
   if (verbose) {
-    std::cout << NCORE_LOG_PREFIX NCORE_LOG_BOLD << " === CUDA Device 0 ===\n"
+    std::cout << NCORE_LOG_PREFIX NCORE_LOG_BOLD << " === CUDA Device "
+              << device_id << " ===\n"
               << NCORE_LOG_RESET << NCORE_LOG_PREFIX
               << "   Name:                  " << NCORE_LOG_VALUE << result.name
               << "\n"
@@ -314,11 +331,13 @@ novaStatus_t printCudaDeviceInfo(bool verbose) {
               << "   Runtime Version:       " << NCORE_LOG_VALUE
               << result.runtimeVersion << "\n"
               << NCORE_LOG_RESET;
-    return {.err = novaSuccess,
-            .message = nova_get_error_msg(novaSuccess, nullptr)};
+    return {
+        .err = novaSuccess,
+        .message = nova_get_error_msg(novaSuccess, nullptr),
+    };
   }
 
-  std::cout << NCORE_LOG_PREFIX << " [CUDA] Device 0 "
+  std::cout << NCORE_LOG_PREFIX << " [CUDA] Device " << device_id << " "
             << NCORE_LOG_VALUE NCORE_LOG_BOLD << result.name << NCORE_LOG_RESET
             << " | Compute " << NCORE_LOG_VALUE << result.comCapability
             << NCORE_LOG_RESET << " | " << NCORE_LOG_VALUE
@@ -329,47 +348,45 @@ novaStatus_t printCudaDeviceInfo(bool verbose) {
             << " | Runtime " << NCORE_LOG_VALUE << "v" << result.runtimeVersion
             << "\n"
             << NCORE_LOG_RESET;
-  return {.err = novaSuccess,
-          .message = nova_get_error_msg(novaSuccess, nullptr)};
-}
-
-/**
- * @brief Retrieve the cached CUDA device properties.
- *
- * @details
- * Returns the cached @ref cudaDetectedDeviceProps_t populated on
- * the first call to @ref initCudaDeviceProperties.  Subsequent
- * calls return the cached value without additional CUDA runtime
- * API calls.
- *
- * @param[out] status  Receives @c novaSuccess on success, or an
- *                     error code on failure.
- *
- * @return Cached device properties.  Check @ref isAvailable to
- *         determine whether the data is valid.
- *
- * @note Thread-safe.  The result is cached in a @c static local
- *       variable initialized exactly once (C++11 guarantee).
- */
-cudaDetectedDeviceProps_t
-getCudaDeviceProperties(novaStatus_t *status) noexcept {
-  static const cudaDetectedDeviceProps_t props =
-      initCudaDeviceProperties(status);
-  return props;
+  return {
+      .err = novaSuccess,
+      .message = nova_get_error_msg(novaSuccess, nullptr),
+  };
 }
 
 #else // !__has_include(<cuda_runtime_api.h>)
 
-/** @brief Stub: CUDA runtime headers not available. */
-novaStatus_t printCudaDeviceInfo(bool verbose) {
+/// @brief Stub: CUDA runtime headers not available.
+novaStatus_t printCudaDeviceInfo(int32_t, bool) {
   return {.err = novaBackendNotCompiled,
           .message = nova_get_error_msg(novaBackendNotCompiled, nullptr)};
 }
-/** @brief Stub: CUDA runtime headers not available. */
-cudaDetectedDeviceProps_t getCudaDeviceProperties(novaStatus_t *status) {
+
+/// @brief Stub: CUDA runtime headers not available.
+cudaDetectedDeviceProps_t getCudaDeviceProperties(int32_t,
+                                                  novaStatus_t *status) {
   status->err = novaBackendNotCompiled;
   status->message = nova_get_error_msg(novaBackendNotCompiled, nullptr);
   return {.isAvailable = false};
-};
+}
+
+/// @brief Stub: CUDA runtime headers not available.
+cudaDetectedDeviceProps_t getCudaDeviceProperties(novaStatus_t *status) {
+  return getCudaDeviceProperties(0, status);
+}
+
+/// @brief Stub: CUDA runtime headers not available.
+cudaDetectedDeviceAttrs_t getCudaDeviceAttributes(int32_t,
+                                                  novaStatus_t *status) {
+  status->err = novaBackendNotCompiled;
+  status->message = nova_get_error_msg(novaBackendNotCompiled, nullptr);
+  return {.clockRate = 0, .memoryClockRate = 0};
+}
+
+/// @brief Stub: CUDA runtime headers not available.
+cudaDetectedDeviceAttrs_t getCudaDeviceAttributes(novaStatus_t *status) {
+  return getCudaDeviceAttributes(0, status);
+}
+
 #endif
 #endif /* NOVA_HAS_CUDA */
