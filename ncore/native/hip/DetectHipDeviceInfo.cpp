@@ -43,6 +43,7 @@
 #include <hip/hip_runtime_api.h>
 
 #include "DetectHipDeviceInfo.hpp"
+#include "common.hh"
 
 namespace {
 
@@ -158,11 +159,7 @@ hipDetectedDeviceProps_t queryHipDeviceProperties(int32_t device_id,
   hipDeviceProp_t prop{};
   const hipError_t err = hipGetDeviceProperties(&prop, device_id);
   if (err != hipSuccess) {
-    *status = {
-        .err = (err == hipErrorInvalidValue) ? novaInvalidValue
-                                             : novaDeviceNotAvailable,
-        .message = hipGetErrorString(err),
-    };
+    *status = mapError2Status(err);
     return {.isAvailable = false};
   }
 
@@ -170,20 +167,12 @@ hipDetectedDeviceProps_t queryHipDeviceProperties(int32_t device_id,
   int runtimeVer = 0;
   const hipError_t driverErr = hipDriverGetVersion(&driverVer);
   if (driverErr != hipSuccess) {
-    *status = {
-        .err = (driverErr == hipErrorInvalidValue) ? novaInvalidValue
-                                                   : novaDeviceNotAvailable,
-        .message = hipGetErrorString(driverErr),
-    };
+    *status = mapError2Status(driverErr);
     return {.isAvailable = false};
   }
   const hipError_t runtimeErr = hipRuntimeGetVersion(&runtimeVer);
   if (runtimeErr != hipSuccess) {
-    *status = {
-        .err = (runtimeErr == hipErrorInvalidValue) ? novaInvalidValue
-                                                    : novaDeviceNotAvailable,
-        .message = hipGetErrorString(runtimeErr),
-    };
+    *status = mapError2Status(runtimeErr);
     return {.isAvailable = false};
   }
 
