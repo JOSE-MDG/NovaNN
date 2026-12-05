@@ -36,6 +36,7 @@
 #include <cuda_runtime_api.h>
 
 #include "DetectCudaDeviceInfo.hpp"
+#include "common.hh"
 
 namespace {
 
@@ -154,11 +155,7 @@ cudaDetectedDeviceProps_t queryCudaDeviceProperties(int32_t device_id,
   cudaDeviceProp prop{};
   const cudaError_t err = cudaGetDeviceProperties(&prop, device_id);
   if (err != cudaSuccess) {
-    *status = {
-        .err = (err == cudaErrorInvalidValue) ? novaInvalidValue
-                                              : novaDeviceNotAvailable,
-        .message = cudaGetErrorString(err),
-    };
+    *status = mapError2Status(err);
     return {.isAvailable = false};
   }
 
@@ -166,20 +163,12 @@ cudaDetectedDeviceProps_t queryCudaDeviceProperties(int32_t device_id,
   int runtimeVer = 0;
   const cudaError_t driverErr = cudaDriverGetVersion(&driverVer);
   if (driverErr != cudaSuccess) {
-    *status = {
-        .err = (driverErr == cudaErrorInvalidValue) ? novaInvalidValue
-                                                    : novaDeviceNotAvailable,
-        .message = cudaGetErrorString(driverErr),
-    };
+    *status = mapError2Status(driverErr);
     return {.isAvailable = false};
   }
   const cudaError_t runtimeErr = cudaRuntimeGetVersion(&runtimeVer);
   if (runtimeErr != cudaSuccess) {
-    *status = {
-        .err = (runtimeErr == cudaErrorInvalidValue) ? novaInvalidValue
-                                                     : novaDeviceNotAvailable,
-        .message = cudaGetErrorString(runtimeErr),
-    };
+    *status = mapError2Status(runtimeErr);
     return {.isAvailable = false};
   }
 

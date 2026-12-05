@@ -13,7 +13,7 @@
 
 #pragma once
 
-#include <stdint.h>
+#include <cstdint>
 
 #include <ncore/core/status.h>
 
@@ -41,17 +41,17 @@ novaStatus_t probeCudaDevice(int32_t *count);
  * @details Delegates to @c cudaSetDevice. Does not synchronize.
  *
  * @param[in] device_id  Runtime ordinal, already validated by the C core.
- * @return @ref novaStatus_t: @ref novaSuccess on success,
- *         @ref novaInvalidDeviceId when the runtime rejects the ordinal,
- *         or @ref novaBackendNotCompiled when CUDA headers are absent.
+ * @return @ref novaSuccess on success, the mapped runtime status on
+ *         failure, or @ref novaBackendNotCompiled when CUDA headers are
+ *         absent.
  */
 novaStatus_t setCudaDeviceId(int32_t device_id);
 
 /**
  * @brief Query the calling host thread's current CUDA ordinal.
  * @param[out] device_id Receives the ordinal, or -1 on error.
- * @return novaSuccess, novaInvalidPointer, novaDeviceNotAvailable or
- *         novaBackendNotCompiled.
+ * @return @ref novaSuccess, @ref novaInvalidPointer, the mapped runtime
+ *         status, or @ref novaBackendNotCompiled.
  */
 novaStatus_t getCudaDeviceId(int32_t *device_id);
 
