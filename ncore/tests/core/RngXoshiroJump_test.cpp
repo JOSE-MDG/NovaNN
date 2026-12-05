@@ -26,7 +26,7 @@ const uint64_t kJumpSteps[] = {
     1, 2, 3, 17, 255, 1023, 1024, 1025, 4095, 4096, 4097, 65536,
 };
 
-/** Requires jump_to(steps) to reproduce a sequential walk state. */
+/// Requires jump_to(steps) to reproduce a sequential walk state.
 void expectJumpLandsWhereWalkingDoes(uint64_t seed, uint64_t steps) {
   XoshiroState walked = {};
   XoshiroState jumped = {};
@@ -43,7 +43,7 @@ void expectJumpLandsWhereWalkingDoes(uint64_t seed, uint64_t steps) {
       << "jump_to(" << steps << ") drifted from the sequential walk";
 }
 
-/** A zero distance must not touch the state at all. */
+/// A zero distance must not touch the state at all.
 TEST(RngXoshiroJump, JumpToZeroLeavesTheStateIntact) {
   XoshiroState state = {};
   XoshiroState reference = {};
@@ -66,12 +66,12 @@ TEST(RngXoshiroJump, JumpToMatchesSequentialCallsAroundTheFastPath) {
   }
 }
 
-/** A six figure distance exercises several ring multiplications. */
+/// A six figure distance exercises several ring multiplications.
 TEST(RngXoshiroJump, DeepJumpMatchesSequentialCalls) {
   expectJumpLandsWhereWalkingDoes(kSeed, 1ULL << 20);
 }
 
-/** Two jumps must compose into one jump of the summed distance. */
+/// Two jumps must compose into one jump of the summed distance.
 TEST(RngXoshiroJump, ConsecutiveJumpsComposeIntoOneJump) {
   constexpr uint64_t kA = 0x0000000F00000001ULL;
   constexpr uint64_t kB = 0x0000001000000007ULL;
@@ -112,7 +112,7 @@ TEST(RngXoshiroJump, JumpOrderDoesNotMatterAroundTheFastPath) {
   EXPECT_EQ(0, std::memcmp(single.s, largeFirst.s, sizeof single.s));
 }
 
-/** The same seed and distance must always land on the same state. */
+/// The same seed and distance must always land on the same state.
 TEST(RngXoshiroJump, SameSeedReproducesTheJumpedState) {
   XoshiroState first = {};
   XoshiroState second = {};
@@ -131,7 +131,7 @@ TEST(RngXoshiroJump, SameSeedReproducesTheJumpedState) {
       << "a different seed must land elsewhere";
 }
 
-/** A null state must be rejected, never dereferenced. */
+/// A null state must be rejected, never dereferenced.
 TEST(RngXoshiroJump, JumpToRejectsNullState) {
   const novaStatus_t st = xoshiro256_jump_to(nullptr, 1);
   EXPECT_EQ(st.err, novaInvalidPointer)

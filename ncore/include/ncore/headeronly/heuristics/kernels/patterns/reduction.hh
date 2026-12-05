@@ -160,9 +160,7 @@ inline bool fastProvenCoalesced(const ReductionParams &p) noexcept {
   return p.reduceContiguous;
 }
 
-/**
- * @brief True when the whole axis fits one block.
- */
+/// @brief True when the whole axis fits one block.
 inline bool coversReductionFast(const ReductionParams &p) noexcept {
   if (p.reduceExtent == 0 || p.numReductions == 0) {
     return true;
@@ -170,9 +168,7 @@ inline bool coversReductionFast(const ReductionParams &p) noexcept {
   return p.reduceExtent <= detail::reductionSingleBlockCap(p);
 }
 
-/**
- * @brief One block per reduction, masked tail.
- */
+/// @brief One block per reduction, masked tail.
 inline LaunchConfig resolveReductionFast(const ReductionParams &p) noexcept {
   if (p.reduceExtent == 0 || p.numReductions == 0) {
     return LaunchConfig{};

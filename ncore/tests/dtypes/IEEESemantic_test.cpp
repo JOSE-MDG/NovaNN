@@ -307,7 +307,7 @@ TEST(IEEESemantic, QuantizationIsMonotonic) {
 
     // Seeded pseudo-random mantissas inside [1, 2) scaled across binades.
     std::vector<uint32_t> draws(2048);
-    ncore::wrappers::GeneratorCXX rng(Philox4x32, DEVICE_CPU, kDefaultSeed);
+    ncore::wrappers::GeneratorCXX rng(Philox4x32, kDeviceCPU, kDefaultSeed);
     ASSERT_EQ(rng.fillU32(draws.data(), draws.size()).err, novaSuccess);
     for (int i = 0; i < 1024; ++i) {
       const double frac =
@@ -318,7 +318,8 @@ TEST(IEEESemantic, QuantizationIsMonotonic) {
       const int e =
           -20 +
           static_cast<int>(
-              draws[static_cast<size_t>(2) * static_cast<size_t>(i) + 1] % 32U);
+              draws[(static_cast<size_t>(2) * static_cast<size_t>(i)) + 1] %
+              32U);
       values.push_back(frac * std::ldexp(1.0, e));
     }
 
@@ -391,7 +392,7 @@ TEST(IEEESemantic, SignSymmetryHolds) {
     const uint64_t signBit = 1ULL << (tests::casting::totalBits(fmt.spec) - 1);
 
     std::vector<uint32_t> draws(1024);
-    ncore::wrappers::GeneratorCXX rng(Philox4x32, DEVICE_CPU, kDefaultSeed, 1U);
+    ncore::wrappers::GeneratorCXX rng(Philox4x32, kDeviceCPU, kDefaultSeed, 1U);
     ASSERT_EQ(rng.fillU32(draws.data(), draws.size()).err, novaSuccess);
     for (int i = 0; i < 512; ++i) {
       const double frac =
@@ -402,7 +403,8 @@ TEST(IEEESemantic, SignSymmetryHolds) {
       const int e =
           -12 +
           static_cast<int>(
-              draws[static_cast<size_t>(2) * static_cast<size_t>(i) + 1] % 20U);
+              draws[(static_cast<size_t>(2) * static_cast<size_t>(i)) + 1] %
+              20U);
       const double v = frac * std::ldexp(1.0, e);
 
       const uint64_t positive = fmt.encodeBits(v);

@@ -47,6 +47,7 @@ pub fn reserve_op(
     rounded: usize,
     requested: usize,
     device: &str,
+    device_id: i32,
     pin_memory: bool,
     align: usize,
 ) -> Result<RustHandle, StorageError> {
@@ -54,10 +55,10 @@ pub fn reserve_op(
         return Err(StorageError::InvalidSize);
     }
     let storage = match device {
-        "cpu" if pin_memory => RustStorage::allocate_device(rounded, requested, true)?,
+        "cpu" if pin_memory => RustStorage::allocate_device(rounded, requested, true, -1)?,
         "cpu" => RustStorage::allocate(rounded, requested, align)?,
         "device" if pin_memory => return Err(StorageError::PinnedMemoryOnDevice),
-        "device" => RustStorage::allocate_device(rounded, requested, false)?,
+        "device" => RustStorage::allocate_device(rounded, requested, false, device_id)?,
         _ => return Err(StorageError::InvalidDevice),
     };
 

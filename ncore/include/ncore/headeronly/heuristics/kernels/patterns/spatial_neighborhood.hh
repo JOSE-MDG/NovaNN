@@ -100,9 +100,7 @@ inline uint64_t fastOutputTiles(const SpatialNeighborhoodParams &p) noexcept {
   return detail::ceilDiv(out, tile);
 }
 
-/**
- * @brief True for unit stride/dilation without reformulation.
- */
+/// @brief True for unit stride/dilation without reformulation.
 inline bool
 coversSpatialNeighborhoodFast(const SpatialNeighborhoodParams &p) noexcept {
   if (p.inH == 0 || p.inW == 0 || p.inD == 0 || p.outChannels == 0) {
@@ -113,9 +111,7 @@ coversSpatialNeighborhoodFast(const SpatialNeighborhoodParams &p) noexcept {
          !p.allowTensorReformulation;
 }
 
-/**
- * @brief Fixed 16x16 tiles, border at load.
- */
+/// @brief Fixed 16x16 tiles, border at load.
 inline LaunchConfig
 resolveSpatialNeighborhoodFast(const SpatialNeighborhoodParams &p) noexcept {
   if (p.inH == 0 || p.inW == 0 || p.inD == 0 || p.outChannels == 0 ||

@@ -56,7 +56,7 @@ constexpr size_t kDeviceLargeThreshold = size_t{10485760};
 constexpr size_t kPinnedLinearLimit = size_t{16384};
 constexpr size_t kLargeStep = size_t{2097152};
 
-/** @brief Theoretical payload of a tensor: element count times item size. */
+/// @brief Theoretical payload of a tensor: element count times item size.
 size_t theoretical(const Tensor &ten) { return ten.size * ten.item_size; }
 
 /**
@@ -331,7 +331,7 @@ TEST(StorageRounding, DispatcherRoutesPlacementFlags) {
  */
 TEST(StorageRounding, DualSizesMatchRequestAndRounding) {
   novaStatus_t st{};
-  TensorCXX ten({4, 8}, Float32, DEVICE_CPU, false, false, &st);
+  TensorCXX ten({4, 8}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   const Tensor view = ten.getCTensor();
   ASSERT_TRUE(is_allocated(&view));
@@ -357,7 +357,7 @@ TEST(StorageRounding, DualSizesMatchRequestAndRounding) {
  */
 TEST(StorageRounding, GtBytesReturnsRealSize) {
   novaStatus_t st{};
-  TensorCXX ten({16}, Float64, DEVICE_CPU, false, false, &st);
+  TensorCXX ten({16}, kFloat64, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   const Tensor view = ten.getCTensor();
   ASSERT_TRUE(is_allocated(&view));
@@ -385,7 +385,7 @@ TEST(StorageRounding, GtBytesRejectsNulls) {
   // Null status slot with a live tensor: no status to report through.
   {
     novaStatus_t alloc{};
-    TensorCXX ten({4}, Float32, DEVICE_CPU, false, false, &alloc);
+    TensorCXX ten({4}, kFloat32, kDeviceCPU, false, false, &alloc);
     ASSERT_EQ(alloc.err, novaSuccess) << alloc.message;
     const Tensor view = ten.getCTensor();
     EXPECT_EQ(gt_bytes(&view, nullptr), size_t{0});
@@ -394,7 +394,7 @@ TEST(StorageRounding, GtBytesRejectsNulls) {
   // Unallocated tensor: no backing storage.
   {
     novaStatus_t alloc{};
-    TensorCXX ten(unallocated, {4}, Float32, DEVICE_CPU, false, false, &alloc);
+    TensorCXX ten(unallocated, {4}, kFloat32, kDeviceCPU, false, false, &alloc);
     ASSERT_EQ(alloc.err, novaSuccess) << alloc.message;
     const Tensor view = ten.getCTensor();
     EXPECT_EQ(view.storage, nullptr);
@@ -470,7 +470,7 @@ TEST(StorageRounding, ResolveRejectsNullStatus) {
  */
 TEST(StorageRounding, ResizeIsTheoreticalAndRounded) {
   novaStatus_t st{};
-  auto handle = reserve(512, 512, "cpu", false, 64, &st);
+  auto handle = reserve(512, 512, "cpu", -1, false, 64, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   ASSERT_TRUE(is_valid_handle(&handle));
 
@@ -501,7 +501,7 @@ TEST(StorageRounding, DeviceResizeIsTheoreticalAndRounded) {
   novaStatus_t st{};
   const size_t rounded = round_up_device_small(100, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
-  auto handle = reserve(rounded, 100, "device", false, 0, &st);
+  auto handle = reserve(rounded, 100, "device", -1, false, 0, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   ASSERT_TRUE(is_valid_handle(&handle));
   EXPECT_EQ(handle.requested_bytes, size_t{100});
@@ -533,7 +533,7 @@ TEST(StorageRounding, DeviceAndPinnedTiersNeedGpu) {
   NOVA_TEST_REQUIRE_GPU();
   novaStatus_t st{};
 
-  TensorCXX dev({4, 8}, Float32, DEVICE_GPU, false, false, &st);
+  TensorCXX dev({4, 8}, kFloat32, kDeviceGPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   const Tensor dv = dev.getCTensor();
   ASSERT_TRUE(is_allocated(&dv));
@@ -543,7 +543,7 @@ TEST(StorageRounding, DeviceAndPinnedTiersNeedGpu) {
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   EXPECT_EQ(realDev, size_t{512});
 
-  TensorCXX pinned({63}, UnSigned8, DEVICE_CPU, false, true, &st);
+  TensorCXX pinned({63}, kUnSigned8, kDeviceCPU, false, true, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   const Tensor pv = pinned.getCTensor();
   ASSERT_TRUE(is_allocated(&pv));
@@ -564,19 +564,19 @@ TEST(StorageRounding, DeviceAndPinnedTiersNeedGpu) {
 TEST(StorageRounding, PinnedSmallTierRoundTrip) {
   NOVA_TEST_REQUIRE_GPU();
   novaStatus_t st{};
-  TensorCXX host({63}, UnSigned8, DEVICE_CPU, false, false, &st);
+  TensorCXX host({63}, kUnSigned8, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   Tensor hv = host.getCTensor();
   EXPECT_EQ(tests::rng::fillTensor(hv).err, novaSuccess);
 
-  TensorCXX dev({63}, UnSigned8, DEVICE_GPU, false, false, &st);
+  TensorCXX dev({63}, kUnSigned8, kDeviceGPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   Tensor dv = dev.getCTensor();
 
   st = transf_tensor_from_host(&hv, &dv, false);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
 
-  TensorCXX back({63}, UnSigned8, DEVICE_CPU, false, false, &st);
+  TensorCXX back({63}, kUnSigned8, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   Tensor bv = back.getCTensor();
 
@@ -599,12 +599,12 @@ TEST(StorageRounding, PinnedSmallTierRoundTrip) {
 TEST(StorageRounding, ReprShadowUsesTheoretical) {
   NOVA_TEST_REQUIRE_GPU();
   novaStatus_t st{};
-  TensorCXX host({4, 8}, Float32, DEVICE_CPU, false, false, &st);
+  TensorCXX host({4, 8}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   Tensor hv = host.getCTensor();
   EXPECT_EQ(tests::rng::fillTensor(hv).err, novaSuccess);
 
-  TensorCXX dev({4, 8}, Float32, DEVICE_GPU, false, false, &st);
+  TensorCXX dev({4, 8}, kFloat32, kDeviceGPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   Tensor dv = dev.getCTensor();
   EXPECT_EQ(dv.storage->handle.requested_bytes, size_t{128});
@@ -632,18 +632,19 @@ TEST_P(RoundingDtypeSweep, SameBytesSameRounding) {
   const size_t probe = size_t{100};
   const size_t dev = round_up_device_small(probe, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
-  EXPECT_EQ(dev, size_t{512}) << "dtype=" << static_cast<int>(dtype);
+  EXPECT_EQ(dev, size_t{512}) << "dtype=" << static_cast<int>(dtype.tag);
   const size_t pinned = round_up_pinned_small(probe, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
-  EXPECT_EQ(pinned, size_t{4096}) << "dtype=" << static_cast<int>(dtype);
+  EXPECT_EQ(pinned, size_t{4096}) << "dtype=" << static_cast<int>(dtype.tag);
   (void)item;
 }
 
 INSTANTIATE_TEST_SUITE_P(DtypeAgnostic, RoundingDtypeSweep,
-                         ::testing::Values(Float32, Float64, Float16, BFloat16,
-                                           Float8E4M3fn, Float8E5M2,
-                                           Float8E8M0fnu, Float4E2M1fn, Signed8,
-                                           UnSigned8, Signed32, Signed64));
+                         ::testing::Values(kFloat32, kFloat64, kFloat16,
+                                           kBFloat16, kFloat8E4M3fn,
+                                           kFloat8E5M2, kFloat8E8M0fnu,
+                                           kFloat4E2M1fn, kSigned8, kUnSigned8,
+                                           kSigned32, kSigned64));
 
 /**
  * @brief Each dtype's host tensor reports requested == theoretical.
@@ -657,16 +658,16 @@ TEST(StorageRounding, HostTensorsReportTheoreticalPerDtype) {
     DType_ dtype;
     std::vector<size_t> shape;
   };
-  for (const Case &param : {Case{.dtype = Float32, .shape = {4, 8}},
-                            Case{.dtype = Float64, .shape = {4}},
-                            Case{.dtype = Float16, .shape = {8}},
-                            Case{.dtype = UnSigned8, .shape = {63}},
-                            Case{.dtype = Signed32, .shape = {16}},
-                            Case{.dtype = Signed64, .shape = {4}}}) {
+  for (const Case &param : {Case{.dtype = kFloat32, .shape = {4, 8}},
+                            Case{.dtype = kFloat64, .shape = {4}},
+                            Case{.dtype = kFloat16, .shape = {8}},
+                            Case{.dtype = kUnSigned8, .shape = {63}},
+                            Case{.dtype = kSigned32, .shape = {16}},
+                            Case{.dtype = kSigned64, .shape = {4}}}) {
     SCOPED_TRACE(::testing::Message()
-                 << "dtype=" << static_cast<int>(param.dtype));
+                 << "dtype=" << static_cast<int>(param.dtype.tag));
     novaStatus_t st{};
-    TensorCXX ten(param.shape, param.dtype, DEVICE_CPU, false, false, &st);
+    TensorCXX ten(param.shape, param.dtype, kDeviceCPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess) << st.message;
     const Tensor view = ten.getCTensor();
     ASSERT_TRUE(is_allocated(&view));
@@ -686,7 +687,7 @@ TEST(StorageRounding, HostTensorsReportTheoreticalPerDtype) {
  */
 TEST(StorageRounding, PackedTheoreticalUsesStorageUnits) {
   novaStatus_t st{};
-  TensorCXX ten({8}, Float4E2M1fn, DEVICE_CPU, false, false, &st);
+  TensorCXX ten({8}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   Tensor view = ten.mutableCTensor();
   ASSERT_TRUE(is_allocated(&view));
@@ -721,8 +722,8 @@ TEST(StorageRounding, ParallelHelpersAccountTheoretical) {
       storage.handle.requested_bytes = 128;
       storage.handle.bytes = 512;
       storage.handle.id = 1;
-      ten.dtype = Float32;
-      ten.device = DEVICE_CPU;
+      ten.dtype = kFloat32;
+      ten.device = kDeviceCPU;
       ten.ndims = 1;
       ten.size = 32;
       ten.logical_size = 32;
@@ -751,13 +752,13 @@ TEST(StorageRounding, ParallelHelpersAccountTheoretical) {
  */
 TEST(StorageRounding, DeepcopyPreservesDualSizes) {
   novaStatus_t st{};
-  TensorCXX src({4, 8}, Float32, DEVICE_CPU, false, false, &st);
+  TensorCXX src({4, 8}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
   Tensor sv = src.getCTensor();
   EXPECT_EQ(tests::rng::fillTensor(sv).err, novaSuccess);
   ASSERT_EQ(sv.storage->handle.requested_bytes, size_t{128});
 
-  TensorCXX dst(unallocated, {4, 8}, Float32, DEVICE_CPU, false, false, &st);
+  TensorCXX dst(unallocated, {4, 8}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << st.message;
 
   deepcopy(&sv, &dst.mutableCTensor(), &st);

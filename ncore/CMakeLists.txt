@@ -8,7 +8,8 @@ subdirectories and builds the core object libraries.
 Targets created:
 
 ``ncore_obj`` — alias ``ncore::obj::core``
-  OBJECT library with the core C sources (``repr/`` and ``core/``).
+  OBJECT library with C sources from ``repr/``, ``core/`` and
+  ``heuristics/``.
 
 ``autograd_obj`` — alias ``ncore::obj::autograd``
   OBJECT library with the autograd C++ sources.
@@ -24,6 +25,7 @@ add_subdirectory(memory)
 file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_SOURCE_DIR}/ncore/src/repr/*.c"
     "${CMAKE_SOURCE_DIR}/ncore/src/core/*.c"
+    "${CMAKE_SOURCE_DIR}/ncore/src/heuristics/*.c"
 )
 
 add_library(ncore_obj OBJECT ${CORE_SOURCES})

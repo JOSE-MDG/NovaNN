@@ -325,7 +325,7 @@ TEST(MemoryPool, ContiguousOnEngineStreamDensifiesTransposedGpuTensor) {
   ScopedTensor input(nullptr);
   novaStatus_t status{};
   input.get() =
-      create_tensor(inputShape, Float32, DEVICE_GPU, false, false, 2, &status);
+      create_tensor(inputShape, kFloat32, kDeviceGPU, false, false, 2, &status);
   ASSERT_EQ(status.err, novaSuccess) << status.message;
   ASSERT_NE(input.get().data.v, nullptr);
 

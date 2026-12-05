@@ -53,10 +53,10 @@ static inline ElementwiseWork make_elementwise_work(const Tensor *ten) {
   if (!is_allocated(ten)) {
     return work;
   }
-  if (ten->device != DEVICE_CPU) {
+  if (!device_tag_equal(ten->device, kDeviceCPU)) {
     return work;
   }
-  if (ten->dtype >= NUM_DTYPES) {
+  if (ten->dtype.tag >= NUM_DTYPES) {
     return work;
   }
   if (ten->ndims == 0 || ten->size == 0 || ten->logical_size == 0) {
@@ -131,10 +131,10 @@ static inline LayoutWork make_layout_work(const Tensor *ten, bool is_dense) {
   if (!is_allocated(ten)) {
     return work;
   }
-  if (ten->device != DEVICE_CPU) {
+  if (!device_tag_equal(ten->device, kDeviceCPU)) {
     return work;
   }
-  if (ten->dtype >= NUM_DTYPES) {
+  if (ten->dtype.tag >= NUM_DTYPES) {
     return work;
   }
   if (ten->ndims == 0 || ten->size == 0 || ten->logical_size == 0) {

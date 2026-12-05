@@ -11,14 +11,15 @@
  * Normal mode suppresses default information (e.g., @c Float32,
  * @c CPU) to reduce visual noise, though meta and GPU tensors always
  * show dtype and device.  Debug mode forces emission of all metadata
- * fields on a new line for diagnostic clarity.  Enumerated values
- * come from the precomputed string tables (@c g_dtype_string,
- * @c g_device_string).
+ * fields on a new line for diagnostic clarity.  Display strings come
+ * from the tensor's @c dtype and @c device values through their
+ * accessors, which supply canonical strings for zero-initialized
+ * values.
  *
  * @see metadata_fmt.h    Footer interface.
  * @see repr_options.h    Mode definitions.
- * @see dtype.h           DType_ enumeration.
- * @see device.h          Device_ enumeration.
+ * @see dtype.h           DType_ value and DTypeTag enumeration.
+ * @see device.h          Device_ value and DeviceTag enumeration.
  */
 
 #include <stdio.h>
@@ -28,80 +29,6 @@
 
 #include "metadata_fmt.h"
 #include "ncore/tensor.h"
-
-/**
- * @var g_dtype_string
- * @brief String table mapping @ref DType_ values to human-readable labels.
- *
- * @details
- * Indexed by @ref DType_ values (@c 0 .. @c NUM_DTYPES-1). Every
- * entry is a static string literal.
- *
- * @see dtype_string()
- */
-static const char *g_dtype_string[NUM_DTYPES] = {
-    [Float32] = "float32",
-    [Float64] = "float64",
-    [Float16] = "float16",
-    [BFloat16] = "bfloat16",
-    [Float8E4M3fn] = "float8_e4m3fn",
-    [Float8E5M2] = "float8_e5m2",
-    [Float8E8M0fnu] = "float8_e8m0fnu",
-    [Float4E2M1fn] = "float4_e2m1fn_x2",
-    [Signed8] = "int8",
-    [UnSigned8] = "uint8",
-    [QSigned8] = "qint8",
-    [QUnSigned8] = "quint8",
-    [Signed16] = "int16",
-    [UnSigned16] = "uint16",
-    [QSigned16] = "qint16",
-    [QUnSigned16] = "quint16",
-    [Signed32] = "int32",
-    [UnSigned32] = "uint32",
-    [QSigned32] = "qint32",
-    [QUnSigned32] = "quint32",
-    [Signed64] = "int64",
-    [UnSigned64] = "uint64",
-};
-
-/**
- * @var g_device_string
- * @brief String table mapping @ref Device_ values to human-readable labels.
- *
- * @see device_string()
- */
-static const char *g_device_string[3] = {
-    [DEVICE_CPU] = "cpu", [DEVICE_GPU] = "cuda", [DEVICE_META] = "meta"};
-
-/**
- * @brief Map a @ref DType_ value to its human-readable string.
- *
- * @param[in] d The data type to look up.
- *
- * @return A static string literal, or @c "unknown" if the type is
- *         out of range.
- */
-static const char *dtype_string(DType_ d) {
-  if (d >= NUM_DTYPES) {
-    return "unknown";
-  }
-  return g_dtype_string[d];
-}
-
-/**
- * @brief Map a @ref Device_ value to its human-readable string.
- *
- * @param[in] d The device to look up.
- *
- * @return A static string literal, or @c "unknown" if the device is
- *         out of range.
- */
-static const char *device_string(Device_ d) {
-  if ((int)d >= 3) {
-    return "unknown";
-  }
-  return g_device_string[d];
-}
 
 /**
  * @brief Append the metadata suffix and close the outer tensor
@@ -120,8 +47,9 @@ void metadata_fmt_append(const ReprContext *ctx, StringBuilder *sb) {
     if (ctx->is_meta) {
       sb_append(sb, ", ");
       sb_append(sb, "dtype=");
-      sb_append(sb, dtype_string(ten->dtype));
-      sb_append(sb, ", device=meta");
+      sb_append(sb, dtype_repr(ten->dtype));
+      sb_append(sb, ", device=");
+      sb_append(sb, device_repr(ten->device));
       sb_append(sb, ")");
       return;
     }
@@ -129,13 +57,14 @@ void metadata_fmt_append(const ReprContext *ctx, StringBuilder *sb) {
     if (ctx->is_gpu) {
       sb_append(sb, ", ");
       sb_append(sb, "dtype=");
-      sb_append(sb, dtype_string(ten->dtype));
-      sb_append(sb, ", device=cuda");
+      sb_append(sb, dtype_repr(ten->dtype));
+      sb_append(sb, ", device=");
+      sb_append(sb, device_repr(ten->device));
       sb_append(sb, ")");
       return;
     }
 
-    bool show_dtype = (ten->dtype != Float32);
+    bool show_dtype = !dtype_equal(ten->dtype, kFloat32);
     bool show_grad = ten->requires_grad_;
     bool show_grad_fn = ten->grad_fn_ != nullptr;
 
@@ -146,7 +75,7 @@ void metadata_fmt_append(const ReprContext *ctx, StringBuilder *sb) {
 
     sb_append(sb, ", ");
     sb_append(sb, "dtype=");
-    sb_append(sb, dtype_string(ten->dtype));
+    sb_append(sb, dtype_repr(ten->dtype));
 
     if (show_grad_fn) {
       sb_append(sb, ", ");
@@ -164,7 +93,7 @@ void metadata_fmt_append(const ReprContext *ctx, StringBuilder *sb) {
   /* Debug mode */
   sb_append(sb, ",\n       ");
   sb_append(sb, "dtype=");
-  sb_append(sb, dtype_string(ten->dtype));
+  sb_append(sb, dtype_repr(ten->dtype));
 
   sb_append(sb, ", shape=(");
   if (is_scalar(ten)) {
@@ -186,7 +115,7 @@ void metadata_fmt_append(const ReprContext *ctx, StringBuilder *sb) {
   }
 
   sb_append(sb, ", device=");
-  sb_append(sb, device_string(ten->device));
+  sb_append(sb, device_repr(ten->device));
 
   if (ten->grad_fn_ != nullptr) {
     // TODO: pass grad_fn member as string of <BackwardNode> (via C++)

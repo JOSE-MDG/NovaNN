@@ -97,9 +97,7 @@ void setBits(std::span<uint32_t, 4> regs, Reg reg, uint32_t mask) {
   regs[static_cast<std::size_t>(reg)] |= mask;
 }
 
-/**
- * @brief Builds expectations with every flag false.
- */
+/// @brief Builds expectations with every flag false.
 std::vector<FlagExpectation> allFlagsFalse() {
   /* Extent deduced; the assert below guards flag-count drift. */
   constexpr std::array fields = {
@@ -126,9 +124,7 @@ std::vector<FlagExpectation> allFlagsFalse() {
   return out;
 }
 
-/**
- * @brief Marks one flag as expected true in an expectation list.
- */
+/// @brief Marks one flag as expected true in an expectation list.
 void expectTrue(std::vector<FlagExpectation> &flags, FlagField field) {
   for (auto &[member, value] : flags) {
     if (member == field) {
@@ -138,9 +134,7 @@ void expectTrue(std::vector<FlagExpectation> &flags, FlagField field) {
   }
 }
 
-/**
- * @brief Marks several flags as expected true in an expectation list.
- */
+/// @brief Marks several flags as expected true in an expectation list.
 void expectTrue(std::vector<FlagExpectation> &flags,
                 std::initializer_list<FlagField> fields) {
   for (const auto field : fields) {
@@ -148,9 +142,7 @@ void expectTrue(std::vector<FlagExpectation> &flags,
   }
 }
 
-/**
- * @brief Builds the catalog of synthetic processors under test.
- */
+/// @brief Builds the catalog of synthetic processors under test.
 std::vector<CpuModel> buildCpuCatalog() {
   std::vector<CpuModel> cpus;
 

@@ -149,15 +149,11 @@ novaStatus_t set_num_logical_threads(uint32 threads) {
   };
 }
 
-/**
- * @brief Provenance flags mirroring the per-group counters.
- */
+/// @brief Provenance flags mirroring the per-group counters.
 static _Atomic GroupOrigin group_origin[NUM_PARALLEL_GROUPS] = {
     ThreadsOriginUnset, ThreadsOriginUnset, ThreadsOriginUnset};
 
-/**
- * @brief Display label for a group origin flag.
- */
+/// @brief Display label for a group origin flag.
 static inline const char *origin_label(GroupOrigin origin) {
   switch (origin) {
   case ThreadsOriginAuto:
@@ -196,9 +192,7 @@ DistributionKind distribution_kind_of(GroupOrigin compute_origin,
   return DistributionUnset;
 }
 
-/**
- * @brief Read the live distribution mode of the group counters.
- */
+/// @brief Read the live distribution mode of the group counters.
 DistributionKind current_distribution_kind() {
   return distribution_kind_of(
       atomic_load_explicit(&group_origin[ParallelComputeGroup],

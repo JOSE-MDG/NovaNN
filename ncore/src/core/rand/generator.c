@@ -6,9 +6,9 @@
  * Locking follows one rule: a single lock covers a whole fill or init,
  * never a single sample. User handles carry no lock and are not
  * thread-safe when shared, the two process defaults serialize through
- * their own static mutexes. Device fills run in device memory through
- * the native bridge. The host only derives the base block and advances
- * the offset on success.
+ * their own static mutexes. Each GPU ordinal owns a default stream and
+ * mutex. Device fills run in device memory through the native bridge.
+ * The host only derives the base block and advances the offset on success.
  */
 
 #include <stddef.h>
@@ -42,20 +42,24 @@ static INIT_ONCE defaults_once = INIT_ONCE_STATIC_INIT;
 #endif
 
 static MTX_T cpu_default_mtx;
-static MTX_T gpu_default_mtx;
+static MTX_T gpu_default_mtx[NCORE_COMPILE_TIME_MAX_GPUS];
 static Generator_ cpu_default = {};
-static Generator_ gpu_default = {};
+static Generator_ gpu_defaults[NCORE_COMPILE_TIME_MAX_GPUS] = {};
 
-/**
- * @brief Initialize both process defaults to the zero seed. Runs once
- * via the platform one-shot guard.
- */
+/// @brief Initialize process defaults to the zero seed.
 #ifdef __linux__
 static void init_defaults() {
   (void)mtx_init(&cpu_default_mtx, mtx_plain);
-  (void)mtx_init(&gpu_default_mtx, mtx_plain);
-  (void)generator_init(&cpu_default, Xoshiro256, DEVICE_CPU, 0, 0);
-  (void)generator_init(&gpu_default, Philox4x32, DEVICE_GPU, 0, 0);
+  (void)generator_init(&cpu_default, Xoshiro256, kDeviceCPU, 0, 0);
+  for (int32_t id = 0; id < NCORE_COMPILE_TIME_MAX_GPUS; ++id) {
+    (void)mtx_init(&gpu_default_mtx[id], mtx_plain);
+    const Device_ device = {
+        .tag = DeviceGPU,
+        .id = id,
+        .repr = nullptr,
+    };
+    (void)generator_init(&gpu_defaults[id], Philox4x32, device, 0, 0);
+  }
 }
 #elifdef _WIN64
 static BOOL CALLBACK init_defaults(PINIT_ONCE once, PVOID param, PVOID *ctx) {
@@ -63,14 +67,21 @@ static BOOL CALLBACK init_defaults(PINIT_ONCE once, PVOID param, PVOID *ctx) {
   (void)param;
   (void)ctx;
   InitializeCriticalSection(&cpu_default_mtx);
-  InitializeCriticalSection(&gpu_default_mtx);
-  (void)generator_init(&cpu_default, Xoshiro256, DEVICE_CPU, 0, 0);
-  (void)generator_init(&gpu_default, Philox4x32, DEVICE_GPU, 0, 0);
+  (void)generator_init(&cpu_default, Xoshiro256, kDeviceCPU, 0, 0);
+  for (int32_t id = 0; id < NCORE_COMPILE_TIME_MAX_GPUS; ++id) {
+    InitializeCriticalSection(&gpu_default_mtx[id]);
+    const Device_ device = {
+        .tag = DeviceGPU,
+        .id = id,
+        .repr = nullptr,
+    };
+    (void)generator_init(&gpu_defaults[id], Philox4x32, device, 0, 0);
+  }
   return TRUE;
 }
 #endif
 
-/** Runs init_defaults once per platform. */
+/// Runs init_defaults once per platform.
 static void ensure_defaults() {
 #ifdef __linux__
   call_once(&defaults_once, init_defaults);
@@ -100,9 +111,7 @@ static inline void lane_cache_drop(Generator_ *gen, uint32_t count) {
   }
 }
 
-/**
- * @brief Reports success with the module standard message.
- */
+/// @brief Reports success with the module standard message.
 static inline novaStatus_t ok() {
   return (novaStatus_t){
       .err = novaSuccess,
@@ -148,15 +157,73 @@ static inline bool fill_demand_ok(Generator_ *gen, const void *out, size_t n,
     *st = ok();
     return false;
   }
-  if (gen->device != DEVICE_CPU && gen->device != DEVICE_GPU) {
+  if (!device_tag_equal(gen->device, kDeviceCPU) &&
+      !device_tag_equal(gen->device, kDeviceGPU)) {
     *st = (novaStatus_t){
         .err = novaInvalidDevice,
-        .message = "Unknown placement for a fill. Fills use DEVICE_CPU or "
-                   "device memory.\n",
+        .message = "Unknown placement for a fill. Fills use cpu or gpu "
+                   "memory.\n",
+    };
+    return false;
+  }
+  if (device_tag_equal(gen->device, kDeviceGPU) &&
+      (gen->device.id < 0 || gen->device.id >= NCORE_COMPILE_TIME_MAX_GPUS)) {
+    *st = (novaStatus_t){
+        .err = novaInvalidDeviceId,
+        .message = "A GPU generator must name a concrete ordinal within the "
+                   "executable limit.\n",
     };
     return false;
   }
   return true;
+}
+
+/**
+ * @brief Resolves a generator placement to a concrete device value.
+ *
+ * @param[in,out] device Placement to normalize.
+ * @return @c novaSuccess when the placement is valid.
+ */
+static inline novaStatus_t resolve_generator_device(Device_ *device) {
+  if (device == nullptr) {
+    return (novaStatus_t){
+        .err = novaInvalidPointer,
+        .message = "Resolving a generator placement needs a live value.\n",
+    };
+  }
+  if (device_tag_equal(*device, kDeviceCPU)) {
+    device->id = 0;
+    return ok();
+  }
+  if (!device_tag_equal(*device, kDeviceGPU)) {
+    return (novaStatus_t){
+        .err = novaInvalidDevice,
+        .message = "Unknown placement for a generator handle. Use cpu or "
+                   "gpu.\n",
+    };
+  }
+  if (device->id < -1) {
+    return (novaStatus_t){
+        .err = novaInvalidDeviceId,
+        .message = "Only -1 is a valid GPU device sentinel.\n",
+    };
+  }
+  if (device->id == -1) {
+    device->id = get_device_id();
+    if (device->id < 0) {
+      return (novaStatus_t){
+          .err = novaDeviceNotAvailable,
+          .message = "The current GPU ordinal could not be resolved.\n",
+      };
+    }
+  }
+  if (device->id >= NCORE_COMPILE_TIME_MAX_GPUS) {
+    return (novaStatus_t){
+        .err = novaInvalidDeviceId,
+        .message = "The generator ordinal exceeds the executable limit.\n",
+    };
+  }
+  return ok();
 }
 
 novaStatus_t generator_init(Generator_ *gen, RngEngine engine, Device_ device,
@@ -173,19 +240,25 @@ novaStatus_t generator_init(Generator_ *gen, RngEngine engine, Device_ device,
         .message = "Unknown engine. Use Philox4x32 or Xoshiro256.\n",
     };
   }
-  if (engine == Xoshiro256 && device == DEVICE_GPU) {
+  if (engine == Xoshiro256 && device_tag_equal(device, kDeviceGPU)) {
     return (novaStatus_t){
         .err = novaInvalidValue,
         .message = "Xoshiro owns no device fill path. Philox4x32 backs "
                    "GPU streams.\n",
     };
   }
-  if (device != DEVICE_CPU && device != DEVICE_GPU) {
+  if (!device_tag_equal(device, kDeviceCPU) &&
+      !device_tag_equal(device, kDeviceGPU)) {
     return (novaStatus_t){
         .err = novaInvalidDevice,
         .message = "Unknown placement for a generator handle. Use "
-                   "DEVICE_CPU or DEVICE_GPU.\n",
+                   "cpu or gpu.\n",
     };
+  }
+
+  auto resolved = resolve_generator_device(&device);
+  if (resolved.err != novaSuccess) {
+    return resolved;
   }
 
   Generator_ tmp = {};
@@ -219,7 +292,7 @@ novaStatus_t generator_fill_u64(Generator_ *gen, uint64_t *out, size_t n) {
           &st)) {
     return st;
   }
-  if (gen->device == DEVICE_GPU) {
+  if (device_tag_equal(gen->device, kDeviceGPU)) {
     if (gen->engine != Philox4x32) {
       return (novaStatus_t){
           .err = novaInvalidValue,
@@ -246,7 +319,7 @@ novaStatus_t generator_fill_u64(Generator_ *gen, uint64_t *out, size_t n) {
       const uint32_t leftover = (uint32_t)((4U * blocks) - (2U * fresh));
 
       if (pair_pending) {
-        auto staged = transfer_to(DEVICE_CPU, DEVICE_GPU, &pair, out,
+        auto staged = transfer_to(kDeviceCPU, gen->device, &pair, out,
                                   sizeof(uint64_t), false);
         if (staged.err != novaSuccess) {
           return staged;
@@ -254,7 +327,7 @@ novaStatus_t generator_fill_u64(Generator_ *gen, uint64_t *out, size_t n) {
       }
       auto launched =
           launchRngFillU64Kernel(gen->state.philox.key, gen->state.philox.ctr,
-                                 out + (n - fresh), fresh);
+                                 out + (n - fresh), fresh, gen->device.id);
       if (launched.err != novaSuccess) {
         return launched;
       }
@@ -268,7 +341,7 @@ novaStatus_t generator_fill_u64(Generator_ *gen, uint64_t *out, size_t n) {
         gen->state.philox.ctr[c] = next[c];
       }
     } else {
-      auto staged = transfer_to(DEVICE_CPU, DEVICE_GPU, &pair, out,
+      auto staged = transfer_to(kDeviceCPU, gen->device, &pair, out,
                                 sizeof(uint64_t), false);
       if (staged.err != novaSuccess) {
         return staged;
@@ -346,7 +419,7 @@ novaStatus_t generator_fill_u32(Generator_ *gen, uint32_t *out, size_t n) {
           &st)) {
     return st;
   }
-  if (gen->device == DEVICE_GPU) {
+  if (device_tag_equal(gen->device, kDeviceGPU)) {
     if (gen->engine != Philox4x32) {
       return (novaStatus_t){
           .err = novaInvalidValue,
@@ -366,14 +439,15 @@ novaStatus_t generator_fill_u32(Generator_ *gen, uint32_t *out, size_t n) {
       const uint32_t leftover = (uint32_t)((4U * blocks) - fresh);
 
       if (take > 0U) {
-        auto staged = transfer_to(DEVICE_CPU, DEVICE_GPU, gen->lane_cache, out,
+        auto staged = transfer_to(kDeviceCPU, gen->device, gen->lane_cache, out,
                                   take * sizeof(uint32_t), false);
         if (staged.err != novaSuccess) {
           return staged;
         }
       }
-      auto launched = launchRngFillU32Kernel(
-          gen->state.philox.key, gen->state.philox.ctr, out + take, fresh);
+      auto launched =
+          launchRngFillU32Kernel(gen->state.philox.key, gen->state.philox.ctr,
+                                 out + take, fresh, gen->device.id);
       if (launched.err != novaSuccess) {
         return launched;
       }
@@ -390,7 +464,7 @@ novaStatus_t generator_fill_u32(Generator_ *gen, uint32_t *out, size_t n) {
         gen->state.philox.ctr[c] = next[c];
       }
     } else {
-      auto staged = transfer_to(DEVICE_CPU, DEVICE_GPU, gen->lane_cache, out,
+      auto staged = transfer_to(kDeviceCPU, gen->device, gen->lane_cache, out,
                                 take * sizeof(uint32_t), false);
       if (staged.err != novaSuccess) {
         return staged;
@@ -497,7 +571,7 @@ static inline novaStatus_t stream_at_prepare(const Generator_ *gen,
                    "null.\n",
     };
   }
-  if (gen->device != DEVICE_CPU) {
+  if (!device_tag_equal(gen->device, kDeviceCPU)) {
     return (novaStatus_t){
         .err = novaInvalidDevice,
         .message = "Stream positioning only splits CPU fills.\n",
@@ -755,18 +829,15 @@ novaStatus_t default_generator(Device_ device, Generator_ *gen) {
         .message = "Copying the default needs a live handle. Got null.\n",
     };
   }
-  if (device != DEVICE_CPU && device != DEVICE_GPU) {
-    return (novaStatus_t){
-        .err = novaInvalidDevice,
-        .message = "No default generator exists for this placement. Use "
-                   "DEVICE_CPU or DEVICE_GPU.\n",
-    };
+  auto resolved = resolve_generator_device(&device);
+  if (resolved.err != novaSuccess) {
+    return resolved;
   }
   ensure_defaults();
-  if (device == DEVICE_GPU) {
-    MTX_LOCK(&gpu_default_mtx);
-    *gen = gpu_default;
-    MTX_UNLOCK(&gpu_default_mtx);
+  if (device_tag_equal(device, kDeviceGPU)) {
+    MTX_LOCK(&gpu_default_mtx[device.id]);
+    *gen = gpu_defaults[device.id];
+    MTX_UNLOCK(&gpu_default_mtx[device.id]);
   } else {
     MTX_LOCK(&cpu_default_mtx);
     *gen = cpu_default;
@@ -783,21 +854,18 @@ novaStatus_t default_generator_lease(Device_ device,
         .message = "Leasing a default needs a live lease slot. Got null.\n",
     };
   }
-  if (device != DEVICE_CPU && device != DEVICE_GPU) {
-    return (novaStatus_t){
-        .err = novaInvalidDevice,
-        .message = "No default generator exists for this placement. Use "
-                   "DEVICE_CPU or DEVICE_GPU.\n",
-    };
+  auto resolved = resolve_generator_device(&device);
+  if (resolved.err != novaSuccess) {
+    return resolved;
   }
   ensure_defaults();
   lease->device = device;
-  if (device == DEVICE_CPU) {
+  if (device_tag_equal(device, kDeviceCPU)) {
     MTX_LOCK(&cpu_default_mtx);
     lease->gen = &cpu_default;
   } else {
-    MTX_LOCK(&gpu_default_mtx);
-    lease->gen = &gpu_default;
+    MTX_LOCK(&gpu_default_mtx[device.id]);
+    lease->gen = &gpu_defaults[device.id];
   }
   return ok();
 }
@@ -812,15 +880,17 @@ novaStatus_t default_generator_return(DefaultGeneratorLease *lease) {
   if (lease->gen == nullptr) {
     return ok();
   }
-  if (lease->device == DEVICE_CPU) {
+  if (device_tag_equal(lease->device, kDeviceCPU)) {
     MTX_UNLOCK(&cpu_default_mtx);
-  } else if (lease->device == DEVICE_GPU) {
-    MTX_UNLOCK(&gpu_default_mtx);
+  } else if (device_tag_equal(lease->device, kDeviceGPU) &&
+             lease->device.id >= 0 &&
+             lease->device.id < NCORE_COMPILE_TIME_MAX_GPUS) {
+    MTX_UNLOCK(&gpu_default_mtx[lease->device.id]);
   } else {
     lease->gen = nullptr;
     return (novaStatus_t){
         .err = novaInvalidDevice,
-        .message = "A lease can only cover DEVICE_CPU or DEVICE_GPU.\n",
+        .message = "A lease can only cover cpu or gpu.\n",
     };
   }
   lease->gen = nullptr;
@@ -828,17 +898,38 @@ novaStatus_t default_generator_return(DefaultGeneratorLease *lease) {
 }
 
 novaStatus_t manual_seed(uint64_t seed) {
-  ensure_defaults();
-  MTX_LOCK(&cpu_default_mtx);
-  MTX_LOCK(&gpu_default_mtx);
-  auto cpu = generator_init(&cpu_default, Xoshiro256, DEVICE_CPU, seed, 0);
-  auto gpu = generator_init(&gpu_default, Philox4x32, DEVICE_GPU, seed, 0);
-  MTX_UNLOCK(&gpu_default_mtx);
-  MTX_UNLOCK(&cpu_default_mtx);
+  Generator_ next_cpu = {};
+  Generator_ next_gpu[NCORE_COMPILE_TIME_MAX_GPUS] = {};
+  auto cpu = generator_init(&next_cpu, Xoshiro256, kDeviceCPU, seed, 0);
   if (cpu.err != novaSuccess) {
     return cpu;
   }
-  return gpu;
+  for (int32_t id = 0; id < NCORE_COMPILE_TIME_MAX_GPUS; ++id) {
+    const Device_ device = {
+        .tag = DeviceGPU,
+        .id = id,
+        .repr = nullptr,
+    };
+    auto gpu = generator_init(&next_gpu[id], Philox4x32, device, seed, 0);
+    if (gpu.err != novaSuccess) {
+      return gpu;
+    }
+  }
+
+  ensure_defaults();
+  MTX_LOCK(&cpu_default_mtx);
+  for (int32_t id = 0; id < NCORE_COMPILE_TIME_MAX_GPUS; ++id) {
+    MTX_LOCK(&gpu_default_mtx[id]);
+  }
+  cpu_default = next_cpu;
+  for (int32_t id = 0; id < NCORE_COMPILE_TIME_MAX_GPUS; ++id) {
+    gpu_defaults[id] = next_gpu[id];
+  }
+  for (int32_t id = NCORE_COMPILE_TIME_MAX_GPUS - 1; id >= 0; --id) {
+    MTX_UNLOCK(&gpu_default_mtx[id]);
+  }
+  MTX_UNLOCK(&cpu_default_mtx);
+  return ok();
 }
 
 /**
@@ -853,7 +944,8 @@ novaStatus_t manual_seed(uint64_t seed) {
  *         or for a placement without a default generator.
  */
 static inline novaStatus_t default_fill_check(Device_ device, const void *out,
-                                              size_t n) {
+                                              size_t n,
+                                              Device_ *resolved_device) {
   if (out == nullptr && n > 0) {
     return (novaStatus_t){
         .err = novaInvalidPointer,
@@ -861,26 +953,46 @@ static inline novaStatus_t default_fill_check(Device_ device, const void *out,
                    "for n values.\n",
     };
   }
-  if (device != DEVICE_CPU && device != DEVICE_GPU) {
+  if (!device_tag_equal(device, kDeviceCPU) &&
+      !device_tag_equal(device, kDeviceGPU)) {
     return (novaStatus_t){
         .err = novaInvalidDevice,
         .message = "No default generator exists for this placement. Use "
-                   "DEVICE_CPU or DEVICE_GPU.\n",
+                   "cpu or gpu.\n",
+    };
+  }
+  if (n == 0) {
+    *resolved_device = device;
+    return ok();
+  }
+  auto resolved = resolve_generator_device(&device);
+  if (resolved.err != novaSuccess) {
+    return resolved;
+  }
+  *resolved_device = device;
+  if (device_tag_equal(device, kDeviceGPU) && device.id >= get_device_count()) {
+    return (novaStatus_t){
+        .err = novaInvalidDeviceId,
+        .message = "The default generator ordinal is not available.\n",
     };
   }
   return ok();
 }
 
 novaStatus_t default_fill_u32(Device_ device, uint32_t *out, size_t n) {
-  auto checked = default_fill_check(device, out, n);
+  Device_ resolved_device = {};
+  auto checked = default_fill_check(device, out, n, &resolved_device);
   if (checked.err != novaSuccess) {
     return checked;
   }
+  if (n == 0) {
+    return ok();
+  }
   ensure_defaults();
-  if (device == DEVICE_GPU) {
-    MTX_LOCK(&gpu_default_mtx);
-    auto filled = generator_fill_u32(&gpu_default, out, n);
-    MTX_UNLOCK(&gpu_default_mtx);
+  if (device_tag_equal(resolved_device, kDeviceGPU)) {
+    MTX_LOCK(&gpu_default_mtx[resolved_device.id]);
+    auto filled = generator_fill_u32(&gpu_defaults[resolved_device.id], out, n);
+    MTX_UNLOCK(&gpu_default_mtx[resolved_device.id]);
     return filled;
   }
   MTX_LOCK(&cpu_default_mtx);
@@ -890,15 +1002,19 @@ novaStatus_t default_fill_u32(Device_ device, uint32_t *out, size_t n) {
 }
 
 novaStatus_t default_fill_u64(Device_ device, uint64_t *out, size_t n) {
-  auto checked = default_fill_check(device, out, n);
+  Device_ resolved_device = {};
+  auto checked = default_fill_check(device, out, n, &resolved_device);
   if (checked.err != novaSuccess) {
     return checked;
   }
+  if (n == 0) {
+    return ok();
+  }
   ensure_defaults();
-  if (device == DEVICE_GPU) {
-    MTX_LOCK(&gpu_default_mtx);
-    auto filled = generator_fill_u64(&gpu_default, out, n);
-    MTX_UNLOCK(&gpu_default_mtx);
+  if (device_tag_equal(resolved_device, kDeviceGPU)) {
+    MTX_LOCK(&gpu_default_mtx[resolved_device.id]);
+    auto filled = generator_fill_u64(&gpu_defaults[resolved_device.id], out, n);
+    MTX_UNLOCK(&gpu_default_mtx[resolved_device.id]);
     return filled;
   }
   MTX_LOCK(&cpu_default_mtx);

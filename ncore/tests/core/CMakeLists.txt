@@ -26,6 +26,7 @@ if(TEST_SOURCES)
 
     target_include_directories(ncore_core_tests
         PUBLIC $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/ncore/include>
+        PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
         PRIVATE ${CMAKE_BINARY_DIR}
     )

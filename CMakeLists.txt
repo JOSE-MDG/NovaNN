@@ -40,6 +40,7 @@ Invalid combinations are rejected at configure time with a fatal error.
 #]=======================================================================]
 option(USE_CUDA "Compile with NVIDIA CUDA support" OFF)
 option(USE_HIP "Compile with AMD HIP/ROCm support" OFF)
+set(NCORE_MAX_GPUS 16 CACHE STRING "Maximum number of GPU ordinals usable in one process.")
 
 # The vcpkg toolchain file loads during project() and reads
 # VCPKG_MANIFEST_FEATURES at that point, so the mapping has to happen

@@ -49,6 +49,17 @@ static inline novaStatus_t statusWithRollbackFailure(novaStatus_t original,
   return {.err = original.err, .message = buffer.data()};
 }
 
+/// @brief Preserve an operation error when restoring the runtime device fails.
+static inline novaStatus_t
+statusWithSecondaryFailure(novaStatus_t original, novaError_t secondary_error,
+                           const char *phase) {
+  static thread_local std::array<char, 512> buffer;
+  snprintf(buffer.data(), sizeof(buffer), "%sSecondary failure during %s: %s\n",
+           original.message != nullptr ? original.message : "", phase,
+           nova_get_error_msg(secondary_error, nullptr));
+  return {.err = original.err, .message = buffer.data()};
+}
+
 #if defined(NOVA_HAS_CUDA) && __has_include(<cuda_runtime_api.h>)
 
 #include <cuda_runtime_api.h>
@@ -241,8 +252,14 @@ static inline novaStatus_t withDeviceId(std::int32_t device_id,
   novaStatus_t status = operation();
   if (changed) {
     const cudaError_t restoreError = cudaSetDevice(previousDevice);
-    if (restoreError != cudaSuccess && status.err == novaSuccess) {
-      status = mapError2Status(restoreError);
+    if (restoreError != cudaSuccess) {
+      const novaStatus_t restoreStatus = mapError2Status(restoreError);
+      if (status.err != novaSuccess) {
+        return statusWithSecondaryFailure(
+            status, restoreStatus.err,
+            "restoring the calling thread's CUDA device");
+      }
+      return restoreStatus;
     }
   }
   return status;
@@ -507,8 +524,14 @@ static inline novaStatus_t withDeviceId(std::int32_t device_id,
   novaStatus_t status = operation();
   if (changed) {
     const hipError_t restoreError = hipSetDevice(previousDevice);
-    if (restoreError != hipSuccess && status.err == novaSuccess) {
-      status = mapError2Status(restoreError);
+    if (restoreError != hipSuccess) {
+      const novaStatus_t restoreStatus = mapError2Status(restoreError);
+      if (status.err != novaSuccess) {
+        return statusWithSecondaryFailure(
+            status, restoreStatus.err,
+            "restoring the calling thread's HIP device");
+      }
+      return restoreStatus;
     }
   }
   return status;

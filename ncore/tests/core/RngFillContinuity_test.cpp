@@ -33,13 +33,13 @@ constexpr uint64_t kSeed = 42;
 
 TEST(RngFillContinuity, PhiloxU32SplitFillsMatchWholeFill) {
   Generator_ whole = {};
-  expectOk(generator_init(&whole, Philox4x32, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&whole, Philox4x32, kDeviceCPU, kSeed, 0),
            "whole init");
   uint32_t wholeOut[10] = {};
   expectOk(generator_fill_u32(&whole, wholeOut, 10), "whole fill");
 
   Generator_ split = {};
-  expectOk(generator_init(&split, Philox4x32, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&split, Philox4x32, kDeviceCPU, kSeed, 0),
            "split init");
   uint32_t splitOut[10] = {};
   expectOk(generator_fill_u32(&split, splitOut, 5), "split fill a");
@@ -51,13 +51,13 @@ TEST(RngFillContinuity, PhiloxU32SplitFillsMatchWholeFill) {
 
 TEST(RngFillContinuity, PhiloxU64SplitFillsMatchWholeFill) {
   Generator_ whole = {};
-  expectOk(generator_init(&whole, Philox4x32, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&whole, Philox4x32, kDeviceCPU, kSeed, 0),
            "whole init");
   uint64_t wholeOut[10] = {};
   expectOk(generator_fill_u64(&whole, wholeOut, 10), "whole fill");
 
   Generator_ split = {};
-  expectOk(generator_init(&split, Philox4x32, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&split, Philox4x32, kDeviceCPU, kSeed, 0),
            "split init");
   uint64_t splitOut[10] = {};
   expectOk(generator_fill_u64(&split, splitOut, 5), "split fill a");
@@ -69,13 +69,13 @@ TEST(RngFillContinuity, PhiloxU64SplitFillsMatchWholeFill) {
 
 TEST(RngFillContinuity, XoshiroU32OddSplitFillsMatchWholeFill) {
   Generator_ whole = {};
-  expectOk(generator_init(&whole, Xoshiro256, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&whole, Xoshiro256, kDeviceCPU, kSeed, 0),
            "whole init");
   uint32_t wholeOut[9] = {};
   expectOk(generator_fill_u32(&whole, wholeOut, 9), "whole fill");
 
   Generator_ split = {};
-  expectOk(generator_init(&split, Xoshiro256, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&split, Xoshiro256, kDeviceCPU, kSeed, 0),
            "split init");
   uint32_t splitOut[9] = {};
   expectOk(generator_fill_u32(&split, splitOut, 5), "split fill a");
@@ -87,13 +87,13 @@ TEST(RngFillContinuity, XoshiroU32OddSplitFillsMatchWholeFill) {
 
 TEST(RngFillContinuity, XoshiroU32WholeThenOddSplitMatchWholeFill) {
   Generator_ whole = {};
-  expectOk(generator_init(&whole, Xoshiro256, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&whole, Xoshiro256, kDeviceCPU, kSeed, 0),
            "whole init");
   uint32_t wholeOut[11] = {};
   expectOk(generator_fill_u32(&whole, wholeOut, 11), "whole fill");
 
   Generator_ split = {};
-  expectOk(generator_init(&split, Xoshiro256, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&split, Xoshiro256, kDeviceCPU, kSeed, 0),
            "split init");
   uint32_t splitOut[11] = {};
   expectOk(generator_fill_u32(&split, splitOut, 5), "split odd fill");
@@ -105,13 +105,13 @@ TEST(RngFillContinuity, XoshiroU32WholeThenOddSplitMatchWholeFill) {
 
 TEST(RngFillContinuity, PhiloxU64OddTailCarriesAcrossSplits) {
   Generator_ whole = {};
-  expectOk(generator_init(&whole, Philox4x32, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&whole, Philox4x32, kDeviceCPU, kSeed, 0),
            "whole init");
   uint64_t wholeOut[13] = {};
   expectOk(generator_fill_u64(&whole, wholeOut, 13), "whole fill");
 
   Generator_ split = {};
-  expectOk(generator_init(&split, Philox4x32, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&split, Philox4x32, kDeviceCPU, kSeed, 0),
            "split init");
   uint64_t splitOut[13] = {};
   expectOk(generator_fill_u64(&split, splitOut, 5), "split fill a");
@@ -126,13 +126,13 @@ TEST(RngFillContinuity, PhiloxU32LargeSplitFillsMatchWholeFill) {
   constexpr size_t kSplitA = 98305;
 
   Generator_ whole = {};
-  expectOk(generator_init(&whole, Philox4x32, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&whole, Philox4x32, kDeviceCPU, kSeed, 0),
            "whole init");
   std::vector<uint32_t> wholeOut(kWhole);
   expectOk(generator_fill_u32(&whole, wholeOut.data(), kWhole), "whole fill");
 
   Generator_ split = {};
-  expectOk(generator_init(&split, Philox4x32, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&split, Philox4x32, kDeviceCPU, kSeed, 0),
            "split init");
   std::vector<uint32_t> splitOut(kWhole);
   expectOk(generator_fill_u32(&split, splitOut.data(), kSplitA),
@@ -151,13 +151,13 @@ TEST(RngFillContinuity, PhiloxU64LargeSplitFillsMatchWholeFill) {
   constexpr size_t kSplitA = 65536;
 
   Generator_ whole = {};
-  expectOk(generator_init(&whole, Philox4x32, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&whole, Philox4x32, kDeviceCPU, kSeed, 0),
            "whole init");
   std::vector<uint64_t> wholeOut(kWhole);
   expectOk(generator_fill_u64(&whole, wholeOut.data(), kWhole), "whole fill");
 
   Generator_ split = {};
-  expectOk(generator_init(&split, Philox4x32, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&split, Philox4x32, kDeviceCPU, kSeed, 0),
            "split init");
   std::vector<uint64_t> splitOut(kWhole);
   expectOk(generator_fill_u64(&split, splitOut.data(), kSplitA),
@@ -176,20 +176,20 @@ TEST(RngFillContinuity, GpuPhiloxU32SplitFillsMatchWholeFill) {
   constexpr size_t kN = 11;
 
   Generator_ whole = {};
-  expectOk(generator_init(&whole, Philox4x32, DEVICE_CPU, kSeed, 4),
+  expectOk(generator_init(&whole, Philox4x32, kDeviceCPU, kSeed, 4),
            "whole init");
   uint32_t wholeOut[kN] = {};
   expectOk(generator_fill_u32(&whole, wholeOut, kN), "whole fill");
 
   Generator_ split = {};
-  expectOk(generator_init(&split, Philox4x32, DEVICE_GPU, kSeed, 4),
+  expectOk(generator_init(&split, Philox4x32, kDeviceGPU, kSeed, 4),
            "split init");
 
   const std::vector<size_t> shape{kN};
   novaStatus_t st{};
-  TensorCXX dev(shape, DType_::UnSigned32, DEVICE_GPU, false, false, &st);
+  TensorCXX dev(shape, kUnSigned32, kDeviceGPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << (st.message != nullptr ? st.message : "");
-  TensorCXX home(shape, DType_::UnSigned32, DEVICE_CPU, false, false, &st);
+  TensorCXX home(shape, kUnSigned32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << (st.message != nullptr ? st.message : "");
   uint32_t *devPtr = dev.mutableCTensor().data.u32;
 
@@ -209,20 +209,20 @@ TEST(RngFillContinuity, GpuPhiloxU64SplitFillsMatchWholeFill) {
   constexpr size_t kN = 5;
 
   Generator_ whole = {};
-  expectOk(generator_init(&whole, Philox4x32, DEVICE_CPU, kSeed, 4),
+  expectOk(generator_init(&whole, Philox4x32, kDeviceCPU, kSeed, 4),
            "whole init");
   uint64_t wholeOut[kN] = {};
   expectOk(generator_fill_u64(&whole, wholeOut, kN), "whole fill");
 
   Generator_ split = {};
-  expectOk(generator_init(&split, Philox4x32, DEVICE_GPU, kSeed, 4),
+  expectOk(generator_init(&split, Philox4x32, kDeviceGPU, kSeed, 4),
            "split init");
 
   const std::vector<size_t> shape{kN};
   novaStatus_t st{};
-  TensorCXX dev(shape, DType_::UnSigned64, DEVICE_GPU, false, false, &st);
+  TensorCXX dev(shape, kUnSigned64, kDeviceGPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << (st.message != nullptr ? st.message : "");
-  TensorCXX home(shape, DType_::UnSigned64, DEVICE_CPU, false, false, &st);
+  TensorCXX home(shape, kUnSigned64, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << (st.message != nullptr ? st.message : "");
   uint64_t *devPtr = dev.mutableCTensor().data.u64;
 
@@ -239,13 +239,13 @@ TEST(RngFillContinuity, GpuPhiloxU64SplitFillsMatchWholeFill) {
 
 TEST(RngFillContinuity, XoshiroU64SplitFillsMatchWholeFill) {
   Generator_ whole = {};
-  expectOk(generator_init(&whole, Xoshiro256, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&whole, Xoshiro256, kDeviceCPU, kSeed, 0),
            "whole init");
   uint64_t wholeOut[9] = {};
   expectOk(generator_fill_u64(&whole, wholeOut, 9), "whole fill");
 
   Generator_ split = {};
-  expectOk(generator_init(&split, Xoshiro256, DEVICE_CPU, kSeed, 0),
+  expectOk(generator_init(&split, Xoshiro256, kDeviceCPU, kSeed, 0),
            "split init");
   uint64_t splitOut[9] = {};
   expectOk(generator_fill_u64(&split, splitOut, 5), "split odd fill");

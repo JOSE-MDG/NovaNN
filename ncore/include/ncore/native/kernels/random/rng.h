@@ -51,7 +51,15 @@ extern "C" {
  */
 novaStatus_t launchRngFillU64Kernel(const uint32_t key[2],
                                     const uint32_t base_ctr[4], uint64_t *dst,
-                                    size_t n);
+                                    size_t n
+#ifdef __cplusplus
+                                    ,
+                                    int32_t device_id = 0
+#else
+                                    ,
+                                    int32_t device_id
+#endif
+);
 
 /**
  * @brief Fill device memory with 32-bit Philox draws.
@@ -77,7 +85,15 @@ novaStatus_t launchRngFillU64Kernel(const uint32_t key[2],
  */
 novaStatus_t launchRngFillU32Kernel(const uint32_t key[2],
                                     const uint32_t base_ctr[4], uint32_t *dst,
-                                    size_t n);
+                                    size_t n
+#ifdef __cplusplus
+                                    ,
+                                    int32_t device_id = 0
+#else
+                                    ,
+                                    int32_t device_id
+#endif
+);
 
 #ifdef __cplusplus
 }

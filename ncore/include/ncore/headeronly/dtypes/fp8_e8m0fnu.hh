@@ -96,9 +96,7 @@ struct alignas(1) Float8_e8m0fnu {
   /// Returns a default-constructed @ref from_bits_t.
   NCORE_HOST_DEVICE static constexpr from_bits_t from_bits() { return {}; }
 
-  /**
-   * @brief Default constructor. Left uninitialized for performance.
-   */
+  /// @brief Default constructor. Left uninitialized for performance.
   Float8_e8m0fnu() = default;
 
   /**
@@ -124,9 +122,7 @@ struct alignas(1) Float8_e8m0fnu {
    */
   inline NCORE_HOST_DEVICE operator float() const;
 
-  /**
-   * @brief Checks whether this value encodes NaN (pattern @c 0xFF).
-   */
+  /// @brief Checks whether this value encodes NaN (pattern @c 0xFF).
   [[nodiscard]] inline NCORE_HOST_DEVICE bool isnan() const;
 };
 

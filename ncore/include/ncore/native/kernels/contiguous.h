@@ -49,6 +49,7 @@ extern "C" {
  *         status when no backend can run.
  *
  * @pre  @p src and @p dst must be valid tensors.
+ * @pre  @p src and @p dst must have the same device tag and ordinal.
  * @post On success, @p dst holds a contiguous copy of @p src.
  */
 novaStatus_t launchContiguousKernel(const Tensor *restrict src,

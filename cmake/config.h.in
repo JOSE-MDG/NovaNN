@@ -20,6 +20,9 @@
 #define VERSION_MINOR @PROJECT_VERSION_MINOR@
 #define VERSION_PATCH @PROJECT_VERSION_PATCH@
 
+/* Maximum number of GPU ordinals usable in one process */
+#define NCORE_MAX_GPUS @NCORE_MAX_GPUS@
+
 /* SIMD capabilities detected at build time */
 #cmakedefine01 HAS_SSE4_2
 #cmakedefine01 HAS_AVX

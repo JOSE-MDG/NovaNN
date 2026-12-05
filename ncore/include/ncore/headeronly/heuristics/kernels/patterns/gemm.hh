@@ -96,8 +96,8 @@ struct GemmTuningTable {
  */
 struct GemmParams : LaunchParamsBase {
   uint64_t M = 0, N = 0, K = 0;              ///< Matrix dimensions.
-  DType_ inputDtype = Float32;               ///< Input element type.
-  DType_ accumDtype = Float32;               ///< Accumulator type.
+  DType_ inputDtype = kFloat32;              ///< Input element type.
+  DType_ accumDtype = kFloat32;              ///< Accumulator type.
   bool aRowMajor = false, bRowMajor = false; ///< Input layouts.
   Epilogue epilogue;                         ///< Fused post work.
   uint8_t numStages = 0;                     ///< Pipeline stages, 0 for Auto.
@@ -161,8 +161,9 @@ inline const GemmTuningEntry *gemmTableHit(const GemmParams &p) noexcept {
   const uint64_t mb = nextPow2(p.M);
   const uint64_t nb = nextPow2(p.N);
   const uint64_t kb = nextPow2(p.K);
-  const uint32_t wantDtype = foldDtypeTag(static_cast<uint64_t>(p.inputDtype),
-                                          static_cast<uint64_t>(p.accumDtype));
+  const uint32_t wantDtype =
+      foldDtypeTag(static_cast<uint64_t>(p.inputDtype.tag),
+                   static_cast<uint64_t>(p.accumDtype.tag));
   const uint32_t wantArch = p.device.archVersion;
   for (uint32_t i = 0; i < p.tuningTable->numEntries; ++i) {
     const GemmTuningEntry &e = p.tuningTable->entries[i];
@@ -193,8 +194,9 @@ inline uint64_t fastComputeFlops(const GemmParams &p) noexcept {
 
 /// Bytes moved for both operands and the output tile.
 inline uint64_t fastTrafficBytes(const GemmParams &p) noexcept {
-  const uint64_t bytes = p.inputDtype == Float64 || p.inputDtype == Signed64 ||
-                                 p.inputDtype == UnSigned64
+  const uint64_t bytes = p.inputDtype == kFloat64 ||
+                                 p.inputDtype == kSigned64 ||
+                                 p.inputDtype == kUnSigned64
                              ? 8U
                              : 4U;
   const uint64_t elems = detail::satAdd(
@@ -208,9 +210,7 @@ inline bool fastProvenCoalesced(const GemmParams &p) noexcept {
   return p.aRowMajor && p.bRowMajor;
 }
 
-/**
- * @brief True for tiny shapes with a trivial epilogue.
- */
+/// @brief True for tiny shapes with a trivial epilogue.
 inline bool coversGemmFast(const GemmParams &p) noexcept {
   if (p.M == 0 || p.N == 0 || p.K == 0) {
     return true;
@@ -219,9 +219,7 @@ inline bool coversGemmFast(const GemmParams &p) noexcept {
          p.K <= GEMM_FAST_MAX_DIM && detail::gemmEpilogueTrivial(p.epilogue);
 }
 
-/**
- * @brief Fixed 16-cubed tile, block per tile.
- */
+/// @brief Fixed 16-cubed tile, block per tile.
 inline LaunchConfig resolveGemmFast(const GemmParams &p) noexcept {
   if (p.M == 0 || p.N == 0 || p.K == 0) {
     return LaunchConfig{};
@@ -318,9 +316,9 @@ inline GemmPlan resolveGemmFullPlan(const GemmParams &p) noexcept {
   // A measured row already carries the footprint that produced it, so only
   // the analytic path needs a pipeline budget added to the kernel facts.
   if (hit == nullptr && stages != 0U) {
-    const uint64_t bytes = p.inputDtype == Float64 ||
-                                   p.inputDtype == Signed64 ||
-                                   p.inputDtype == UnSigned64
+    const uint64_t bytes = p.inputDtype == kFloat64 ||
+                                   p.inputDtype == kSigned64 ||
+                                   p.inputDtype == kUnSigned64
                                ? 8U
                                : 4U;
     staged.dynSmemPerBlock = detail::satAdd(
@@ -391,9 +389,7 @@ inline GemmPlan resolveGemmFullPlan(const GemmParams &p) noexcept {
   return plan;
 }
 
-/**
- * @brief GEMM geometry reduced to its grid/block pair.
- */
+/// @brief GEMM geometry reduced to its grid/block pair.
 inline LaunchConfig resolveGemm(const GemmParams &p) noexcept {
   return resolveGemmFullPlan(p).config;
 }

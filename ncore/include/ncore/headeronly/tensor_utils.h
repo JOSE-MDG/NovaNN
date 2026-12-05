@@ -314,8 +314,8 @@ compute_coords_from_linear_index_(size_t item, size_t ndims,
  *
  * @param[in]  shape         Dimension sizes.
  * @param[in]  dtype         Element data type (@c DType_).
- * @param[in]  device        Target device (@c DEVICE_CPU,
- *                           @c DEVICE_GPU, or @c DEVICE_META).
+ * @param[in]  device        Target device (@c kDeviceCPU,
+ *                           @c kDeviceGPU, or @c kDeviceMeta).
  * @param[in]  requires_grad Whether to track gradients.
  * @param[in]  pin_memory    If @c true, request page-locked host
  *                           memory (CPU only).
@@ -333,6 +333,13 @@ static inline Tensor create_unallocated_tensor(const shape_t shape,
                                                novaStatus_t *status) {
   Tensor tensor = {};
   shape_t storage_shape = {};
+  Device_ normalized_device = device;
+  const novaStatus_t normalized_status = normalize_device(&normalized_device);
+  if (normalized_status.err != novaSuccess) {
+    *status = normalized_status;
+    return tensor;
+  }
+  device = normalized_device;
   storage_shape_(storage_shape, shape, dtype, ndims, status);
   if (status->err != novaSuccess) {
     return tensor;
@@ -358,6 +365,8 @@ static inline Tensor create_unallocated_tensor(const shape_t shape,
   compute_tensor_size_(&tensor, storage_shape);
   compute_tensor_strides_(&tensor, ndims, storage_shape, tensor.item_size);
 
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
   if (requires_grad) {
     tensor.grad = create_unallocated_grad_tensor(shape, dtype, device,
                                                  pin_memory, ndims, status);
@@ -443,6 +452,13 @@ static inline Tensor create_unallocated_scalar_tensor(DType_ dtype,
                                                       bool pin_memory,
                                                       novaStatus_t *status) {
   Tensor tensor = {};
+  Device_ normalized_device = device;
+  const novaStatus_t normalized_status = normalize_device(&normalized_device);
+  if (normalized_status.err != novaSuccess) {
+    *status = normalized_status;
+    return tensor;
+  }
+  device = normalized_device;
   tensor.shape[0] = 0;
   tensor.strides[0] = 0;
   tensor.size = 1;
@@ -465,6 +481,8 @@ static inline Tensor create_unallocated_scalar_tensor(DType_ dtype,
   tensor.version_ = 0;
   tensor.is_pinned_ = pin_memory;
 
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
   if (requires_grad) {
     tensor.grad = create_unallocated_scalar_grad_tensor(dtype, device,
                                                         pin_memory, status);

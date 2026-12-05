@@ -178,9 +178,7 @@ static inline double uniform_unit_f64(uint64_t raw) {
   return (double)((raw >> 11) | 1ULL) * 0x1p-53;
 }
 
-/**
- * @brief Status describing a successful call.
- */
+/// @brief Status describing a successful call.
 static inline novaStatus_t uniform_ok() {
   return (novaStatus_t){.err = novaSuccess,
                         .message = nova_get_error_msg(novaSuccess, nullptr)};
@@ -579,7 +577,7 @@ static novaStatus_t uniform_generator_acquire(Generator_ *generator,
     held->lease.gen = nullptr;
     return uniform_ok();
   }
-  const novaStatus_t leased = default_generator_lease(DEVICE_CPU, &held->lease);
+  const novaStatus_t leased = default_generator_lease(kDeviceCPU, &held->lease);
   if (leased.err != novaSuccess) {
     return leased;
   }
@@ -1039,9 +1037,7 @@ void uniform_cpu_impl_f32_scalar(Tensor *ten, float low, float high,
   uniform_run_u32(ten->data.f32, n, &plan, base, span, generator, st);
 }
 
-/**
- * @brief Fill @p ten with uniform float64 samples using portable code.
- */
+/// @brief Fill @p ten with uniform float64 samples using portable code.
 void uniform_cpu_impl_f64_scalar(Tensor *ten, float low, float high,
                                  Generator_ *generator, novaStatus_t *st) {
   const size_t n = ten->size;
@@ -1066,9 +1062,7 @@ void uniform_cpu_impl_f64_scalar(Tensor *ten, float low, float high,
   uniform_run_u64(ten->data.f64, n, &plan, base, span, generator, st);
 }
 
-/**
- * @brief Fill @p ten with uniform float16 samples using portable code.
- */
+/// @brief Fill @p ten with uniform float16 samples using portable code.
 void uniform_cpu_impl_fp16_scalar(Tensor *ten, float low, float high,
                                   Generator_ *generator, novaStatus_t *st) {
   const size_t n = ten->size;
@@ -1097,9 +1091,7 @@ void uniform_cpu_impl_fp16_scalar(Tensor *ten, float low, float high,
   uniform_run_u32(ten->data.half, n, &plan, base, span, generator, st);
 }
 
-/**
- * @brief Fill @p ten with uniform bfloat16 samples using portable code.
- */
+/// @brief Fill @p ten with uniform bfloat16 samples using portable code.
 void uniform_cpu_impl_bf16_scalar(Tensor *ten, float low, float high,
                                   Generator_ *generator, novaStatus_t *st) {
   const size_t n = ten->size;
@@ -1128,9 +1120,7 @@ void uniform_cpu_impl_bf16_scalar(Tensor *ten, float low, float high,
   uniform_run_u32(ten->data.bf16, n, &plan, base, span, generator, st);
 }
 
-/**
- * @brief Fill @p ten with uniform float8_e4m3fn samples using portable code.
- */
+/// @brief Fill @p ten with uniform float8_e4m3fn samples using portable code.
 void uniform_cpu_impl_fp8e4m3_scalar(Tensor *ten, float low, float high,
                                      Generator_ *generator, novaStatus_t *st) {
   const size_t n = ten->size;
@@ -1159,9 +1149,7 @@ void uniform_cpu_impl_fp8e4m3_scalar(Tensor *ten, float low, float high,
   uniform_run_u32(ten->data.fp8e4m3fn, n, &plan, base, span, generator, st);
 }
 
-/**
- * @brief Fill @p ten with uniform float8_e5m2 samples using portable code.
- */
+/// @brief Fill @p ten with uniform float8_e5m2 samples using portable code.
 void uniform_cpu_impl_fp8e5m2_scalar(Tensor *ten, float low, float high,
                                      Generator_ *generator, novaStatus_t *st) {
   const size_t n = ten->size;
@@ -1886,10 +1874,10 @@ static const UniformVariantTable uniform_variant_tables[NUM_DTYPES] = {
  * @return The chosen variant, or null when the data type has none.
  */
 static const UniformVariant *uniform_pick_variant(DType_ dtype) {
-  if (dtype >= NUM_DTYPES) {
+  if (dtype.tag >= NUM_DTYPES) {
     return nullptr;
   }
-  const UniformVariantTable *table = &uniform_variant_tables[dtype];
+  const UniformVariantTable *table = &uniform_variant_tables[dtype.tag];
   if (table->variants == nullptr) {
     return nullptr;
   }
@@ -1921,7 +1909,7 @@ static const UniformVariant *uniform_pick_variant(DType_ dtype) {
  */
 novaStatus_t uniform_cpu_impl(Tensor *ten, float low, float high,
                               Generator_ *generator) {
-  if (ten->dtype >= NUM_DTYPES) {
+  if (ten->dtype.tag >= NUM_DTYPES) {
     return (novaStatus_t){.err = novaInvalidDtype,
                           .message = "Unknown data type for a uniform fill.\n"};
   }
@@ -1930,7 +1918,7 @@ novaStatus_t uniform_cpu_impl(Tensor *ten, float low, float high,
                           .message = "Uniform fills need a floating point "
                                      "tensor.\n"};
   }
-  if (generator != nullptr && generator->device != ten->device) {
+  if (generator != nullptr && !device_equal(generator->device, ten->device)) {
     return (novaStatus_t){.err = novaInvalidDevice,
                           .message = "Device mismatch, cannot use a generator "
                                      "where the Generator.device != "

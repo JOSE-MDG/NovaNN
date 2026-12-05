@@ -132,7 +132,7 @@ typedef struct {
  */
 typedef uint32_t SimdIsa;
 
-/** @brief Instruction-set bits used by @ref SimdIsa. */
+/// @brief Instruction-set bits used by @ref SimdIsa.
 enum : uint32_t {
   SimdIsaNone = 0u,             ///< No requirement; always selectable.
   SimdIsaSSE4_2 = 1u << 0,      ///< SSE4.2.

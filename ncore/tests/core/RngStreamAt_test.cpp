@@ -48,7 +48,7 @@ void expectU32CursorsContinueTheSerialFill(RngEngine engine) {
   constexpr size_t kLast = 65537;
   std::vector<uint32_t> reference(kLast + kTail);
   Generator_ serial = {};
-  ASSERT_EQ(generator_init(&serial, engine, DEVICE_CPU, kSeed, 0).err,
+  ASSERT_EQ(generator_init(&serial, engine, kDeviceCPU, kSeed, 0).err,
             novaSuccess);
   ASSERT_EQ(generator_fill_u32(&serial, reference.data(), reference.size()).err,
             novaSuccess);
@@ -57,7 +57,7 @@ void expectU32CursorsContinueTheSerialFill(RngEngine engine) {
     SCOPED_TRACE(::testing::Message() << "offset=" << offset);
     Generator_ source = {};
     Generator_ cursor = {};
-    ASSERT_EQ(generator_init(&source, engine, DEVICE_CPU, kSeed, 0).err,
+    ASSERT_EQ(generator_init(&source, engine, kDeviceCPU, kSeed, 0).err,
               novaSuccess);
     ASSERT_EQ(generator_u32_stream_at(&source, offset, &cursor).err,
               novaSuccess);
@@ -72,12 +72,12 @@ void expectU32CursorsContinueTheSerialFill(RngEngine engine) {
   }
 }
 
-/** u64 flavor of the serial continuation check. */
+/// u64 flavor of the serial continuation check.
 void expectU64CursorsContinueTheSerialFill(RngEngine engine) {
   constexpr size_t kLast = 65537;
   std::vector<uint64_t> reference(kLast + kTail);
   Generator_ serial = {};
-  ASSERT_EQ(generator_init(&serial, engine, DEVICE_CPU, kSeed, 0).err,
+  ASSERT_EQ(generator_init(&serial, engine, kDeviceCPU, kSeed, 0).err,
             novaSuccess);
   ASSERT_EQ(generator_fill_u64(&serial, reference.data(), reference.size()).err,
             novaSuccess);
@@ -86,7 +86,7 @@ void expectU64CursorsContinueTheSerialFill(RngEngine engine) {
     SCOPED_TRACE(::testing::Message() << "offset=" << offset);
     Generator_ source = {};
     Generator_ cursor = {};
-    ASSERT_EQ(generator_init(&source, engine, DEVICE_CPU, kSeed, 0).err,
+    ASSERT_EQ(generator_init(&source, engine, kDeviceCPU, kSeed, 0).err,
               novaSuccess);
     ASSERT_EQ(generator_u64_stream_at(&source, offset, &cursor).err,
               novaSuccess);
@@ -153,7 +153,7 @@ void expectCursorEquivalence(const Generator_ &source, bool wide,
     whole pair. */
 Generator_ parkedPhiloxSource(size_t demand, bool wide) {
   Generator_ source = {};
-  EXPECT_EQ(generator_init(&source, Philox4x32, DEVICE_CPU, kSeed, 0).err,
+  EXPECT_EQ(generator_init(&source, Philox4x32, kDeviceCPU, kSeed, 0).err,
             novaSuccess);
   if (wide) {
     std::vector<uint64_t> scratch(demand);
@@ -171,7 +171,7 @@ Generator_ parkedPhiloxSource(size_t demand, bool wide) {
     u32 demand. */
 Generator_ parkedXoshiroSource(size_t demand) {
   Generator_ source = {};
-  EXPECT_EQ(generator_init(&source, Xoshiro256, DEVICE_CPU, kSeed, 0).err,
+  EXPECT_EQ(generator_init(&source, Xoshiro256, kDeviceCPU, kSeed, 0).err,
             novaSuccess);
   std::vector<uint32_t> scratch(demand);
   EXPECT_EQ(generator_fill_u32(&source, scratch.data(), demand).err,
@@ -257,7 +257,7 @@ TEST(RngStreamAt, PhiloxLoneLaneSurvivesAU64Cursor) {
 
   Generator_ probe = parkedPhiloxSource(7, false);
   Generator_ mirror = {};
-  ASSERT_EQ(generator_init(&mirror, Philox4x32, DEVICE_CPU, kSeed, 0).err,
+  ASSERT_EQ(generator_init(&mirror, Philox4x32, kDeviceCPU, kSeed, 0).err,
             novaSuccess);
   std::vector<uint64_t> spent(4);
   ASSERT_EQ(generator_fill_u64(&mirror, spent.data(), 4).err, novaSuccess);
@@ -300,7 +300,7 @@ TEST(RngStreamAt, XoshiroHalfLaneSurvivesAU64Cursor) {
 
   Generator_ probe = parkedXoshiroSource(5);
   Generator_ mirror = {};
-  ASSERT_EQ(generator_init(&mirror, Xoshiro256, DEVICE_CPU, kSeed, 0).err,
+  ASSERT_EQ(generator_init(&mirror, Xoshiro256, kDeviceCPU, kSeed, 0).err,
             novaSuccess);
   std::vector<uint64_t> spent(3);
   ASSERT_EQ(generator_fill_u64(&mirror, spent.data(), 3).err, novaSuccess);
@@ -333,7 +333,7 @@ TEST(RngStreamAt, XoshiroHalfLaneSurvivesAU64Cursor) {
       << "the u32 continuation after the u64 cursor diverged";
 }
 
-/** Two sequential positionings must compose into one deeper one. */
+/// Two sequential positionings must compose into one deeper one.
 TEST(RngStreamAt, CursorPositioningsCompose) {
   constexpr size_t kFirst = 5;
   constexpr size_t kSecond = 3;
@@ -343,7 +343,7 @@ TEST(RngStreamAt, CursorPositioningsCompose) {
                  << "engine=" << (engine == Philox4x32 ? "philox" : "xoshiro"));
     std::vector<uint32_t> reference(kFirst + kSecond + kTail);
     Generator_ serial = {};
-    ASSERT_EQ(generator_init(&serial, engine, DEVICE_CPU, kSeed, 0).err,
+    ASSERT_EQ(generator_init(&serial, engine, kDeviceCPU, kSeed, 0).err,
               novaSuccess);
     ASSERT_EQ(
         generator_fill_u32(&serial, reference.data(), reference.size()).err,
@@ -352,7 +352,7 @@ TEST(RngStreamAt, CursorPositioningsCompose) {
     Generator_ source = {};
     Generator_ mid = {};
     Generator_ deep = {};
-    ASSERT_EQ(generator_init(&source, engine, DEVICE_CPU, kSeed, 0).err,
+    ASSERT_EQ(generator_init(&source, engine, kDeviceCPU, kSeed, 0).err,
               novaSuccess);
     ASSERT_EQ(generator_u32_stream_at(&source, kFirst, &mid).err, novaSuccess);
     ASSERT_EQ(generator_u32_stream_at(&mid, kSecond, &deep).err, novaSuccess);
@@ -369,7 +369,7 @@ TEST(RngStreamAt, CursorPositioningsCompose) {
     overflowing the emitted value counter must be rejected. */
 TEST(RngStreamAt, CursorGuardsRejectNullsDevicesAndOverflow) {
   Generator_ cpu = {};
-  ASSERT_EQ(generator_init(&cpu, Philox4x32, DEVICE_CPU, kSeed, 0).err,
+  ASSERT_EQ(generator_init(&cpu, Philox4x32, kDeviceCPU, kSeed, 0).err,
             novaSuccess);
   Generator_ cursor = {};
 
@@ -380,16 +380,89 @@ TEST(RngStreamAt, CursorGuardsRejectNullsDevicesAndOverflow) {
   EXPECT_EQ(generator_u32_stream_at(&cpu, 0, nullptr).err, novaInvalidPointer);
   EXPECT_EQ(generator_u64_stream_at(&cpu, 0, nullptr).err, novaInvalidPointer);
 
+  const Device_ gpu0{
+      .tag = DeviceGPU,
+      .id = 0,
+      .repr = nullptr,
+  };
   Generator_ gpu = {};
-  ASSERT_EQ(generator_init(&gpu, Philox4x32, DEVICE_GPU, kSeed, 0).err,
-            novaSuccess)
-      << "init performs no device probe, the pair must construct";
+  ASSERT_EQ(generator_init(&gpu, Philox4x32, gpu0, kSeed, 0).err, novaSuccess)
+      << "an explicit ordinal must construct without a runtime probe";
   EXPECT_EQ(generator_u32_stream_at(&gpu, 0, &cursor).err, novaInvalidDevice);
   EXPECT_EQ(generator_u64_stream_at(&gpu, 0, &cursor).err, novaInvalidDevice);
 
   cpu.offset = UINT64_MAX;
   EXPECT_EQ(generator_u32_stream_at(&cpu, 1, &cursor).err, novaInvalidValue);
   EXPECT_EQ(generator_u64_stream_at(&cpu, 1, &cursor).err, novaInvalidValue);
+}
+
+/// Joins two independently positioned CPU cursors into one serial stream.
+void expectTwoRngShardsJoinReference(RngEngine engine, bool wide,
+                                     size_t boundary) {
+  constexpr size_t kTotal = 257;
+  ASSERT_LT(boundary, kTotal);
+
+  Generator_ serial = {};
+  ASSERT_EQ(generator_init(&serial, engine, kDeviceCPU, kSeed, 0).err,
+            novaSuccess);
+  Generator_ source = {};
+  Generator_ first = {};
+  Generator_ second = {};
+  ASSERT_EQ(generator_init(&source, engine, kDeviceCPU, kSeed, 0).err,
+            novaSuccess);
+
+  if (wide) {
+    std::vector<uint64_t> reference(kTotal);
+    std::vector<uint64_t> shards(kTotal);
+    ASSERT_EQ(generator_fill_u64(&serial, reference.data(), kTotal).err,
+              novaSuccess);
+    ASSERT_EQ(generator_u64_stream_at(&source, 0, &first).err, novaSuccess);
+    ASSERT_EQ(generator_u64_stream_at(&source, boundary, &second).err,
+              novaSuccess);
+    ASSERT_EQ(generator_fill_u64(&first, shards.data(), boundary).err,
+              novaSuccess);
+    ASSERT_EQ(
+        generator_fill_u64(&second, shards.data() + boundary, kTotal - boundary)
+            .err,
+        novaSuccess);
+    EXPECT_EQ(0, std::memcmp(reference.data(), shards.data(),
+                             kTotal * sizeof(uint64_t)));
+    EXPECT_EQ(first.offset, boundary);
+    EXPECT_EQ(second.offset, kTotal);
+  } else {
+    std::vector<uint32_t> reference(kTotal);
+    std::vector<uint32_t> shards(kTotal);
+    ASSERT_EQ(generator_fill_u32(&serial, reference.data(), kTotal).err,
+              novaSuccess);
+    ASSERT_EQ(generator_u32_stream_at(&source, 0, &first).err, novaSuccess);
+    ASSERT_EQ(generator_u32_stream_at(&source, boundary, &second).err,
+              novaSuccess);
+    ASSERT_EQ(generator_fill_u32(&first, shards.data(), boundary).err,
+              novaSuccess);
+    ASSERT_EQ(
+        generator_fill_u32(&second, shards.data() + boundary, kTotal - boundary)
+            .err,
+        novaSuccess);
+    EXPECT_EQ(0, std::memcmp(reference.data(), shards.data(),
+                             kTotal * sizeof(uint32_t)));
+    EXPECT_EQ(first.offset, boundary);
+    EXPECT_EQ(second.offset, kTotal);
+  }
+}
+
+TEST(RngStreamAt, ShardOffsetsJoinOneSerialSequence) {
+  constexpr size_t kBoundaries[] = {31, 128};
+  for (const RngEngine engine : {Philox4x32, Xoshiro256}) {
+    for (const bool wide : {false, true}) {
+      for (const size_t boundary : kBoundaries) {
+        SCOPED_TRACE(::testing::Message()
+                     << "engine="
+                     << (engine == Philox4x32 ? "philox" : "xoshiro")
+                     << " wide=" << wide << " boundary=" << boundary);
+        expectTwoRngShardsJoinReference(engine, wide, boundary);
+      }
+    }
+  }
 }
 
 } // namespace

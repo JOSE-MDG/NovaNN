@@ -132,9 +132,7 @@ inline uint64_t fastTrafficBytes(const ParallelScanParams &p) noexcept {
                         detail::satMul(p.itemSize, 2U));
 }
 
-/**
- * @brief True for single-block axes with a reorderable op.
- */
+/// @brief True for single-block axes with a reorderable op.
 inline bool coversParallelScanFast(const ParallelScanParams &p) noexcept {
   if (p.scanExtent == 0 || p.numScans == 0) {
     return true;
@@ -143,9 +141,7 @@ inline bool coversParallelScanFast(const ParallelScanParams &p) noexcept {
          (detail::scanOpSimple(p.op) || p.op == ScanOp::CustomAssociative);
 }
 
-/**
- * @brief One block per scan, single buffer.
- */
+/// @brief One block per scan, single buffer.
 inline LaunchConfig
 resolveParallelScanFast(const ParallelScanParams &p) noexcept {
   if (p.scanExtent == 0 || p.numScans == 0) {
@@ -224,9 +220,7 @@ resolveParallelScanFullPlan(const ParallelScanParams &p) noexcept {
   return plan;
 }
 
-/**
- * @brief Scan geometry reduced to its grid/block pair.
- */
+/// @brief Scan geometry reduced to its grid/block pair.
 inline LaunchConfig resolveParallelScan(const ParallelScanParams &p) noexcept {
   return resolveParallelScanFullPlan(p).config;
 }

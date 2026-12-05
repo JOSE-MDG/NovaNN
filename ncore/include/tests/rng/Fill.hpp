@@ -19,9 +19,7 @@ namespace tests::rng {
 /// Default fill seed ("NOVA" in ASCII), shared by the whole test tree.
 constexpr uint64_t kDefaultSeed = UINT64_C(0x4E4F5641);
 
-/**
- * @brief One-shot fill of a whole tensor payload from a fresh stream.
- */
+/// @brief One-shot fill of a whole tensor payload from a fresh stream.
 [[nodiscard]] inline novaStatus_t fillTensor(Tensor &ten,
                                              uint64_t seed = kDefaultSeed,
                                              uint64_t subsequence = 0) {
@@ -38,7 +36,7 @@ constexpr uint64_t kDefaultSeed = UINT64_C(0x4E4F5641);
 [[nodiscard]] inline novaStatus_t fillBytes(void *dst, size_t bytes,
                                             uint64_t seed = kDefaultSeed,
                                             uint64_t subsequence = 0) {
-  ncore::wrappers::GeneratorCXX fill(Philox4x32, DEVICE_CPU, seed, subsequence);
+  ncore::wrappers::GeneratorCXX fill(Philox4x32, kDeviceCPU, seed, subsequence);
   return fill.fillBytes(dst, bytes);
 }
 

@@ -49,11 +49,9 @@ void collectViews(Tensor *outputs[], size_t count) {
 /// Views of a {2, 1} and a {1, 3} source over the common shape {2, 3}.
 TEST(TensorBroadcast, CommonShapeProducesViews) {
   novaStatus_t st{};
-  TensorCXX column({2, 1}, DType_::Float32, Device_::DEVICE_CPU, false, false,
-                   &st);
+  TensorCXX column({2, 1}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
-  TensorCXX row({1, 3}, DType_::Float32, Device_::DEVICE_CPU, false, false,
-                &st);
+  TensorCXX row({1, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *inputs[2] = {&column.mutableCTensor(), &row.mutableCTensor()};
@@ -67,8 +65,8 @@ TEST(TensorBroadcast, CommonShapeProducesViews) {
   const strides_t expectedStrides[2] = {{4, 0}, {0, 4}};
   for (size_t i = 0; i < 2; ++i) {
     SCOPED_TRACE(::testing::Message() << "input=" << i);
-    EXPECT_EQ(outputs[i]->dtype, DType_::Float32);
-    EXPECT_EQ(outputs[i]->device, Device_::DEVICE_CPU);
+    EXPECT_TRUE(outputs[i]->dtype == kFloat32);
+    EXPECT_TRUE(outputs[i]->device == kDeviceCPU);
     EXPECT_EQ(outputs[i]->item_size, size_t{4});
     EXPECT_EQ(outputs[i]->ndims, size_t{2});
     EXPECT_EQ(outputs[i]->size, size_t{6});
@@ -93,8 +91,7 @@ TEST(TensorBroadcast, CommonShapeProducesViews) {
 /// source with its own reference and a usable buffer.
 TEST(TensorBroadcast, CollectingViewsLeavesSourceAlive) {
   novaStatus_t st{};
-  TensorCXX src({2, 3}, DType_::Float32, Device_::DEVICE_CPU, false, false,
-                &st);
+  TensorCXX src({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor sv = src.getCTensor();
   EXPECT_EQ(fillTensor(sv).err, novaSuccess);
@@ -116,13 +113,12 @@ TEST(TensorBroadcast, CollectingViewsLeavesSourceAlive) {
 /// broadcast shape and reads one element.
 TEST(TensorBroadcast, ScalarWithTensorProducesTensorShape) {
   novaStatus_t st{};
-  TensorCXX ssrc(DType_::Float32, Device_::DEVICE_CPU, false, false, &st);
+  TensorCXX ssrc(kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor ssv = ssrc.getCTensor();
   ASSERT_TRUE(is_scalar(&ssv));
 
-  TensorCXX dense({2, 3}, DType_::Float32, Device_::DEVICE_CPU, false, false,
-                  &st);
+  TensorCXX dense({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *inputs[2] = {&ssv, &dense.mutableCTensor()};
@@ -157,9 +153,9 @@ TEST(TensorBroadcast, ScalarWithTensorProducesTensorShape) {
 /// scalar and only the view flags flip. */
 TEST(TensorBroadcast, AllScalarsGroupKeepsScalarRank) {
   novaStatus_t st{};
-  TensorCXX first(DType_::Float32, Device_::DEVICE_CPU, false, false, &st);
+  TensorCXX first(kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
-  TensorCXX second(DType_::Float32, Device_::DEVICE_CPU, false, false, &st);
+  TensorCXX second(kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *inputs[2] = {&first.mutableCTensor(), &second.mutableCTensor()};
@@ -186,15 +182,14 @@ TEST(TensorBroadcast, AllScalarsGroupKeepsScalarRank) {
 /// the shell is created with zero dims, so no stride is written. */
 TEST(TensorBroadcast, ScalarGradShellStaysScalarInGroup) {
   novaStatus_t st{};
-  TensorCXX ssrc(DType_::Float32, Device_::DEVICE_CPU, true, false, &st);
+  TensorCXX ssrc(kFloat32, kDeviceCPU, true, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor ssv = ssrc.getCTensor();
   ASSERT_TRUE(is_scalar(&ssv));
   ASSERT_TRUE(ssv.grad != nullptr);
   ASSERT_TRUE(is_scalar_grad(ssv.grad));
 
-  TensorCXX dense({2, 3}, DType_::Float32, Device_::DEVICE_CPU, false, false,
-                  &st);
+  TensorCXX dense({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *inputs[2] = {&ssv, &dense.mutableCTensor()};
@@ -230,11 +225,9 @@ TEST(TensorBroadcast, ScalarGradShellStaysScalarInGroup) {
 /// every output stays META with no storage to release. */
 TEST(TensorBroadcast, MetaGroupProducesMetaViews) {
   novaStatus_t st{};
-  TensorCXX column({2, 1}, DType_::Float32, Device_::DEVICE_META, false, false,
-                   &st);
+  TensorCXX column({2, 1}, kFloat32, kDeviceMeta, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
-  TensorCXX row({1, 3}, DType_::Float32, Device_::DEVICE_META, false, false,
-                &st);
+  TensorCXX row({1, 3}, kFloat32, kDeviceMeta, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *inputs[2] = {&column.mutableCTensor(), &row.mutableCTensor()};
@@ -247,7 +240,7 @@ TEST(TensorBroadcast, MetaGroupProducesMetaViews) {
   const strides_t expectedStrides[2] = {{4, 0}, {0, 4}};
   for (size_t i = 0; i < 2; ++i) {
     SCOPED_TRACE(::testing::Message() << "input=" << i);
-    EXPECT_EQ(outputs[i]->device, Device_::DEVICE_META);
+    EXPECT_TRUE(outputs[i]->device == kDeviceMeta);
     EXPECT_EQ(outputs[i]->storage, nullptr);
     EXPECT_EQ(outputs[i]->data.data, nullptr);
     EXPECT_FALSE(is_allocated(outputs[i]));
@@ -271,11 +264,9 @@ TEST(TensorBroadcast, MetaGroupProducesMetaViews) {
    and the last byte stride stays. */
 TEST(TensorBroadcast, PackedGroupBroadcastsSameLastDim) {
   novaStatus_t st{};
-  TensorCXX unit({1, 6}, DType_::Float4E2M1fn, Device_::DEVICE_CPU, false,
-                 false, &st);
+  TensorCXX unit({1, 6}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
-  TensorCXX dense({4, 6}, DType_::Float4E2M1fn, Device_::DEVICE_CPU, false,
-                  false, &st);
+  TensorCXX dense({4, 6}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *inputs[2] = {&unit.mutableCTensor(), &dense.mutableCTensor()};
@@ -314,11 +305,9 @@ TEST(TensorBroadcast, PackedGroupBroadcastsSameLastDim) {
 /// rule rejects the group before any view exists. */
 TEST(TensorBroadcast, PackedGroupRejectsMismatchedLastDim) {
   novaStatus_t st{};
-  TensorCXX first({2, 6}, DType_::Float4E2M1fn, Device_::DEVICE_CPU, false,
-                  false, &st);
+  TensorCXX first({2, 6}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
-  TensorCXX second({2, 8}, DType_::Float4E2M1fn, Device_::DEVICE_CPU, false,
-                   false, &st);
+  TensorCXX second({2, 8}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *inputs[2] = {&first.mutableCTensor(), &second.mutableCTensor()};
@@ -338,14 +327,13 @@ TEST(TensorBroadcast, PackedGroupRejectsMismatchedLastDim) {
 /// and the scalar's view stretches to the dense member's shape. */
 TEST(TensorBroadcast, PackedScalarGroupTakesTensorShape) {
   novaStatus_t st{};
-  TensorCXX ssrc(DType_::Float4E2M1fn, Device_::DEVICE_CPU, false, false, &st);
+  TensorCXX ssrc(kFloat4E2M1fn, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor ssv = ssrc.getCTensor();
   ASSERT_TRUE(is_scalar(&ssv));
   ASSERT_EQ(ssv.logical_size, size_t{2});
 
-  TensorCXX dense({2, 6}, DType_::Float4E2M1fn, Device_::DEVICE_CPU, false,
-                  false, &st);
+  TensorCXX dense({2, 6}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *inputs[2] = {&ssv, &dense.mutableCTensor()};
@@ -380,11 +368,9 @@ TEST(TensorBroadcast, PackedScalarGroupTakesTensorShape) {
    units, so the packed last dim survives shell creation. */
 TEST(TensorBroadcast, PackedGradShellsFollowSourceStorageShape) {
   novaStatus_t st{};
-  TensorCXX dense({2, 6}, DType_::Float4E2M1fn, Device_::DEVICE_CPU, true,
-                  false, &st);
+  TensorCXX dense({2, 6}, kFloat4E2M1fn, kDeviceCPU, true, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
-  TensorCXX unit({1, 6}, DType_::Float4E2M1fn, Device_::DEVICE_CPU, true, false,
-                 &st);
+  TensorCXX unit({1, 6}, kFloat4E2M1fn, kDeviceCPU, true, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *inputs[2] = {&dense.mutableCTensor(), &unit.mutableCTensor()};
@@ -413,7 +399,7 @@ TEST(TensorBroadcast, PackedGradShellsFollowSourceStorageShape) {
     EXPECT_TRUE(outputs[i]->is_view_);
     ASSERT_TRUE(outputs[i]->grad != nullptr);
     EXPECT_NE(outputs[i]->grad, inputs[i]->grad);
-    EXPECT_EQ(outputs[i]->grad->dtype, DType_::Float4E2M1fn);
+    EXPECT_TRUE(outputs[i]->grad->dtype == kFloat4E2M1fn);
     EXPECT_EQ(outputs[i]->grad->shape[0], inputs[i]->grad->shape[0]);
     EXPECT_EQ(outputs[i]->grad->shape[1], inputs[i]->grad->shape[1]);
     EXPECT_EQ(outputs[i]->grad->storage, nullptr);
@@ -427,11 +413,9 @@ TEST(TensorBroadcast, PackedGradShellsFollowSourceStorageShape) {
 
 TEST(TensorBroadcast, IncompatibleShapesRejected) {
   novaStatus_t st{};
-  TensorCXX first({2, 3}, DType_::Float32, Device_::DEVICE_CPU, false, false,
-                  &st);
+  TensorCXX first({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
-  TensorCXX second({2, 4}, DType_::Float32, Device_::DEVICE_CPU, false, false,
-                   &st);
+  TensorCXX second({2, 4}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *inputs[2] = {&first.mutableCTensor(), &second.mutableCTensor()};
@@ -447,11 +431,9 @@ TEST(TensorBroadcast, IncompatibleShapesRejected) {
 
 TEST(TensorBroadcast, MixedDtypeGroupRejected) {
   novaStatus_t st{};
-  TensorCXX first({2, 3}, DType_::Float32, Device_::DEVICE_CPU, false, false,
-                  &st);
+  TensorCXX first({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
-  TensorCXX second({2, 3}, DType_::BFloat16, Device_::DEVICE_CPU, false, false,
-                   &st);
+  TensorCXX second({2, 3}, kBFloat16, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *inputs[2] = {&first.mutableCTensor(), &second.mutableCTensor()};
@@ -466,11 +448,9 @@ TEST(TensorBroadcast, MixedDtypeGroupRejected) {
 
 TEST(TensorBroadcast, MixedDeviceGroupRejected) {
   novaStatus_t st{};
-  TensorCXX cpu({2, 3}, DType_::Float32, Device_::DEVICE_CPU, false, false,
-                &st);
+  TensorCXX cpu({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
-  TensorCXX meta({2, 3}, DType_::Float32, Device_::DEVICE_META, false, false,
-                 &st);
+  TensorCXX meta({2, 3}, kFloat32, kDeviceMeta, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *inputs[2] = {&cpu.mutableCTensor(), &meta.mutableCTensor()};
@@ -488,11 +468,9 @@ TEST(TensorBroadcast, MixedDeviceGroupRejected) {
    here. */
 TEST(TensorBroadcast, OccupiedDestinationRejected) {
   novaStatus_t st{};
-  TensorCXX first({2, 3}, DType_::Float32, Device_::DEVICE_CPU, false, false,
-                  &st);
+  TensorCXX first({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
-  TensorCXX second({2, 3}, DType_::Float32, Device_::DEVICE_CPU, false, false,
-                   &st);
+  TensorCXX second({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor src = first.getCTensor();
@@ -518,7 +496,7 @@ TEST(TensorBroadcast, OccupiedDestinationRejected) {
    destinations. */
 TEST(TensorBroadcast, EmptyGroupSucceeds) {
   novaStatus_t st{};
-  TensorCXX src({1}, DType_::Float32, Device_::DEVICE_CPU, false, false, &st);
+  TensorCXX src({1}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *inputs[1] = {&src.mutableCTensor()};
@@ -532,7 +510,7 @@ TEST(TensorBroadcast, EmptyGroupSucceeds) {
 
 TEST(TensorBroadcast, NullArraysRejected) {
   novaStatus_t st{};
-  TensorCXX src({1}, DType_::Float32, Device_::DEVICE_CPU, false, false, &st);
+  TensorCXX src({1}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *inputs[1] = {&src.mutableCTensor()};
@@ -552,11 +530,9 @@ TEST(TensorBroadcast, NullArraysRejected) {
    view, a plain layout is not. */
 TEST(TensorBroadcast, StretchedDimensionDetectsBroadcastView) {
   novaStatus_t st{};
-  TensorCXX column({2, 1}, DType_::Float32, Device_::DEVICE_CPU, false, false,
-                   &st);
+  TensorCXX column({2, 1}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
-  TensorCXX row({1, 3}, DType_::Float32, Device_::DEVICE_CPU, false, false,
-                &st);
+  TensorCXX row({1, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *stretchedIn[2] = {&column.mutableCTensor(), &row.mutableCTensor()};
@@ -567,11 +543,9 @@ TEST(TensorBroadcast, StretchedDimensionDetectsBroadcastView) {
   EXPECT_TRUE(is_broadcast_view(stretchedOut[1]));
   collectViews(stretchedOut, 2);
 
-  TensorCXX first({2, 3}, DType_::Float32, Device_::DEVICE_CPU, false, false,
-                  &st);
+  TensorCXX first({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
-  TensorCXX second({2, 3}, DType_::Float32, Device_::DEVICE_CPU, false, false,
-                   &st);
+  TensorCXX second({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor *plainIn[2] = {&first.mutableCTensor(), &second.mutableCTensor()};

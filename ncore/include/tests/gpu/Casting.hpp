@@ -3,7 +3,7 @@
  * @brief Device tensor fixtures for the GPU dtype casting suites.
  *
  * Builds on the CPU oracle fixtures (CastingOracle.hpp): a host pair
- * provides staging buffers, while matching DEVICE_GPU tensors carry
+ * provides staging buffers, while matching kDeviceGPU tensors carry
  * the conversion under test. Results come home through a
  * device-to-host transfer and compare byte-exact against the scalar
  * reference kernel, which is the pinned portable semantic both
@@ -111,7 +111,7 @@ makeDevicePair(DType_ from, DType_ to, size_t logicalCount, uint64_t seed) {
   // everything else (quiet NaN payloads and subnormals included) is
   // bit-identical everywhere. Forcing the quiet bit here keeps sign and
   // payload, so the fill loses nothing that could ever pass.
-  if (from == DType_::BFloat16) {
+  if (from == kBFloat16) {
     Tensor staged = pair.host.src.mutableCTensor();
     auto *words = reinterpret_cast<uint16_t *>(staged.data.data);
     for (size_t i = 0; i < pair.host.src.getSize(); ++i) {
@@ -130,19 +130,19 @@ makeDevicePair(DType_ from, DType_ to, size_t logicalCount, uint64_t seed) {
   const std::vector<size_t> shape{n};
   constexpr bool kNoGrad = false;
   constexpr bool kNoPin = false;
-  pair.devSrc = TensorCXX(shape, from, DEVICE_GPU, kNoGrad, kNoPin, &st);
+  pair.devSrc = TensorCXX(shape, from, kDeviceGPU, kNoGrad, kNoPin, &st);
   if (st.err != novaSuccess) {
     ADD_FAILURE() << "makeDevicePair: device src allocation failed: "
                   << (st.message != nullptr ? st.message : "");
     return pair;
   }
-  pair.devDst = TensorCXX(shape, to, DEVICE_GPU, kNoGrad, kNoPin, &st);
+  pair.devDst = TensorCXX(shape, to, kDeviceGPU, kNoGrad, kNoPin, &st);
   if (st.err != novaSuccess) {
     ADD_FAILURE() << "makeDevicePair: device dst allocation failed: "
                   << (st.message != nullptr ? st.message : "");
     return pair;
   }
-  pair.home = TensorCXX(shape, to, DEVICE_CPU, kNoGrad, kNoPin, &st);
+  pair.home = TensorCXX(shape, to, kDeviceCPU, kNoGrad, kNoPin, &st);
   if (st.err != novaSuccess) {
     ADD_FAILURE() << "makeDevicePair: home allocation failed: "
                   << (st.message != nullptr ? st.message : "");
@@ -177,9 +177,7 @@ inline novaStatus_t stageToDevice(GpuCastPair &pair) {
   return transf_tensor_from_host(&staged, &device, false);
 }
 
-/**
- * @brief Runs cast() on the device pair (public entry point).
- */
+/// @brief Runs cast() on the device pair (public entry point).
 inline novaStatus_t castOnDevice(GpuCastPair &pair, DType_ target) {
   Tensor src = pair.devSrc.mutableCTensor();
   Tensor dst = pair.devDst.mutableCTensor();
@@ -201,9 +199,7 @@ inline void scalarRef(GpuCastPair &pair, const tests::casting::PairInfo *info) {
   EXPECT_EQ(st.err, novaSuccess);
 }
 
-/**
- * @brief Transfers the device result into the home buffer.
- */
+/// @brief Transfers the device result into the home buffer.
 inline novaStatus_t fetchHome(GpuCastPair &pair) {
   Tensor device = pair.devDst.mutableCTensor();
   Tensor home = pair.home.mutableCTensor();

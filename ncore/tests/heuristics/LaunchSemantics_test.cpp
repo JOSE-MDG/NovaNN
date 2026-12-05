@@ -104,9 +104,7 @@ TEST(KernelLimits, PickBlockThreadsFallsBackToWarp) {
   EXPECT_EQ(hk::pickBlockThreads(caps, kernel), caps.warpSize);
 }
 
-/**
- * @brief Compiled-kernel identity includes the opt-in flag.
- */
+/// @brief Compiled-kernel identity includes the opt-in flag.
 TEST(KernelLimits, KernelTagSeparatesSmemOptIn) {
   const hk::KernelAttrs plain = testKernel();
   hk::KernelAttrs opted = plain;
@@ -143,9 +141,7 @@ TEST(ElementWiseSemantics, TrafficScalesWithInputCount) {
   EXPECT_EQ(hk::fastTrafficBytes(p), 16384ULL);
 }
 
-/**
- * @brief Reuse intent changes cache identity even when geometry is equal.
- */
+/// @brief Reuse intent changes cache identity even when geometry is equal.
 TEST(ElementWiseSemantics, KeySeparatesReuseAfter) {
   hk::ElementWiseParams p = stream(409600ULL);
   hk::ElementWiseParams reused = p;
@@ -226,9 +222,7 @@ TEST(ScanSemantics, ExclusiveReservesExtraElement) {
   EXPECT_EQ(hk::detail::scanElemsPerThread(p, 256U), 5U);
 }
 
-/**
- * @brief Scan mode decisions are part of the full cache key.
- */
+/// @brief Scan mode decisions are part of the full cache key.
 TEST(ScanSemantics, KeySeparatesScanDecisions) {
   hk::ParallelScanParams p{};
   p.device = testCaps();
@@ -269,8 +263,8 @@ TEST(GemmSemantics, PlanCarriesTilingFacts) {
   p.M = 256ULL;
   p.N = 256ULL;
   p.K = 512ULL;
-  p.inputDtype = Float32;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
   p.numStages = 2U;
@@ -287,17 +281,16 @@ TEST(GemmSemantics, PlanCarriesTilingFacts) {
   EXPECT_EQ(plan.warpRole, hk::WarpRole::Cooperative);
 }
 
-/**
- * @brief A column-major A operand orients the output tile the other way.
- */
+/// @brief A column-major A operand orients the output tile the other way.
 TEST(GemmSemantics, ColumnMajorSwapsTiles) {
   const std::array<hk::GemmTuningEntry, 1> entries{{
       {
           .mBucket = 1024ULL,
           .nBucket = 1024ULL,
           .kBucket = 1024ULL,
-          .dtypeTag = hk::detail::foldDtypeTag(static_cast<uint64_t>(Float32),
-                                               static_cast<uint64_t>(Float32)),
+          .dtypeTag = hk::detail::foldDtypeTag(
+              static_cast<uint64_t>(DTypeTag::Float32),
+              static_cast<uint64_t>(DTypeTag::Float32)),
           .archTag = 90U,
           .tileM = 64U,
           .tileN = 128U,
@@ -314,8 +307,8 @@ TEST(GemmSemantics, ColumnMajorSwapsTiles) {
   p.M = 1024ULL;
   p.N = 1024ULL;
   p.K = 1024ULL;
-  p.inputDtype = Float32;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
   p.tuningTable = &table;
@@ -340,8 +333,8 @@ TEST(GemmSemantics, SpecializedRolesCapThreads) {
   p.M = 256ULL;
   p.N = 256ULL;
   p.K = 256ULL;
-  p.inputDtype = Float32;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
 
@@ -363,8 +356,8 @@ TEST(GemmSemantics, StagesOnlyBudgetAnalyticPath) {
   p.M = 256ULL;
   p.N = 256ULL;
   p.K = 256ULL;
-  p.inputDtype = Float32;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
 
@@ -378,8 +371,9 @@ TEST(GemmSemantics, StagesOnlyBudgetAnalyticPath) {
           .mBucket = 256ULL,
           .nBucket = 256ULL,
           .kBucket = 256ULL,
-          .dtypeTag = hk::detail::foldDtypeTag(static_cast<uint64_t>(Float32),
-                                               static_cast<uint64_t>(Float32)),
+          .dtypeTag = hk::detail::foldDtypeTag(
+              static_cast<uint64_t>(DTypeTag::Float32),
+              static_cast<uint64_t>(DTypeTag::Float32)),
           .archTag = 90U,
           .tileM = 64U,
           .tileN = 64U,
@@ -410,13 +404,13 @@ TEST(GemmSemantics, TrafficAndCoalescingFollowContract) {
   p.M = 8ULL;
   p.N = 4ULL;
   p.K = 2ULL;
-  p.inputDtype = Float32;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
 
   EXPECT_EQ(hk::fastTrafficBytes(p), 224ULL);
-  p.inputDtype = Float64;
+  p.inputDtype = kFloat64;
   EXPECT_EQ(hk::fastTrafficBytes(p), 448ULL);
   EXPECT_TRUE(hk::fastProvenCoalesced(p));
   p.aRowMajor = false;
@@ -437,8 +431,8 @@ TEST(GemmSemantics, KeySeparatesNewFields) {
   p.M = 256ULL;
   p.N = 256ULL;
   p.K = 256ULL;
-  p.inputDtype = Float32;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
 
   const auto fold = [](const hk::GemmParams &q) {
     return hk::detail::fullKeyFor(q, q.device.archVersion).shapeBucket;
@@ -476,9 +470,7 @@ TEST(FusedSemantics, WorkAndTrafficSumStages) {
   EXPECT_EQ(hk::fastTrafficBytes(p), 32768ULL);
 }
 
-/**
- * @brief Recomputed stages count their work twice while traffic stays put.
- */
+/// @brief Recomputed stages count their work twice while traffic stays put.
 TEST(FusedSemantics, RecomputeDoublesWork) {
   const hk::ElementWiseParams a = stream(1024ULL, 4U, 1U);
   const hk::ElementWiseParams b = stream(2048ULL, 4U, 2U);
@@ -552,9 +544,7 @@ TEST(FusedSemantics, LiveValuesCapThreads) {
   EXPECT_EQ(hk::resolveFusedOperatorFullPlan(p).config.threads.x, 64U);
 }
 
-/**
- * @brief Every top-level fusion decision separates cached entries.
- */
+/// @brief Every top-level fusion decision separates cached entries.
 TEST(FusedSemantics, KeySeparatesTopLevelFields) {
   const hk::ElementWiseParams stage = stream(1024ULL);
   hk::FusedOperatorParams p{};
@@ -685,9 +675,7 @@ TEST(SortHistogramSemantics, BitsPerPassCoarsensGrid) {
   EXPECT_EQ(hk::resolveSortHistogram(p).blocks.x, 4U);
 }
 
-/**
- * @brief Spatial traffic charges the full filter volume, depth included.
- */
+/// @brief Spatial traffic charges the full filter volume, depth included.
 TEST(SpatialSemantics, TrafficCountsFilterDepth) {
   auto make = [](uint32_t depth) {
     hk::SpatialNeighborhoodParams p{};
@@ -891,9 +879,7 @@ TEST(GatherSemantics, LocalityAndPrepCoarsenDivisor) {
   EXPECT_EQ(hk::resolveGatherScatter(p).blocks.x, 20U);
 }
 
-/**
- * @brief Every gather hint that changes cost also changes cache identity.
- */
+/// @brief Every gather hint that changes cost also changes cache identity.
 TEST(GatherSemantics, KeySeparatesGatherHints) {
   hk::GatherScatterParams p{};
   p.device = testCaps();
@@ -969,9 +955,7 @@ TEST(RouterHints, DivergenceChangesTier) {
   EXPECT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
 }
 
-/**
- * @brief A stream that fits in L2 gets a higher effective bandwidth.
- */
+/// @brief A stream that fits in L2 gets a higher effective bandwidth.
 TEST(RouterHints, L2FitChangesTier) {
   hk::ElementWiseParams p = routerStream(19000000ULL);
   p.inputAlignBytes = 4U;
@@ -1007,8 +991,8 @@ TEST(RouterHints, GemmCoalescingChangesTier) {
   p.M = 128ULL;
   p.N = 128ULL;
   p.K = 1ULL;
-  p.inputDtype = Float32;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
   ASSERT_EQ(hk::fastTrafficBytes(p), 66560ULL);
@@ -1017,9 +1001,7 @@ TEST(RouterHints, GemmCoalescingChangesTier) {
   EXPECT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
 }
 
-/**
- * @brief GEMM operand traffic, not just tile coverage, drives the tier.
- */
+/// @brief GEMM operand traffic, not just tile coverage, drives the tier.
 TEST(RouterHints, GemmTrafficChangesTier) {
   hk::GemmParams p{};
   p.device = testCaps();
@@ -1028,8 +1010,8 @@ TEST(RouterHints, GemmTrafficChangesTier) {
   p.M = 128ULL;
   p.N = 128ULL;
   p.K = 1ULL;
-  p.inputDtype = Float32;
-  p.accumDtype = Float32;
+  p.inputDtype = kFloat32;
+  p.accumDtype = kFloat32;
   p.aRowMajor = true;
   p.bRowMajor = true;
   ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Fast);
@@ -1060,9 +1042,7 @@ TEST(RouterHints, FusedTrafficChangesTier) {
   EXPECT_TRUE(hk::resolveTier(large) == hk::HeuristicTier::Full);
 }
 
-/**
- * @brief Fused work below one wave routes Fast even with heavy traffic.
- */
+/// @brief Fused work below one wave routes Fast even with heavy traffic.
 TEST(RouterHints, FusedWorkBelowWaveRoutesFast) {
   const hk::ElementWiseParams a = stream(4096ULL, 1024U, 1U);
   const hk::ElementWiseParams b = stream(4096ULL, 1024U, 1U);
@@ -1087,9 +1067,7 @@ TEST(RouterHints, FusedRecomputeChangesTier) {
   EXPECT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
 }
 
-/**
- * @brief Device identity includes the L2 knobs the router reads.
- */
+/// @brief Device identity includes the L2 knobs the router reads.
 TEST(RouterHints, DeviceTagSeparatesL2Fields) {
   hk::DeviceCaps base = testCaps();
   hk::DeviceCaps l2 = base;

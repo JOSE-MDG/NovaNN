@@ -85,7 +85,7 @@ TEST(PackedPairs, ScalarFromBitsMasksHighNibble) {
  */
 TEST(PackedPairs, CTensorApiRoundTripsAllBytes) {
   novaStatus_t st{};
-  TensorCXX ten({2}, DType_::Float4E2M1fn, DEVICE_CPU, false, false, &st);
+  TensorCXX ten({2}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   Tensor view = ten.mutableCTensor();
@@ -112,7 +112,7 @@ TEST(PackedPairs, CTensorApiRoundTripsAllBytes) {
 TEST(PackedPairs, TensorCreationDividesLastDimensionByTwo) {
   {
     novaStatus_t st{};
-    TensorCXX ten({8}, DType_::Float4E2M1fn, DEVICE_CPU, false, false, &st);
+    TensorCXX ten({8}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess);
     const Tensor view = ten.getCTensor();
     EXPECT_EQ(view.shape[0], size_t{4});
@@ -122,7 +122,7 @@ TEST(PackedPairs, TensorCreationDividesLastDimensionByTwo) {
   }
   {
     novaStatus_t st{};
-    TensorCXX ten({2, 6}, DType_::Float4E2M1fn, DEVICE_CPU, false, false, &st);
+    TensorCXX ten({2, 6}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess);
     const Tensor view = ten.getCTensor();
     EXPECT_EQ(view.shape[0], size_t{2});
@@ -145,7 +145,7 @@ TEST(PackedPairs, TensorCreationDividesLastDimensionByTwo) {
 TEST(PackedPairs, OddLastDimensionRejectedWithInvalidShape) {
   {
     novaStatus_t st{};
-    TensorCXX ten({3}, DType_::Float4E2M1fn, DEVICE_CPU, false, false, &st);
+    TensorCXX ten({3}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
     EXPECT_EQ(st.err, novaInvalidShape);
     ASSERT_NE(st.message, nullptr);
     EXPECT_NE(std::strstr(st.message, "multiple of the dtype packing"), nullptr)
@@ -153,7 +153,7 @@ TEST(PackedPairs, OddLastDimensionRejectedWithInvalidShape) {
   }
   {
     novaStatus_t st{};
-    TensorCXX ten({2, 5}, DType_::Float4E2M1fn, DEVICE_CPU, false, false, &st);
+    TensorCXX ten({2, 5}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
     EXPECT_EQ(st.err, novaInvalidShape);
     ASSERT_NE(st.message, nullptr);
     EXPECT_NE(std::strstr(st.message, "multiple of the dtype packing"), nullptr)
@@ -167,7 +167,7 @@ TEST(PackedPairs, OddLastDimensionRejectedWithInvalidShape) {
  */
 TEST(PackedPairs, ScalarTensorHasLogicalSizeTwo) {
   novaStatus_t st{};
-  TensorCXX ten(DType_::Float4E2M1fn, DEVICE_CPU, false, false, &st);
+  TensorCXX ten(kFloat4E2M1fn, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   const Tensor view = ten.getCTensor();
@@ -177,14 +177,13 @@ TEST(PackedPairs, ScalarTensorHasLogicalSizeTwo) {
   EXPECT_EQ(view.ndims, size_t{0});
 }
 
-/**
- * @brief Verifies dtype_packing_factor reports 2 exclusively for FP4.
- */
+/// @brief Verifies dtype_packing_factor reports 2 exclusively for FP4.
 TEST(PackedPairs, PackingFactorIsReportedAsTwo) {
-  EXPECT_EQ(dtype_packing_factor(DType_::Float4E2M1fn), size_t{2});
+  EXPECT_EQ(dtype_packing_factor(kFloat4E2M1fn), size_t{2});
   for (size_t i = 0; i < NUM_DTYPES; ++i) {
-    const auto dtype = static_cast<DType_>(i);
-    if (dtype == DType_::Float4E2M1fn) {
+    const DType_ dtype = {
+        .tag = static_cast<DTypeTag>(i), .abbr = nullptr, .repr = nullptr};
+    if (dtype == kFloat4E2M1fn) {
       continue;
     }
     EXPECT_EQ(dtype_packing_factor(dtype), size_t{1}) << "dtype index=" << i;
@@ -201,8 +200,7 @@ TEST(PackedPairs, AllocationSizeMatchesStorageUnits) {
     SCOPED_TRACE(::testing::Message() << "logical=" << logical);
 
     novaStatus_t st{};
-    TensorCXX ten({logical}, DType_::Float4E2M1fn, DEVICE_CPU, false, false,
-                  &st);
+    TensorCXX ten({logical}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess);
 
     Tensor view = ten.mutableCTensor();

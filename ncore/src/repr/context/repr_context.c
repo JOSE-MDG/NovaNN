@@ -57,7 +57,7 @@
 static inline double lane_abs_double(const Tensor *ten, const void *ptr,
                                      size_t sub) {
   double v = 0.0;
-  switch (ten->dtype) {
+  switch (ten->dtype.tag) {
   case Float32:
     v = (double)*(const float *)ptr;
     break;
@@ -120,8 +120,8 @@ ReprContext build_repr_context(const Tensor *ten, const ReprOptions *opts) {
                        is_quantized_unsigned_integer(ten)) != 0);
   ctx.is_bool = (((opts != nullptr) ? (int)opts->is_bool : 0) != 0);
   ctx.is_scalar = is_scalar(ten);
-  ctx.is_meta = (ten->device == DEVICE_META);
-  ctx.is_gpu = (ten->device == DEVICE_GPU);
+  ctx.is_meta = device_tag_equal(ten->device, kDeviceMeta);
+  ctx.is_gpu = device_tag_equal(ten->device, kDeviceGPU);
   ctx.effective_precision = opts ? opts->precision : 4;
 
   size_t edge = ctx.options.edge_items != 0 ? ctx.options.edge_items : 1U;

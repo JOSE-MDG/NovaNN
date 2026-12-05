@@ -104,7 +104,7 @@ struct DivMagic {
   uint8_t valid;  ///< Zero when no pair was found; route to fallback.
 };
 
-/** @brief Sentinel used by the fallback launchers, never a real pair. */
+/// @brief Sentinel used by the fallback launchers, never a real pair.
 inline constexpr DivMagic kInvalidMagic{
     .mul = 0U,
     .shift = 0U,
