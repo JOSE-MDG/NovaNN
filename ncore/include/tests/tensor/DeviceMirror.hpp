@@ -29,8 +29,8 @@ namespace tests::tensor {
 class DeviceMirror final {
 public:
   DeviceMirror(size_t n, DType_ dtype)
-      : st{}, dev(std::vector<size_t>{n}, dtype, DEVICE_GPU, false, false, &st),
-        home(std::vector<size_t>{n}, dtype, DEVICE_CPU, false, false, &st) {}
+      : st{}, dev(std::vector<size_t>{n}, dtype, kDeviceGPU, false, false, &st),
+        home(std::vector<size_t>{n}, dtype, kDeviceCPU, false, false, &st) {}
 
   /// Status of the allocation that backs both mirrors.
   novaStatus_t st{};

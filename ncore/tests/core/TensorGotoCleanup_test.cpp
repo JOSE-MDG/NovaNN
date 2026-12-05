@@ -36,7 +36,7 @@ bool isZeroed(const Tensor &t) {
 
 TEST(TensorGotoCleanup, TransposeOutOfRangeReturnsZeroed) {
   novaStatus_t st{};
-  TensorCXX src({2, 3}, Float32, DEVICE_CPU, false, false, &st);
+  TensorCXX src({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor sv = src.getCTensor();
   ASSERT_TRUE(is_allocated(&sv));
@@ -52,7 +52,7 @@ TEST(TensorGotoCleanup, TransposeOutOfRangeReturnsZeroed) {
 
 TEST(TensorGotoCleanup, PermuteDuplicateReturnsZeroed) {
   novaStatus_t st{};
-  TensorCXX src({2, 3}, Float32, DEVICE_CPU, false, false, &st);
+  TensorCXX src({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor sv = src.getCTensor();
 
@@ -67,7 +67,7 @@ TEST(TensorGotoCleanup, PermuteDuplicateReturnsZeroed) {
 
 TEST(TensorGotoCleanup, ContiguousKernelFailurePathZeroes) {
   novaStatus_t st{};
-  TensorCXX src({2, 3}, Float32, DEVICE_CPU, false, false, &st);
+  TensorCXX src({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor sv = src.getCTensor();
   /* Force non-contiguity by transposing, then contiguous() copies. */
@@ -82,7 +82,7 @@ TEST(TensorGotoCleanup, ContiguousKernelFailurePathZeroes) {
 
 TEST(TensorGotoCleanup, DeepcopyFailureLeavesDstOwned) {
   novaStatus_t st{};
-  TensorCXX src({2, 3}, Float32, DEVICE_CPU, true, false, &st);
+  TensorCXX src({2, 3}, kFloat32, kDeviceCPU, true, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor sv = src.getCTensor();
   ASSERT_TRUE(sv.grad != nullptr);
@@ -94,7 +94,7 @@ TEST(TensorGotoCleanup, DeepcopyFailureLeavesDstOwned) {
   ASSERT_TRUE(sv.grad->storage != nullptr);
   sv.grad->storage->handle.requested_bytes = 0;
 
-  TensorCXX dst(unallocated, {2, 3}, Float32, DEVICE_CPU, false, false, &st);
+  TensorCXX dst(unallocated, {2, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
   deepcopy(&sv, &dst.mutableCTensor(), &st);
