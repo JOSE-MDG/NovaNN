@@ -41,9 +41,7 @@
 #include "repr/metadata/metadata_fmt.h"
 #include "repr/string_builder/string_builder.h"
 
-/**
- * @brief Build a status with the library message for a code.
- */
+/// @brief Build a status with the library message for a code.
 static inline novaStatus_t repr_status(novaError_t err) {
   novaStatus_t st;
   st.err = err;
@@ -88,7 +86,7 @@ static inline novaStatus_t render_owned(const Tensor *ten,
   StringBuilder sb;
   memcpy(&rten, ten, sizeof(Tensor));
 
-  if (ten->device == DEVICE_GPU) {
+  if (device_tag_equal(ten->device, kDeviceGPU)) {
     if (!in_device(ten)) {
       return repr_status(novaInvalidDevice);
     }
@@ -98,7 +96,7 @@ static inline novaStatus_t render_owned(const Tensor *ten,
     rten.is_allocated_ = false;
 
     // Create a storage for rten (in-place)
-    st = safe_allocator(ten->size * ten->item_size, DEVICE_CPU, false, nullptr,
+    st = safe_allocator(ten->size * ten->item_size, kDeviceCPU, false, nullptr,
                         &rten, true);
     if (st.err != novaSuccess) {
       return st;
@@ -106,16 +104,16 @@ static inline novaStatus_t render_owned(const Tensor *ten,
 
     /*
      * Temporarily change the `device` member from `rten` to
-     * `DEVICE_CPU` to satisfy the `transf_tensor_from_device()` check
+     * `kDeviceCPU` to satisfy the `transf_tensor_from_device()` check
      * and allow printing the tensor with the metadata from
-     * `DEVICE_GPU`.
+     * `kDeviceGPU`.
      */
-    rten.device = DEVICE_CPU;
+    rten.device = kDeviceCPU;
     st = transf_tensor_from_device(ten, &rten, false);
     if (st.err != novaSuccess) {
       goto fail_shadow;
     }
-    rten.device = DEVICE_GPU;
+    rten.device = ten->device;
   }
 
   ctx = build_repr_context(&rten, opts);
@@ -207,7 +205,7 @@ novaStatus_t tensor_repr(const Tensor *ten, char **out) {
   if (ten == nullptr) {
     return repr_status(novaInvalidPointer);
   }
-  if (ten->device != DEVICE_META && !is_allocated(ten)) {
+  if (!device_tag_equal(ten->device, kDeviceMeta) && !is_allocated(ten)) {
     return repr_status(novaInvalidTensor);
   }
   auto opts = repr_default_options();
@@ -230,7 +228,7 @@ novaStatus_t tensor_repr_debug(const Tensor *ten, char **out) {
   if (ten == nullptr) {
     return repr_status(novaInvalidPointer);
   }
-  if (ten->device != DEVICE_META && !is_allocated(ten)) {
+  if (!device_tag_equal(ten->device, kDeviceMeta) && !is_allocated(ten)) {
     return repr_status(novaInvalidTensor);
   }
   auto opts = repr_default_options();
@@ -257,7 +255,7 @@ novaStatus_t tensor_repr_with_options(const Tensor *ten,
   if (ten == nullptr) {
     return repr_status(novaInvalidPointer);
   }
-  if (ten->device != DEVICE_META && !is_allocated(ten)) {
+  if (!device_tag_equal(ten->device, kDeviceMeta) && !is_allocated(ten)) {
     return repr_status(novaInvalidTensor);
   }
   const ReprOptions eff = (opts != nullptr) ? *opts : repr_default_options();
