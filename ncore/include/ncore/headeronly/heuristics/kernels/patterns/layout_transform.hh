@@ -112,9 +112,7 @@ inline uint64_t fastTrafficBytes(const LayoutTransformParams &p) noexcept {
                         detail::satMul(p.itemSize, 2U));
 }
 
-/**
- * @brief True for rank 1 or 2 with a valid permutation.
- */
+/// @brief True for rank 1 or 2 with a valid permutation.
 inline bool coversLayoutTransformFast(const LayoutTransformParams &p) noexcept {
   return p.layout.ndim >= 1 && p.layout.ndim <= 2 && detail::layoutPermValid(p);
 }

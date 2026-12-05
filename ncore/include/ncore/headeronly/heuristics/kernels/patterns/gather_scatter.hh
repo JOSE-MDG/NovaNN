@@ -85,9 +85,7 @@ inline uint64_t fastTrafficBytes(const GatherScatterParams &p) noexcept {
       detail::satMul(elems, detail::satMul(dataMoves, duplicateCost)));
 }
 
-/**
- * @brief True for thread-per-element segments.
- */
+/// @brief True for thread-per-element segments.
 inline bool coversGatherScatterFast(const GatherScatterParams &p) noexcept {
   if (p.numIndices == 0) {
     return true;
