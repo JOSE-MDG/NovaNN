@@ -49,8 +49,7 @@ struct FakeProps {
  * 4096 bits, rounds to 898 GB/s and is exactly 898048000000 B/s.
  */
 TEST(CapsUnits, TheoreticalBandwidthIsBytesPerSecond) {
-  EXPECT_EQ(hk::detail::theoreticalBandwidth(877000U, 4096U),
-            898048000000ULL);
+  EXPECT_EQ(hk::detail::theoreticalBandwidth(877000U, 4096U), 898048000000ULL);
 }
 
 /**

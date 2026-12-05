@@ -584,22 +584,18 @@ TEST(NullWork, FusedNullStagesRefuse) {
   EXPECT_FALSE(decide_fused(nullptr, 2).go);
 }
 
-/**
- * @brief Null tensors build invalid facts in both builders.
- */
+/// @brief Null tensors build invalid facts in both builders.
 TEST(Helpers, NullTensorInvalid) {
   EXPECT_FALSE(make_elementwise_work(nullptr).valid);
   EXPECT_FALSE(make_layout_work(nullptr, true).valid);
   EXPECT_FALSE(make_layout_work(nullptr, false).valid);
 }
 
-/**
- * @brief Unallocated tensors build invalid facts in both builders.
- */
+/// @brief Unallocated tensors build invalid facts in both builders.
 TEST(Helpers, UnallocatedTensorInvalid) {
   Tensor ten{};
-  ten.dtype = Float32;
-  ten.device = DEVICE_CPU;
+  ten.dtype = kFloat32;
+  ten.device = kDeviceCPU;
   ten.ndims = 1;
   ten.size = 8;
   ten.logical_size = 8;
@@ -608,40 +604,32 @@ TEST(Helpers, UnallocatedTensorInvalid) {
   EXPECT_FALSE(make_layout_work(&ten, true).valid);
 }
 
-/**
- * @brief Meta tensors (no backing storage) build invalid facts.
- */
+/// @brief Meta tensors (no backing storage) build invalid facts.
 TEST(Helpers, MetaTensorInvalid) {
   Tensor ten{};
-  ten.dtype = Float32;
-  ten.device = DEVICE_META;
+  ten.dtype = kFloat32;
+  ten.device = kDeviceMeta;
   EXPECT_FALSE(make_elementwise_work(&ten).valid);
   EXPECT_FALSE(make_layout_work(&ten, true).valid);
 }
 
-/**
- * @brief Empty tensors build invalid facts in both builders.
- */
+/// @brief Empty tensors build invalid facts in both builders.
 TEST(Helpers, EmptyTensorInvalid) {
-  FakeTensor empty(Float32, DEVICE_CPU, 1, 0, 0, 4, 0);
+  FakeTensor empty(kFloat32, kDeviceCPU, 1, 0, 0, 4, 0);
   EXPECT_FALSE(make_elementwise_work(&empty.ten).valid);
   EXPECT_FALSE(make_layout_work(&empty.ten, true).valid);
 }
 
-/**
- * @brief Scalar tensors (ndims 0) build invalid facts.
- */
+/// @brief Scalar tensors (ndims 0) build invalid facts.
 TEST(Helpers, ScalarTensorInvalid) {
-  FakeTensor scalar(Float32, DEVICE_CPU, 0, 1, 1, 4, 4);
+  FakeTensor scalar(kFloat32, kDeviceCPU, 0, 1, 1, 4, 4);
   EXPECT_FALSE(make_elementwise_work(&scalar.ten).valid);
   EXPECT_FALSE(make_layout_work(&scalar.ten, true).valid);
 }
 
-/**
- * @brief GPU-tagged tensors are rejected by both builders.
- */
+/// @brief GPU-tagged tensors are rejected by both builders.
 TEST(Helpers, NonCpuPlacementInvalid) {
-  FakeTensor gpu(Float32, DEVICE_GPU, 1, 64, 64, 4, 256);
+  FakeTensor gpu(kFloat32, kDeviceGPU, 1, 64, 64, 4, 256);
   EXPECT_FALSE(make_elementwise_work(&gpu.ten).valid);
   EXPECT_FALSE(make_layout_work(&gpu.ten, true).valid);
 }
@@ -674,29 +662,23 @@ TEST(Helpers, RngWorkDecisionParallelizes) {
   EXPECT_EQ(decision.num_threads, 8U); // heavy grain divides to 8.
 }
 
-/**
- * @brief null or zero demand through the raw builder stays serial.
- */
+/// @brief null or zero demand through the raw builder stays serial.
 TEST(Helpers, RngWorkEmptyDemandStaysSerial) {
   const ElementwiseWork work = make_rng_work(0, 4);
   EXPECT_FALSE(decide_elementwise(&work, 24).go);
 }
 
-/**
- * @brief Out-of-range dtype tags are rejected by both builders.
- */
+/// @brief Out-of-range dtype tags are rejected by both builders.
 TEST(Helpers, InvalidDtypeInvalid) {
-  FakeTensor bad(static_cast<DType_>(NUM_DTYPES), DEVICE_CPU, 1, 64, 64, 4,
-                 256);
+  FakeTensor bad(DType_{static_cast<DTypeTag>(NUM_DTYPES), nullptr, nullptr},
+                 kDeviceCPU, 1, 64, 64, 4, 256);
   EXPECT_FALSE(make_elementwise_work(&bad.ten).valid);
   EXPECT_FALSE(make_layout_work(&bad.ten, true).valid);
 }
 
-/**
- * @brief FP4 tensors map to packing 2 with the heavy flag set.
- */
+/// @brief FP4 tensors map to packing 2 with the heavy flag set.
 TEST(Helpers, PackedDtypeMapping) {
-  FakeTensor packed(Float4E2M1fn, DEVICE_CPU, 1, 8, 16, 1, 8);
+  FakeTensor packed(kFloat4E2M1fn, kDeviceCPU, 1, 8, 16, 1, 8);
   const ElementwiseWork work = make_elementwise_work(&packed.ten);
   ASSERT_TRUE(work.valid);
   EXPECT_EQ(work.packing, 2u);
@@ -784,11 +766,9 @@ TEST(ElementwiseDecision, OneByteNeedsByteGrain) {
   EXPECT_EQ(cleared.num_threads, 4u);
 }
 
-/**
- * @brief Signed8 tensors map to packing 1, no heavy flag, item size 1.
- */
+/// @brief Signed8 tensors map to packing 1, no heavy flag, item size 1.
 TEST(Helpers, OneByteTensorMapping) {
-  FakeTensor oneByte(Signed8, DEVICE_CPU, 1, 64, 64, 1, 64);
+  FakeTensor oneByte(kSigned8, kDeviceCPU, 1, 64, 64, 1, 64);
   const ElementwiseWork work = make_elementwise_work(&oneByte.ten);
   ASSERT_TRUE(work.valid);
   EXPECT_EQ(work.packing, 1u);
@@ -796,13 +776,11 @@ TEST(Helpers, OneByteTensorMapping) {
   EXPECT_EQ(work.item_size, 1u);
 }
 
-/**
- * @brief Packing and heavy flags follow the dtype under test.
- */
+/// @brief Packing and heavy flags follow the dtype under test.
 TEST_P(HelperDtypeSweep, MappingMatchesHelpers) {
   const DtypeExpectation param = GetParam();
   const size_t item = dtype_size(param.dtype);
-  FakeTensor ten(param.dtype, DEVICE_CPU, 1, 64, 64 * param.packing, item,
+  FakeTensor ten(param.dtype, kDeviceCPU, 1, 64, 64 * param.packing, item,
                  64 * item);
   const ElementwiseWork work = make_elementwise_work(&ten.ten);
   ASSERT_TRUE(work.valid);
@@ -812,17 +790,15 @@ TEST_P(HelperDtypeSweep, MappingMatchesHelpers) {
 
 INSTANTIATE_TEST_SUITE_P(
     PackedAndPlain, HelperDtypeSweep,
-    ::testing::Values(DtypeExpectation{Float32, 1, false},
-                      DtypeExpectation{Float64, 1, false},
-                      DtypeExpectation{Signed8, 1, false},
-                      DtypeExpectation{Float4E2M1fn, 2, true},
-                      DtypeExpectation{QSigned8, 1, true}));
+    ::testing::Values(DtypeExpectation{kFloat32, 1, false},
+                      DtypeExpectation{kFloat64, 1, false},
+                      DtypeExpectation{kSigned8, 1, false},
+                      DtypeExpectation{kFloat4E2M1fn, 2, true},
+                      DtypeExpectation{kQSigned8, 1, true}));
 
-/**
- * @brief The dense flag survives the layout builder unchanged.
- */
+/// @brief The dense flag survives the layout builder unchanged.
 TEST(Helpers, LayoutDenseFlagMapping) {
-  FakeTensor ten(Float32, DEVICE_CPU, 1, 64, 64, 4, 256);
+  FakeTensor ten(kFloat32, kDeviceCPU, 1, 64, 64, 4, 256);
   const LayoutWork dense = make_layout_work(&ten.ten, true);
   ASSERT_TRUE(dense.valid);
   EXPECT_TRUE(dense.is_dense);
@@ -846,15 +822,15 @@ TEST(ContiguousCopy, SerialVsParallelBitIdentical) {
   shape[0] = kElements;
   novaStatus_t status{};
   Tensor src =
-      create_tensor(shape, Float32, DEVICE_CPU, false, false, 1, &status);
+      create_tensor(shape, kFloat32, kDeviceCPU, false, false, 1, &status);
   ASSERT_EQ(status.err, novaSuccess);
   ASSERT_TRUE(is_allocated(&src));
   Tensor dstSerial =
-      create_tensor(shape, Float32, DEVICE_CPU, false, false, 1, &status);
+      create_tensor(shape, kFloat32, kDeviceCPU, false, false, 1, &status);
   ASSERT_EQ(status.err, novaSuccess);
   ASSERT_TRUE(is_allocated(&dstSerial));
   Tensor dstParallel =
-      create_tensor(shape, Float32, DEVICE_CPU, false, false, 1, &status);
+      create_tensor(shape, kFloat32, kDeviceCPU, false, false, 1, &status);
   ASSERT_EQ(status.err, novaSuccess);
   ASSERT_TRUE(is_allocated(&dstParallel));
 
