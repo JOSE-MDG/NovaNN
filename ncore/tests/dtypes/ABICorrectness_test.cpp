@@ -56,9 +56,7 @@ constexpr std::array<size_t, NUM_DTYPES> kDocumentedSizes{{
 }};
 
 } // namespace
-/**
- * @brief Verifies sizeof/alignof of every reduced-precision struct.
- */
+/// @brief Verifies sizeof/alignof of every reduced-precision struct.
 TEST(ABICorrectness, ReducedStructSizesAndAlignments) {
   static_assert(sizeof(Half) == 2 && alignof(Half) == 2);
   static_assert(sizeof(ncore::dtypes::BFloat16) == 2);
@@ -138,28 +136,27 @@ TEST(ABICorrectness, TypeAliasIdentitiesMatchToolchain) {
  *        any reorder must fail here.
  */
 TEST(ABICorrectness, DTypeEnumLayoutIsStable) {
-  static_assert(std::is_same_v<std::underlying_type_t<DType_>, uint8_t>);
-  static_assert(static_cast<uint8_t>(DType_::Float32) == 0);
-  static_assert(static_cast<uint8_t>(DType_::UnSigned64) == 21);
-  static_assert(static_cast<uint8_t>(DType_::Float8E8M0fnu) == 6);
+  static_assert(std::is_same_v<std::underlying_type_t<DTypeTag>, uint8_t>);
+  static_assert(static_cast<uint8_t>(DTypeTag::Float32) == 0);
+  static_assert(static_cast<uint8_t>(DTypeTag::UnSigned64) == 21);
+  static_assert(static_cast<uint8_t>(DTypeTag::Float8E8M0fnu) == 6);
   static_assert(NUM_DTYPES == 22);
   static_assert(NUM_FLOATS == 8);
   static_assert(NUM_SCALES == 1);
 
   // Contiguity: every index in [0, NUM_DTYPES) must name a distinct valid
   // enumerator; spot-check both ends plus the float/int boundary.
-  EXPECT_EQ(static_cast<uint8_t>(DType_::Float32), UINT8_C(0));
-  EXPECT_EQ(static_cast<uint8_t>(DType_::UnSigned64), UINT8_C(21));
-  EXPECT_EQ(static_cast<uint8_t>(DType_::Float8E8M0fnu), UINT8_C(6));
+  EXPECT_EQ(static_cast<uint8_t>(DTypeTag::Float32), UINT8_C(0));
+  EXPECT_EQ(static_cast<uint8_t>(DTypeTag::UnSigned64), UINT8_C(21));
+  EXPECT_EQ(static_cast<uint8_t>(DTypeTag::Float8E8M0fnu), UINT8_C(6));
   EXPECT_EQ(NUM_DTYPES, size_t{22});
 }
 
-/**
- * @brief Verifies dtype_size against independent literal byte widths.
- */
+/// @brief Verifies dtype_size against independent literal byte widths.
 TEST(ABICorrectness, DtypeSizeTableMatchesTypeSizes) {
   for (size_t d = 0; d < NUM_DTYPES; ++d) {
-    const auto dtype = static_cast<DType_>(d);
+    const DType_ dtype = {
+        .tag = static_cast<DTypeTag>(d), .abbr = nullptr, .repr = nullptr};
     EXPECT_EQ(dtype_size(dtype), kDocumentedSizes[d]) << "dtype index=" << d;
   }
 }
@@ -174,29 +171,26 @@ TEST(ABICorrectness, ClassificationTablesMatchDocumentedSets) {
   };
 
   for (size_t i = 0; i < NUM_DTYPES; ++i) {
-    const auto d = static_cast<DType_>(i);
+    const DType_ d = {
+        .tag = static_cast<DTypeTag>(i), .abbr = nullptr, .repr = nullptr};
 
     const bool wantFloating =
-        isOneOf(d, {DType_::Float32, DType_::Float64, DType_::Float16,
-                    DType_::BFloat16, DType_::Float8E4M3fn, DType_::Float8E5M2,
-                    DType_::Float4E2M1fn, DType_::Float8E8M0fnu});
+        isOneOf(d, {kFloat32, kFloat64, kFloat16, kBFloat16, kFloat8E4M3fn,
+                    kFloat8E5M2, kFloat4E2M1fn, kFloat8E8M0fnu});
     const bool wantInteger =
-        isOneOf(d, {DType_::Signed8, DType_::UnSigned8, DType_::Signed16,
-                    DType_::UnSigned16, DType_::Signed32, DType_::UnSigned32,
-                    DType_::Signed64, DType_::UnSigned64});
-    const bool wantSigned = isOneOf(d, {DType_::Signed8, DType_::Signed16,
-                                        DType_::Signed32, DType_::Signed64});
+        isOneOf(d, {kSigned8, kUnSigned8, kSigned16, kUnSigned16, kSigned32,
+                    kUnSigned32, kSigned64, kUnSigned64});
+    const bool wantSigned =
+        isOneOf(d, {kSigned8, kSigned16, kSigned32, kSigned64});
     const bool wantUnsigned =
-        isOneOf(d, {DType_::UnSigned8, DType_::UnSigned16, DType_::UnSigned32,
-                    DType_::UnSigned64});
+        isOneOf(d, {kUnSigned8, kUnSigned16, kUnSigned32, kUnSigned64});
     const bool wantQuantizedSigned =
-        isOneOf(d, {DType_::QSigned8, DType_::QSigned16, DType_::QSigned32});
-    const bool wantQuantizedUnsigned = isOneOf(
-        d, {DType_::QUnSigned8, DType_::QUnSigned16, DType_::QUnSigned32});
+        isOneOf(d, {kQSigned8, kQSigned16, kQSigned32});
+    const bool wantQuantizedUnsigned =
+        isOneOf(d, {kQUnSigned8, kQUnSigned16, kQUnSigned32});
     const bool wantQuantizable =
-        isOneOf(d, {DType_::Float4E2M1fn, DType_::QSigned8, DType_::QUnSigned8,
-                    DType_::QSigned16, DType_::QUnSigned16, DType_::QSigned32,
-                    DType_::QUnSigned32});
+        isOneOf(d, {kFloat4E2M1fn, kQSigned8, kQUnSigned8, kQSigned16,
+                    kQUnSigned16, kQSigned32, kQUnSigned32});
 
     EXPECT_EQ(floating[i][0], wantFloating) << "dtype index=" << i;
     EXPECT_EQ(integer[i][0], wantInteger) << "dtype index=" << i;
@@ -216,12 +210,13 @@ TEST(ABICorrectness, ClassificationTablesMatchDocumentedSets) {
  */
 TEST(ABICorrectness, ClassificationPredicatesAgreeWithTables) {
   for (size_t i = 0; i < NUM_DTYPES; ++i) {
-    const auto dtype = static_cast<DType_>(i);
+    const DType_ dtype = {
+        .tag = static_cast<DTypeTag>(i), .abbr = nullptr, .repr = nullptr};
     // Packed dtypes require an even logical last dimension: one storage
     // unit's worth of logical elements is the minimal valid shape.
     const size_t logicalCount = dtype_packing_factor(dtype);
     novaStatus_t st{};
-    TensorCXX ten({logicalCount}, dtype, DEVICE_CPU, false, false, &st);
+    TensorCXX ten({logicalCount}, dtype, kDeviceCPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess) << "dtype index=" << i;
 
     const Tensor view = ten.getCTensor();
@@ -248,7 +243,7 @@ TEST(ABICorrectness, DataPtrUnionMembersAliasSameBytes) {
   // FP4: one storage byte viewed through .data and .fp4e2m1fn_x2.
   {
     novaStatus_t st{};
-    TensorCXX ten({2}, DType_::Float4E2M1fn, DEVICE_CPU, false, false, &st);
+    TensorCXX ten({2}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess);
     Tensor view = ten.mutableCTensor();
     ASSERT_TRUE(is_allocated(&view));
@@ -261,7 +256,7 @@ TEST(ABICorrectness, DataPtrUnionMembersAliasSameBytes) {
   // FP16: one 2-byte element viewed through .data and .half.
   {
     novaStatus_t st{};
-    TensorCXX ten({1}, DType_::Float16, DEVICE_CPU, false, false, &st);
+    TensorCXX ten({1}, kFloat16, kDeviceCPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess);
     Tensor view = ten.mutableCTensor();
     ASSERT_TRUE(is_allocated(&view));
@@ -279,7 +274,7 @@ TEST(ABICorrectness, DataPtrUnionMembersAliasSameBytes) {
   // E8M0: one 1-byte scale exponent viewed through .data and .fp8e8m0fnu.
   {
     novaStatus_t st{};
-    TensorCXX ten({1}, DType_::Float8E8M0fnu, DEVICE_CPU, false, false, &st);
+    TensorCXX ten({1}, kFloat8E8M0fnu, kDeviceCPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess);
     Tensor view = ten.mutableCTensor();
     ASSERT_TRUE(is_allocated(&view));
