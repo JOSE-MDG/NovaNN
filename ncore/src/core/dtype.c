@@ -10,7 +10,7 @@
  * the GPU casting kernels.  All state is read-only after process
  * startup, so every function is thread-safe.
  *
- * @see dtype.h          Public API declarations and DType_ enum.
+ * @see dtype.h          Public API declarations and DTypeTag enum.
  * @see dtype_tables.h   Precomputed classification and size tables.
  * @see cast.h           Per-dtype cast function pointers (castFn).
  * @see tensor.h         Tensor struct embedding a DType_ field.
@@ -39,6 +39,77 @@
 extern CastFn cast_dispatch[NUM_DTYPES][NUM_DTYPES];
 
 /**
+ * @var dtype_table
+ * @brief Canonical values indexed by tag.
+ *
+ * Used only when a value carries no strings of its own, as with a
+ * zero-initialized tensor. Entries point at the constants declared in
+ * @ref dtype.h so each string has a single definition.
+ */
+static const DType_ *const dtype_table[NUM_DTYPES] = {
+    [Float32] = &kFloat32,
+    [Float64] = &kFloat64,
+    [Float16] = &kFloat16,
+    [BFloat16] = &kBFloat16,
+    [Float8E4M3fn] = &kFloat8E4M3fn,
+    [Float8E5M2] = &kFloat8E5M2,
+    [Float8E8M0fnu] = &kFloat8E8M0fnu,
+    [Float4E2M1fn] = &kFloat4E2M1fn,
+    [Signed8] = &kSigned8,
+    [UnSigned8] = &kUnSigned8,
+    [QSigned8] = &kQSigned8,
+    [QUnSigned8] = &kQUnSigned8,
+    [Signed16] = &kSigned16,
+    [UnSigned16] = &kUnSigned16,
+    [QSigned16] = &kQSigned16,
+    [QUnSigned16] = &kQUnSigned16,
+    [Signed32] = &kSigned32,
+    [UnSigned32] = &kUnSigned32,
+    [QSigned32] = &kQSigned32,
+    [QUnSigned32] = &kQUnSigned32,
+    [Signed64] = &kSigned64,
+    [UnSigned64] = &kUnSigned64,
+};
+
+/**
+ * @brief Return the short name of a data type.
+ *
+ * A zero-initialized value carries no string, so it falls back to the
+ * canonical one for its tag. Out-of-range tags yield @c "unknown".
+ *
+ * @param[in] dtype  Data type to query.
+ * @return Abbreviation, never @c nullptr.
+ */
+const char *dtype_abbr(DType_ dtype) {
+  if (dtype.abbr != nullptr) {
+    return dtype.abbr;
+  }
+  if ((unsigned)dtype.tag >= NUM_DTYPES) {
+    return "unknown";
+  }
+  return dtype_table[dtype.tag]->abbr;
+}
+
+/**
+ * @brief Return the display name of a data type.
+ *
+ * The fallback keeps repr output defined for tensors built by
+ * @c memset or value-initialization, whose strings are null.
+ *
+ * @param[in] dtype  Data type to query.
+ * @return Fully qualified name, never @c nullptr.
+ */
+const char *dtype_repr(DType_ dtype) {
+  if (dtype.repr != nullptr) {
+    return dtype.repr;
+  }
+  if ((unsigned)dtype.tag >= NUM_DTYPES) {
+    return "unknown";
+  }
+  return dtype_table[dtype.tag]->repr;
+}
+
+/**
  * @brief Check whether a tensor's dtype is a floating-point type.
  *
  * @param[in] input  Pointer to the tensor to query.  Must not be
@@ -52,7 +123,7 @@ extern CastFn cast_dispatch[NUM_DTYPES][NUM_DTYPES];
  * @see is_unsigned_integer()
  */
 bool is_floating(const Tensor *restrict input) {
-  return floating[input->dtype][0];
+  return floating[input->dtype.tag][0];
 }
 
 /**
@@ -69,7 +140,7 @@ bool is_floating(const Tensor *restrict input) {
  * @see is_unsigned_integer()
  */
 bool is_integer(const Tensor *restrict input) {
-  return integer[input->dtype][0];
+  return integer[input->dtype.tag][0];
 }
 
 /**
@@ -86,7 +157,7 @@ bool is_integer(const Tensor *restrict input) {
  * @see is_integer()
  */
 bool is_signed_integer(const Tensor *restrict input) {
-  return signed_integer[input->dtype][0];
+  return signed_integer[input->dtype.tag][0];
 }
 
 /**
@@ -103,7 +174,7 @@ bool is_signed_integer(const Tensor *restrict input) {
  * @see is_integer()
  */
 bool is_unsigned_integer(const Tensor *restrict input) {
-  return unsigned_integer[input->dtype][0];
+  return unsigned_integer[input->dtype.tag][0];
 }
 
 /**
@@ -121,7 +192,7 @@ bool is_unsigned_integer(const Tensor *restrict input) {
  * @see is_integer()
  */
 bool is_quantized_signed_integer(const Tensor *restrict input) {
-  return quantized_signed_integer[input->dtype][0];
+  return quantized_signed_integer[input->dtype.tag][0];
 }
 
 /**
@@ -139,11 +210,11 @@ bool is_quantized_signed_integer(const Tensor *restrict input) {
  * @see is_integer()
  */
 bool is_quantized_unsigned_integer(const Tensor *restrict input) {
-  return quantized_unsigned_integer[input->dtype][0];
+  return quantized_unsigned_integer[input->dtype.tag][0];
 }
 
 /**
- * @brief Check whether a given @ref DType_ can be quantized.
+ * @brief Check whether a given @ref DTypeTag can be quantized.
  *
  * @param[in] dtype  The data type to query.
  *
@@ -153,7 +224,9 @@ bool is_quantized_unsigned_integer(const Tensor *restrict input) {
  * @see is_integer()
  * @see quantizable_dtype  Underlying lookup table.
  */
-bool is_quantizable_dtype(DType_ dtype) { return quantizable_dtype[dtype][0]; }
+bool is_quantizable_dtype(DType_ dtype) {
+  return quantizable_dtype[dtype.tag][0];
+}
 
 /**
  * @brief Cast a tensor's data to a different dtype.
@@ -177,7 +250,7 @@ bool is_quantizable_dtype(DType_ dtype) { return quantizable_dtype[dtype][0]; }
  * @param[out] dst           Destination tensor (must be
  *                           pre-allocated with the target dtype).
  *                           Must not be @c nullptr.
- * @param[in]  target_dtype  Desired output @ref DType_.
+ * @param[in]  target_dtype  Desired output @ref DTypeTag.
  *
  * @return The selected kernel's status with @p dst holding the
  *         type-converted copy of @p src's data on success, or an error
@@ -197,7 +270,7 @@ novaStatus_t cast(const Tensor *restrict src, Tensor *restrict dst,
   if (in_device(src)) {
     return launchDtypeCastingKernel(src, dst);
   }
-  const CastFn func = cast_dispatch[src->dtype][target_dtype];
+  const CastFn func = cast_dispatch[src->dtype.tag][target_dtype.tag];
   if (func == nullptr) {
     return (novaStatus_t){
         .err = novaCastNotSupported,
@@ -236,30 +309,30 @@ novaStatus_t cast(const Tensor *restrict src, Tensor *restrict dst,
  * @see CastFn         Function pointer type.
  */
 CastFn get_dispatched_cast_func(DType_ src_dtype, DType_ target_dtype) {
-  return cast_dispatch[src_dtype][target_dtype];
+  return cast_dispatch[src_dtype.tag][target_dtype.tag];
 }
 
 /**
- * @brief Return the size in bytes of a given @ref DType_.
+ * @brief Return the size in bytes of a given @ref DTypeTag.
  *
  * @details
  * Looks up the byte-width from the precomputed
- * @c lookup_dtype_sizes table, which is indexed by @ref DType_
+ * @c lookup_dtype_sizes table, which is indexed by @ref DTypeTag
  * values.  For example, @c dtype_size(Float32) returns @c 4 and
  * @c dtype_size(Signed64) returns @c 8.
  *
  * @param[in] dtype  The data type to query.  Should be a valid
- *                   @ref DType_ value.
+ *                   @ref DTypeTag value.
  *
  * @return Size of one element of @p dtype in bytes.
  *
  * @see DType_              Data-type enumeration.
  * @see lookup_dtype_sizes  Underlying lookup table.
  */
-size_t dtype_size(DType_ dtype) { return lookup_dtype_sizes[dtype]; }
+size_t dtype_size(DType_ dtype) { return lookup_dtype_sizes[dtype.tag]; }
 
 /**
- * @brief Return the packing factor of a given @ref DType_.
+ * @brief Return the packing factor of a given @ref DTypeTag.
  *
  * @details
  * The packing factor indicates how many logical elements are stored
@@ -277,7 +350,7 @@ size_t dtype_size(DType_ dtype) { return lookup_dtype_sizes[dtype]; }
  * @see DType_
  */
 size_t dtype_packing_factor(DType_ dtype) {
-  if (dtype == Float4E2M1fn) {
+  if (dtype_equal(dtype, kFloat4E2M1fn)) {
     return 2;
   }
   return 1;

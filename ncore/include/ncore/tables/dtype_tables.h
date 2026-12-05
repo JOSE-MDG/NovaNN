@@ -39,29 +39,19 @@ extern const bool floating[NUM_DTYPES][1];
  */
 extern const bool integer[NUM_DTYPES][1];
 
-/**
- * @brief True for Signed8, Signed16, Signed32, Signed64.
- */
+/// @brief True for Signed8, Signed16, Signed32, Signed64.
 extern const bool signed_integer[NUM_DTYPES][1];
 
-/**
- * @brief True for UnSigned8, UnSigned16, UnSigned32, UnSigned64.
- */
+/// @brief True for UnSigned8, UnSigned16, UnSigned32, UnSigned64.
 extern const bool unsigned_integer[NUM_DTYPES][1];
 
-/**
- * @brief True for QSigned8, QSigned16, QSigned32.
- */
+/// @brief True for QSigned8, QSigned16, QSigned32.
 extern const bool quantized_signed_integer[NUM_DTYPES][1];
 
-/**
- * @brief True for QUnSigned8, QUnSigned16, QUnSigned32.
- */
+/// @brief True for QUnSigned8, QUnSigned16, QUnSigned32.
 extern const bool quantized_unsigned_integer[NUM_DTYPES][1];
 
-/**
- * @brief True for Float4E2M1fn and all quantized types.
- */
+/// @brief True for Float4E2M1fn and all quantized types.
 extern const bool quantizable_dtype[NUM_DTYPES][1];
 
 /**
