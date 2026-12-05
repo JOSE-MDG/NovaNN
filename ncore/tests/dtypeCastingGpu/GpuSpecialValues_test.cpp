@@ -55,7 +55,7 @@ inline std::vector<PairInfo> floatSourcePairs() {
   for (const auto &p : allPairs()) {
     // E8M0 specials are pinned by the dedicated CPU bitPatternIdentity suite;
     // its one-byte scale encoding has no FormatSpec pattern set here.
-    if (p.src == DType_::Float8E8M0fnu || p.dst == DType_::Float8E8M0fnu) {
+    if (p.src == kFloat8E8M0fnu || p.dst == kFloat8E8M0fnu) {
       continue;
     }
     if (isFloatDtype(p.src)) {
@@ -70,21 +70,18 @@ class GpuSpecialValues : public ::testing::TestWithParam<PairInfo> {};
 
 } // namespace
 
-/**
- * @brief Verifies special values propagate bitwise on the device.
- */
+/// @brief Verifies special values propagate bitwise on the device.
 TEST_P(GpuSpecialValues, SpecialsMatchBitwise) {
   NOVA_TEST_REQUIRE_GPU();
   const PairInfo &prm = GetParam();
-  if ((prm.src == DType_::BFloat16 &&
-       (prm.dst == DType_::Float32 || prm.dst == DType_::Float64)) &&
+  if ((prm.src == kBFloat16 && (prm.dst == kFloat32 || prm.dst == kFloat64)) &&
       is_hip_available()) {
     GTEST_SKIP() << "HIP hardware preserves bf16 subnormals instead of "
                     "flushing them like the scalar reference; bit-exact "
                     "match needs hardware flush-to-zero.";
   }
   auto probes = specialValuesOf(prm.src);
-  if (prm.src == DType_::Float32) {
+  if (prm.src == kFloat32) {
     probes.push_back({.name = "bf16_min_sub_source", .pattern = 0x00010000U});
     probes.push_back(
         {.name = "bf16_min_sub_source_neg", .pattern = 0x80010000U});
@@ -98,7 +95,7 @@ TEST_P(GpuSpecialValues, SpecialsMatchBitwise) {
   ASSERT_EQ(castOnDevice(gp, prm.dst).err, novaSuccess) << prm.label;
   scalarRef(gp, findPairFor(prm.src, prm.dst));
 #ifdef __clang__
-  if (prm.src == DType_::Float32 && prm.dst == DType_::BFloat16) {
+  if (prm.src == kFloat32 && prm.dst == kBFloat16) {
     // Clang emulates every bfloat16 call edge with widen + VCVTNEPS2BF16,
     // and that instruction flushes bf16-subnormal results to zero, so the
     // scalar kernel's return edge cannot carry those bits
@@ -127,36 +124,32 @@ TEST_P(GpuSpecialValues, SpecialsMatchBitwise) {
   }
 }
 
-/**
- * @brief Verifies device BF16 NaN outputs carry the canonical payload.
- */
+/// @brief Verifies device BF16 NaN outputs carry the canonical payload.
 TEST(GpuSpecialValues, Bf16NaNIsCanonical) {
   NOVA_TEST_REQUIRE_GPU();
   const std::array<uint32_t, 4> kNaNPayloads = {0x7FC00000U, 0x7F800001U,
                                                 0x7FFFFFFFU, 0xFFC00000U};
   for (const uint32_t bits : kNaNPayloads) {
     SCOPED_TRACE(bits);
-    auto gp =
-        makeDevicePair(DType_::Float32, DType_::BFloat16, 1, kDefaultSeed);
+    auto gp = makeDevicePair(kFloat32, kBFloat16, 1, kDefaultSeed);
     ASSERT_TRUE(gp.ok);
     writeRaw(gp.host.src.mutableCTensor(), 0, bits);
     ASSERT_EQ(stageToDevice(gp).err, novaSuccess);
-    ASSERT_EQ(castOnDevice(gp, DType_::BFloat16).err, novaSuccess);
-    scalarRef(gp, findPairFor(DType_::Float32, DType_::BFloat16));
+    ASSERT_EQ(castOnDevice(gp, kBFloat16).err, novaSuccess);
+    scalarRef(gp, findPairFor(kFloat32, kBFloat16));
     ASSERT_EQ(fetchHome(gp).err, novaSuccess);
     EXPECT_EQ(readRaw(gp.home.getCTensor(), 0),
               readRaw(gp.host.dst.getCTensor(), 0));
     EXPECT_EQ(readRaw(gp.home.getCTensor(), 0), uint64_t{0x7FC0});
   }
   {
-    auto gp =
-        makeDevicePair(DType_::Float64, DType_::BFloat16, 1, kDefaultSeed);
+    auto gp = makeDevicePair(kFloat64, kBFloat16, 1, kDefaultSeed);
     ASSERT_TRUE(gp.ok);
     writeFloatValue(gp.host.src.mutableCTensor(), 0,
                     std::numeric_limits<double>::quiet_NaN());
     ASSERT_EQ(stageToDevice(gp).err, novaSuccess);
-    ASSERT_EQ(castOnDevice(gp, DType_::BFloat16).err, novaSuccess);
-    scalarRef(gp, findPairFor(DType_::Float64, DType_::BFloat16));
+    ASSERT_EQ(castOnDevice(gp, kBFloat16).err, novaSuccess);
+    scalarRef(gp, findPairFor(kFloat64, kBFloat16));
     ASSERT_EQ(fetchHome(gp).err, novaSuccess);
     EXPECT_EQ(readRaw(gp.home.getCTensor(), 0),
               readRaw(gp.host.dst.getCTensor(), 0));
