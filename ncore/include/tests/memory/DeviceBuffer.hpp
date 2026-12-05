@@ -55,7 +55,7 @@ public:
 
   /// @brief Reserves @p bytes on the backend of this build.
   novaStatus_t reserve(std::size_t bytes, bool pinned = false) {
-    return deviceReserve(bytes, &buffer_, pinned, kTestDeviceBackend,
+    return deviceReserve(bytes, &buffer_, pinned, kTestDeviceBackend, -1,
                          &device_id_, stream_);
   }
 
