@@ -49,3 +49,12 @@ novaStatus_t cudaTransfer(std::size_t bytes, DeviceMemcpyKind kind,
                           const void *src, void *dst,
                           cudaStream_t stream = nullptr,
                           bool non_blocking = false);
+
+/// @brief Copies between CUDA ordinals after event and peer setup.
+novaStatus_t cudaPeerTransfer(std::size_t bytes, const void *src, void *dst,
+                              std::int32_t src_id, std::int32_t dst_id);
+
+/// @brief Records, waits on, or destroys a per-device engine event.
+novaStatus_t cudaRecordEngineEvent(std::int32_t device_id, void **event);
+novaStatus_t cudaWaitEngineEvent(std::int32_t device_id, void *event);
+novaStatus_t cudaDestroyEngineEvent(std::int32_t owner_device_id, void **event);
