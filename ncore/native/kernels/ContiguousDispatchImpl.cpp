@@ -44,9 +44,7 @@
 
 namespace {
 
-/**
- * @brief Function pointer type for backend-specific contiguous kernels.
- */
+/// @brief Function pointer type for backend-specific contiguous kernels.
 using kernel_t = novaStatus_t (*)(const Tensor *restrict, Tensor *restrict);
 
 #if defined(NOVA_HAS_CUDA) && !defined(NOVA_HAS_HIP)
@@ -108,5 +106,10 @@ const std::unordered_map<DeviceKind, kernel_t> KERNEL_DISPATCHER = {
  */
 extern "C" novaStatus_t launchContiguousKernel(const Tensor *restrict src,
                                                Tensor *restrict dst) {
-  return ncore::dispatch::launch(KERNEL_DISPATCHER, src, dst);
+  if (!device_equal(src->device, dst->device)) {
+    return {.err = novaInvalidDevice,
+            .message = "contiguous source and destination must use the same "
+                       "device ordinal\n"};
+  }
+  return ncore::dispatch::launch(dst->device.id, KERNEL_DISPATCHER, src, dst);
 }

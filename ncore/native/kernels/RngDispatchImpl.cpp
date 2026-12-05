@@ -50,9 +50,7 @@ using rng_stream_t = void *;
 
 namespace {
 
-/**
- * @brief Function pointer types for backend-specific RNG fills.
- */
+/// @brief Function pointer types for backend-specific RNG fills.
 using kernel_u64_t = novaStatus_t (*)(const uint32_t *, const uint32_t *,
                                       uint64_t *, size_t, rng_stream_t);
 using kernel_u32_t = novaStatus_t (*)(const uint32_t *, const uint32_t *,
@@ -95,42 +93,44 @@ const std::unordered_map<DeviceKind, kernel_u32_t> KERNEL_DISPATCHER_U32 = {
 
 } // namespace
 
-/** Launch an RNG fill on the detected device. Resolution and errors
+/** Launch an RNG fill on a concrete device ordinal. Resolution and errors
  * live in @ref ncore::dispatch::launch(). */
 extern "C" novaStatus_t launchRngFillU64Kernel(const uint32_t key[2],
                                                const uint32_t base_ctr[4],
-                                               uint64_t *dst, size_t n) {
+                                               uint64_t *dst, size_t n,
+                                               int32_t device_id) {
   rng_stream_t stream = nullptr;
 #if defined(NOVA_HAS_CUDA) && !defined(NOVA_HAS_HIP)
-  const novaStatus_t status = CudaEngineStream::current(&stream);
+  const novaStatus_t status = CudaEngineStream::get(device_id, &stream);
   if (status.err != novaSuccess) {
     return status;
   }
 #elif defined(NOVA_HAS_HIP) && !defined(NOVA_HAS_CUDA)
-  const novaStatus_t status = HipEngineStream::current(&stream);
+  const novaStatus_t status = HipEngineStream::get(device_id, &stream);
   if (status.err != novaSuccess) {
     return status;
   }
 #endif
-  return ncore::dispatch::launch(KERNEL_DISPATCHER_U64, key, base_ctr, dst, n,
-                                 stream);
+  return ncore::dispatch::launch(device_id, KERNEL_DISPATCHER_U64, key,
+                                 base_ctr, dst, n, stream);
 }
 
 extern "C" novaStatus_t launchRngFillU32Kernel(const uint32_t key[2],
                                                const uint32_t base_ctr[4],
-                                               uint32_t *dst, size_t n) {
+                                               uint32_t *dst, size_t n,
+                                               int32_t device_id) {
   rng_stream_t stream = nullptr;
 #if defined(NOVA_HAS_CUDA) && !defined(NOVA_HAS_HIP)
-  const novaStatus_t status = CudaEngineStream::current(&stream);
+  const novaStatus_t status = CudaEngineStream::get(device_id, &stream);
   if (status.err != novaSuccess) {
     return status;
   }
 #elif defined(NOVA_HAS_HIP) && !defined(NOVA_HAS_CUDA)
-  const novaStatus_t status = HipEngineStream::current(&stream);
+  const novaStatus_t status = HipEngineStream::get(device_id, &stream);
   if (status.err != novaSuccess) {
     return status;
   }
 #endif
-  return ncore::dispatch::launch(KERNEL_DISPATCHER_U32, key, base_ctr, dst, n,
-                                 stream);
+  return ncore::dispatch::launch(device_id, KERNEL_DISPATCHER_U32, key,
+                                 base_ctr, dst, n, stream);
 }
