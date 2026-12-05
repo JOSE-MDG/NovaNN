@@ -5,7 +5,7 @@
  * @details
  * Provides an O(1) dispatch mechanism for formatting individual tensor
  * elements into strings: a static function pointer table indexed by
- * @ref DType_, so layout inner loops pay no switch overhead. Handlers
+ * @ref DTypeTag, so layout inner loops pay no switch overhead. Handlers
  * are one-liners per type (extract bytes, delegate to a numeric
  * formatter); shared behavior lives in the table doc and the
  * formatter units, not repeated per handler.
@@ -13,7 +13,7 @@
  * @ref g_element_formatters is a @c NUM_DTYPES-sized array populated
  * via designated initializers with every entry filled, so
  * @ref format_element() is always safe to call for any valid
- * @ref DType_.
+ * @ref DTypeTag.
  *
  * @see element_fmt.h          Dispatch table interface.
  * @see float_formatter.h      Floating-point formatting logic.
@@ -38,21 +38,21 @@
  *  Floating-point formatters
  * ──────────────────────────────────────────────────────────────── */
 
-/** Format a Float32 element. */
+/// Format a Float32 element.
 static inline int fmt_float32(char *buf, size_t cap, const void *ptr,
                               const Tensor *ten, const ReprContext *ctx) {
   (void)ten;
   return float_format_value(buf, cap, (double)*(const float *)ptr, ctx);
 }
 
-/** Format a Float64 element. */
+/// Format a Float64 element.
 static inline int fmt_float64(char *buf, size_t cap, const void *ptr,
                               const Tensor *ten, const ReprContext *ctx) {
   (void)ten;
   return float_format_value(buf, cap, *(const double *)ptr, ctx);
 }
 
-/** Format a Float16 element. */
+/// Format a Float16 element.
 static inline int fmt_float16(char *buf, size_t cap, const void *ptr,
                               const Tensor *ten, const ReprContext *ctx) {
   (void)ten;
@@ -64,7 +64,7 @@ static inline int fmt_float16(char *buf, size_t cap, const void *ptr,
 #endif
 }
 
-/** Format a BFloat16 element. */
+/// Format a BFloat16 element.
 static inline int fmt_bfloat16(char *buf, size_t cap, const void *ptr,
                                const Tensor *ten, const ReprContext *ctx) {
   (void)ten;
@@ -76,7 +76,7 @@ static inline int fmt_bfloat16(char *buf, size_t cap, const void *ptr,
 #endif
 }
 
-/** Format a Float8 E4M3FN element. */
+/// Format a Float8 E4M3FN element.
 static inline int fmt_float8_e4m3fn(char *buf, size_t cap, const void *ptr,
                                     const Tensor *ten, const ReprContext *ctx) {
 
@@ -85,7 +85,7 @@ static inline int fmt_float8_e4m3fn(char *buf, size_t cap, const void *ptr,
       buf, cap, (double)fp8e4m3fn_to_float(*(const float8_e4m3fn *)ptr), ctx);
 }
 
-/** Format a Float8 E5M2 element. */
+/// Format a Float8 E5M2 element.
 static inline int fmt_float8_e5m2(char *buf, size_t cap, const void *ptr,
                                   const Tensor *ten, const ReprContext *ctx) {
 
@@ -94,7 +94,7 @@ static inline int fmt_float8_e5m2(char *buf, size_t cap, const void *ptr,
       buf, cap, (double)fp8e5m2_to_float(*(const float8_e5m2 *)ptr), ctx);
 }
 
-/** Format a Float8 E8M0 scale factor as its 2^k exponent form. */
+/// Format a Float8 E8M0 scale factor as its 2^k exponent form.
 static inline int fmt_float8_e8m0fnu(char *buf, size_t cap, const void *ptr,
                                      const Tensor *ten,
                                      const ReprContext *ctx) {
@@ -107,7 +107,7 @@ static inline int fmt_float8_e8m0fnu(char *buf, size_t cap, const void *ptr,
   return snprintf(buf, cap, "2^%d", (int)bits - 127);
 }
 
-/** Format one Float4 E2M1FN lane from a packed pair. */
+/// Format one Float4 E2M1FN lane from a packed pair.
 static inline int fmt_float4_e2m1fn(char *buf, size_t cap, const void *ptr,
                                     const Tensor *ten, const ReprContext *ctx) {
 
@@ -126,7 +126,7 @@ static inline int fmt_float4_e2m1fn(char *buf, size_t cap, const void *ptr,
  *  Signed integer formatters
  * ──────────────────────────────────────────────────────────────── */
 
-/** Format a Signed8 element. */
+/// Format a Signed8 element.
 static inline int fmt_signed8(char *buf, size_t cap, const void *ptr,
                               const Tensor *ten, const ReprContext *ctx) {
   (void)ten;
@@ -134,7 +134,7 @@ static inline int fmt_signed8(char *buf, size_t cap, const void *ptr,
   return int_format_value(buf, cap, (int64_t)*(const int8_t *)ptr);
 }
 
-/** Format a Signed16 element. */
+/// Format a Signed16 element.
 static inline int fmt_signed16(char *buf, size_t cap, const void *ptr,
                                const Tensor *ten, const ReprContext *ctx) {
   (void)ten;
@@ -142,7 +142,7 @@ static inline int fmt_signed16(char *buf, size_t cap, const void *ptr,
   return int_format_value(buf, cap, (int64_t)*(const int16_t *)ptr);
 }
 
-/** Format a Signed32 element. */
+/// Format a Signed32 element.
 static inline int fmt_signed32(char *buf, size_t cap, const void *ptr,
                                const Tensor *ten, const ReprContext *ctx) {
   (void)ten;
@@ -150,7 +150,7 @@ static inline int fmt_signed32(char *buf, size_t cap, const void *ptr,
   return int_format_value(buf, cap, (int64_t)*(const int32_t *)ptr);
 }
 
-/** Format a Signed64 element. */
+/// Format a Signed64 element.
 static inline int fmt_signed64(char *buf, size_t cap, const void *ptr,
                                const Tensor *ten, const ReprContext *ctx) {
   (void)ten;
@@ -162,7 +162,7 @@ static inline int fmt_signed64(char *buf, size_t cap, const void *ptr,
  *  Unsigned integer formatters
  * ──────────────────────────────────────────────────────────────── */
 
-/** Format an UnSigned8 element (boolean labels when requested). */
+/// Format an UnSigned8 element (boolean labels when requested).
 static inline int fmt_unsigned8(char *buf, size_t cap, const void *ptr,
                                 const Tensor *ten, const ReprContext *ctx) {
   (void)ten;
@@ -170,7 +170,7 @@ static inline int fmt_unsigned8(char *buf, size_t cap, const void *ptr,
                            ctx->is_bool);
 }
 
-/** Format an UnSigned16 element. */
+/// Format an UnSigned16 element.
 static inline int fmt_unsigned16(char *buf, size_t cap, const void *ptr,
                                  const Tensor *ten, const ReprContext *ctx) {
   (void)ten;
@@ -178,7 +178,7 @@ static inline int fmt_unsigned16(char *buf, size_t cap, const void *ptr,
   return uint_format_value(buf, cap, (uint64_t)*(const uint16_t *)ptr, false);
 }
 
-/** Format an UnSigned32 element. */
+/// Format an UnSigned32 element.
 static inline int fmt_unsigned32(char *buf, size_t cap, const void *ptr,
                                  const Tensor *ten, const ReprContext *ctx) {
   (void)ten;
@@ -186,7 +186,7 @@ static inline int fmt_unsigned32(char *buf, size_t cap, const void *ptr,
   return uint_format_value(buf, cap, (uint64_t)*(const uint32_t *)ptr, false);
 }
 
-/** Format an UnSigned64 element. */
+/// Format an UnSigned64 element.
 static inline int fmt_unsigned64(char *buf, size_t cap, const void *ptr,
                                  const Tensor *ten, const ReprContext *ctx) {
   (void)ten;
@@ -198,42 +198,42 @@ static inline int fmt_unsigned64(char *buf, size_t cap, const void *ptr,
  *  Quantized formatters
  * ──────────────────────────────────────────────────────────────── */
 
-/** Format a QSigned8 element. */
+/// Format a QSigned8 element.
 static inline int fmt_qsigned8(char *buf, size_t cap, const void *ptr,
                                const Tensor *ten, const ReprContext *ctx) {
   return qint_format_value(buf, cap, (int)*(const int8_t *)ptr, ten->scale_,
                            ten->zero_point_, ctx->options.show_dequantized);
 }
 
-/** Format a QUnSigned8 element. */
+/// Format a QUnSigned8 element.
 static inline int fmt_qunsigned8(char *buf, size_t cap, const void *ptr,
                                  const Tensor *ten, const ReprContext *ctx) {
   return qint_format_value(buf, cap, (int)*(const uint8_t *)ptr, ten->scale_,
                            ten->zero_point_, ctx->options.show_dequantized);
 }
 
-/** Format a QSigned16 element. */
+/// Format a QSigned16 element.
 static inline int fmt_qsigned16(char *buf, size_t cap, const void *ptr,
                                 const Tensor *ten, const ReprContext *ctx) {
   return qint_format_value(buf, cap, (int)*(const int16_t *)ptr, ten->scale_,
                            ten->zero_point_, ctx->options.show_dequantized);
 }
 
-/** Format a QUnSigned16 element. */
+/// Format a QUnSigned16 element.
 static inline int fmt_qunsigned16(char *buf, size_t cap, const void *ptr,
                                   const Tensor *ten, const ReprContext *ctx) {
   return qint_format_value(buf, cap, (int)*(const uint16_t *)ptr, ten->scale_,
                            ten->zero_point_, ctx->options.show_dequantized);
 }
 
-/** Format a QSigned32 element. */
+/// Format a QSigned32 element.
 static inline int fmt_qsigned32(char *buf, size_t cap, const void *ptr,
                                 const Tensor *ten, const ReprContext *ctx) {
   return qint_format_value(buf, cap, *(const int32_t *)ptr, ten->scale_,
                            ten->zero_point_, ctx->options.show_dequantized);
 }
 
-/** Format a QUnSigned32 element. */
+/// Format a QUnSigned32 element.
 static inline int fmt_qunsigned32(char *buf, size_t cap, const void *ptr,
                                   const Tensor *ten, const ReprContext *ctx) {
   return qint_format_value(buf, cap, (int)*(const uint32_t *)ptr, ten->scale_,
@@ -246,7 +246,7 @@ static inline int fmt_qunsigned32(char *buf, size_t cap, const void *ptr,
  * @details
  * Every entry is explicitly populated via designated initializers,
  * so @ref format_element() is always safe to call for any valid
- * @ref DType_.
+ * @ref DTypeTag.
  *
  * @see format_element()
  * @see element_formatter_t
