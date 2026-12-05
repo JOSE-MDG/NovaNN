@@ -333,14 +333,14 @@ novaStatus_t broadcast_shapes_from_tensors(const Tensor *const tensors[],
 
   for (size_t i = 0; i < count; ++i) {
     if (i > 0) {
-      if (tensors[i]->dtype != tensors[0]->dtype) {
+      if (!dtype_equal(tensors[i]->dtype, tensors[0]->dtype)) {
         return broadcast_error(
             novaInvalidDtype,
             "A broadcast group must share one dtype.\nTensor %zu carries a "
             "different dtype than tensor 0.\n",
             i);
       }
-      if (tensors[i]->device != tensors[0]->device) {
+      if (!device_equal(tensors[i]->device, tensors[0]->device)) {
         return broadcast_error(
             novaInvalidDevice,
             "A broadcast group must share one device.\nTensor %zu lives on a "

@@ -262,9 +262,9 @@ void deepcopy(const Tensor *restrict src, Tensor *restrict dst,
     return;
   }
 
-  if (src->device != dst->device) {
-    status->err =
-        src->dtype != dst->dtype ? novaInvalidDtype : novaInvalidDevice;
+  if (!device_equal(src->device, dst->device)) {
+    status->err = !dtype_equal(src->dtype, dst->dtype) ? novaInvalidDtype
+                                                       : novaInvalidDevice;
     status->message = nova_get_error_msg(status->err, nullptr);
     return;
   }
@@ -296,7 +296,7 @@ void deepcopy(const Tensor *restrict src, Tensor *restrict dst,
       return;
     }
 
-    if (src->device == DEVICE_CPU) {
+    if (device_tag_equal(src->device, kDeviceCPU)) {
       copy_host_buffer(src, dst);
     } else {
       copy_device_buffer(src, dst, status, false);
