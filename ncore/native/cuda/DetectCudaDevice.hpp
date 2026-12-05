@@ -1,76 +1,59 @@
 /**
  * @file DetectCudaDevice.hpp
- * @brief CUDA device availability detection and identification.
+ * @brief CUDA runtime device count probe.
  *
  * @details
- * Declares the two public C functions that the core device layer
- * calls to probe the CUDA runtime for an available GPU and to
- * retrieve the active device index.  These functions are called
- * from @ref device.c via @c extern "C" linkage.
+ * Declares the C-linkage probe called from @ref device.c. Detection is
+ * centralized in the C core: the backend reports a count and the core
+ * decides whether that probe succeeded and when to cache it.
  *
- * The detection is performed exactly once (call-once semantics)
- * and cached in module-level atomics.  Subsequent queries return
- * the cached result without touching the CUDA runtime API.
- *
- * @see DetectCudaDevice.cpp  Implementation of the detection logic.
- * @see device.c              Core device layer that calls these.
- * @see DetectCudaDeviceInfo.hpp  Device property queries.
+ * @see DetectCudaDevice.cpp  Implementation of the probe.
+ * @see device.c              Core device layer that calls it.
  */
 
 #pragma once
+
+#include <stdint.h>
+
+#include <ncore/core/status.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /**
- * @brief Probe the CUDA runtime for an available GPU device.
+ * @brief Report the number of CUDA devices.
  *
  * @details
- * Queries @c cudaGetDeviceCount to determine whether a usable GPU
- * is present.  The first call performs the actual runtime probe
- * and caches the result in module-level atomics; subsequent calls
- * return the cached value.
+ * Calls @c cudaGetDeviceCount and writes the count even when it is
+ * zero. The probe allocates nothing, prints nothing and selects no
+ * device. A runtime error leaves @p count at zero.
  *
- * When @p log is @c true and a device is found, delegates to
- * @ref printCudaDeviceInfo to display device properties.
- *
- * @param[in] log      If @c true, print detection results to stderr
- *                     on failure, or call @ref printCudaDeviceInfo
- *                     on success.
- * @param[in] verbose  If @c true, pass verbose flag to
- *                     @ref printCudaDeviceInfo for detailed output.
- *
- * @return @c true when a CUDA-capable device is found and
- *         successfully probed.  @c false if no device is available
- *         or the CUDA runtime reports an error.
- *
- * @note Thread-safe.  Uses @c std::call_once to guarantee the
- *       probe runs exactly once.  The cached result is stored in
- *       @c std::atomic variables with acquire/release ordering.
- *
- * @see getCudaDeviceId()  Returns the device index after detection.
- * @see printCudaDeviceInfo()  Prints device properties.
+ * @param[out] count  Receives the device count when the runtime answered.
+ * @return @ref novaSuccess when the probe completed, an error status
+ *         otherwise.
  */
-bool isCudaDeviceAvailable(bool log, bool verbose);
+novaStatus_t probeCudaDevice(int32_t *count);
 
 /**
- * @brief Return the 0-based device index of the detected CUDA GPU.
+ * @brief Select the current CUDA device for the calling host thread.
  *
- * @details
- * Returns the value stored by the most recent call to
- * @ref isCudaDeviceAvailable.  The device index is @c 0 when a GPU
- * is found, or @c -1 if detection has not yet been performed or no
- * device was found.
+ * @details Delegates to @c cudaSetDevice. Does not synchronize.
  *
- * @return 0-based CUDA device index, or @c -1 if unavailable.
- *
- * @note The return value is only meaningful after at least one call
- *       to @ref isCudaDeviceAvailable has completed.
- *
- * @see isCudaDeviceAvailable()
+ * @param[in] device_id  Runtime ordinal, already validated by the C core.
+ * @return @ref novaStatus_t: @ref novaSuccess on success,
+ *         @ref novaInvalidDeviceId when the runtime rejects the ordinal,
+ *         or @ref novaBackendNotCompiled when CUDA headers are absent.
  */
-int getCudaDeviceId(void);
+novaStatus_t setCudaDeviceId(int32_t device_id);
+
+/**
+ * @brief Query the calling host thread's current CUDA ordinal.
+ * @param[out] device_id Receives the ordinal, or -1 on error.
+ * @return novaSuccess, novaInvalidPointer, novaDeviceNotAvailable or
+ *         novaBackendNotCompiled.
+ */
+novaStatus_t getCudaDeviceId(int32_t *device_id);
 
 #ifdef __cplusplus
 }
