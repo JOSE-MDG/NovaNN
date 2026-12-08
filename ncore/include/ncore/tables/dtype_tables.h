@@ -19,7 +19,9 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
+#include <ncore/core/dtype.h>
 #include <ncore/headeronly/macros.h>
 
 #ifdef __cplusplus
@@ -53,6 +55,25 @@ extern const bool quantized_unsigned_integer[NUM_DTYPES][1];
 
 /// @brief True for Float4E2M1fn and all quantized types.
 extern const bool quantizable_dtype[NUM_DTYPES][1];
+
+/**
+ * @def NCORE_PROMOTE_INVALID
+ * @brief Sentinel stored in @ref dtype_promote_table for an unsupported pair.
+ *
+ * The value is not one of the @ref DTypeTag enumerators, so it can never be
+ * a legitimate promotion result.
+ */
+#define NCORE_PROMOTE_INVALID STATIC_CAST(DTypeTag, 0xFFu)
+
+/**
+ * @brief Binary promotion result indexed by @c [left][right] tag.
+ *
+ * Entries are @ref DTypeTag values or @ref NCORE_PROMOTE_INVALID. The table
+ * is symmetric with the same type on the diagonal. The E8M0 row and column
+ * are invalid except for the diagonal: that format carries block scales and
+ * has no element arithmetic.
+ */
+extern const DTypeTag dtype_promote_table[NUM_DTYPES][NUM_DTYPES];
 
 /**
  * @brief Byte-width of each @ref DType_, i.e. the @c sizeof of the

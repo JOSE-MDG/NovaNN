@@ -18,6 +18,118 @@
 #include <ncore/headeronly/macros.h>
 #include <ncore/tables/dtype_tables.h>
 
+#define INVALID NCORE_PROMOTE_INVALID
+
+/**
+ * @var dtype_promote_table
+ * @brief Binary promotion result for each ordered pair of tags.
+ *
+ * The table is symmetric and carries the same tag on the diagonal.
+ * Low-precision floats lift to BF16 when mixed with integers, and the
+ * E8M0 row and column are invalid except for the diagonal because the
+ * format carries block scales rather than element data.
+ */
+const DTypeTag dtype_promote_table[NUM_DTYPES][NUM_DTYPES] = {
+    [Float32] = {Float32, Float64, Float32, Float32, Float32, Float32,
+                 INVALID, Float32, Float32, Float32, INVALID, INVALID,
+                 Float32, Float32, INVALID, INVALID, Float32, Float32,
+                 INVALID, INVALID, Float32, Float32},
+    [Float64] = {Float64, Float64, Float64, Float64, Float64, Float64,
+                 INVALID, Float64, Float64, Float64, INVALID, INVALID,
+                 Float64, Float64, INVALID, INVALID, Float64, Float64,
+                 INVALID, INVALID, Float64, Float64},
+    [Float16] = {Float32, Float64, Float16, Float32, Float32, Float32,
+                 INVALID, Float32, Float16, Float16, INVALID, INVALID,
+                 Float16, Float16, INVALID, INVALID, Float16, Float16,
+                 INVALID, INVALID, Float16, Float16},
+    [BFloat16] = {Float32,  Float64,  Float32,  BFloat16, BFloat16, BFloat16,
+                  INVALID,  BFloat16, BFloat16, BFloat16, INVALID,  INVALID,
+                  BFloat16, BFloat16, INVALID,  INVALID,  BFloat16, BFloat16,
+                  INVALID,  INVALID,  BFloat16, BFloat16},
+    [Float8E4M3fn] = {Float32,  Float64,  Float32,      BFloat16, Float8E4M3fn,
+                      BFloat16, INVALID,  Float8E4M3fn, BFloat16, BFloat16,
+                      INVALID,  INVALID,  BFloat16,     BFloat16, INVALID,
+                      INVALID,  BFloat16, BFloat16,     INVALID,  INVALID,
+                      BFloat16, BFloat16},
+    [Float8E5M2] = {Float32,    Float64,  Float32,  BFloat16, BFloat16,
+                    Float8E5M2, INVALID,  BFloat16, BFloat16, BFloat16,
+                    INVALID,    INVALID,  BFloat16, BFloat16, INVALID,
+                    INVALID,    BFloat16, BFloat16, INVALID,  INVALID,
+                    BFloat16,   BFloat16},
+    [Float8E8M0fnu] = {INVALID, INVALID,       INVALID, INVALID, INVALID,
+                       INVALID, Float8E8M0fnu, INVALID, INVALID, INVALID,
+                       INVALID, INVALID,       INVALID, INVALID, INVALID,
+                       INVALID, INVALID,       INVALID, INVALID, INVALID,
+                       INVALID, INVALID},
+    [Float4E2M1fn] = {Float32,  Float64,  Float32,      BFloat16, Float8E4M3fn,
+                      BFloat16, INVALID,  Float4E2M1fn, BFloat16, BFloat16,
+                      INVALID,  INVALID,  BFloat16,     BFloat16, INVALID,
+                      INVALID,  BFloat16, BFloat16,     INVALID,  INVALID,
+                      BFloat16, BFloat16},
+    [Signed8] = {Float32,  Float64,  Float16,  BFloat16, BFloat16, BFloat16,
+                 INVALID,  BFloat16, Signed8,  Signed16, INVALID,  INVALID,
+                 Signed16, Signed32, INVALID,  INVALID,  Signed32, Signed64,
+                 INVALID,  INVALID,  Signed64, INVALID},
+    [UnSigned8] = {Float32,  Float64,   Float16,    BFloat16,   BFloat16,
+                   BFloat16, INVALID,   BFloat16,   Signed16,   UnSigned8,
+                   INVALID,  INVALID,   Signed16,   UnSigned16, INVALID,
+                   INVALID,  Signed32,  UnSigned32, INVALID,    INVALID,
+                   Signed64, UnSigned64},
+    [QSigned8] = {INVALID, INVALID, INVALID, INVALID, INVALID,  INVALID,
+                  INVALID, INVALID, INVALID, INVALID, QSigned8, INVALID,
+                  INVALID, INVALID, INVALID, INVALID, INVALID,  INVALID,
+                  INVALID, INVALID, INVALID, INVALID},
+    [QUnSigned8] = {INVALID, INVALID, INVALID, INVALID, INVALID, INVALID,
+                    INVALID, INVALID, INVALID, INVALID, INVALID, QUnSigned8,
+                    INVALID, INVALID, INVALID, INVALID, INVALID, INVALID,
+                    INVALID, INVALID, INVALID, INVALID},
+    [Signed16] = {Float32,  Float64,  Float16,  BFloat16, BFloat16, BFloat16,
+                  INVALID,  BFloat16, Signed16, Signed16, INVALID,  INVALID,
+                  Signed16, Signed32, INVALID,  INVALID,  Signed32, Signed64,
+                  INVALID,  INVALID,  Signed64, INVALID},
+    [UnSigned16] = {Float32,  Float64,   Float16,    BFloat16,   BFloat16,
+                    BFloat16, INVALID,   BFloat16,   Signed32,   UnSigned16,
+                    INVALID,  INVALID,   Signed32,   UnSigned16, INVALID,
+                    INVALID,  Signed32,  UnSigned32, INVALID,    INVALID,
+                    Signed64, UnSigned64},
+    [QSigned16] = {INVALID, INVALID, INVALID,   INVALID, INVALID, INVALID,
+                   INVALID, INVALID, INVALID,   INVALID, INVALID, INVALID,
+                   INVALID, INVALID, QSigned16, INVALID, INVALID, INVALID,
+                   INVALID, INVALID, INVALID,   INVALID},
+    [QUnSigned16] = {INVALID, INVALID, INVALID, INVALID,     INVALID, INVALID,
+                     INVALID, INVALID, INVALID, INVALID,     INVALID, INVALID,
+                     INVALID, INVALID, INVALID, QUnSigned16, INVALID, INVALID,
+                     INVALID, INVALID, INVALID, INVALID},
+    [Signed32] = {Float32,  Float64,  Float16,  BFloat16, BFloat16, BFloat16,
+                  INVALID,  BFloat16, Signed32, Signed32, INVALID,  INVALID,
+                  Signed32, Signed32, INVALID,  INVALID,  Signed32, Signed64,
+                  INVALID,  INVALID,  Signed64, INVALID},
+    [UnSigned32] = {Float32,  Float64,   Float16,    BFloat16,   BFloat16,
+                    BFloat16, INVALID,   BFloat16,   Signed64,   UnSigned32,
+                    INVALID,  INVALID,   Signed64,   UnSigned32, INVALID,
+                    INVALID,  Signed64,  UnSigned32, INVALID,    INVALID,
+                    Signed64, UnSigned64},
+    [QSigned32] = {INVALID,   INVALID, INVALID, INVALID, INVALID, INVALID,
+                   INVALID,   INVALID, INVALID, INVALID, INVALID, INVALID,
+                   INVALID,   INVALID, INVALID, INVALID, INVALID, INVALID,
+                   QSigned32, INVALID, INVALID, INVALID},
+    [QUnSigned32] = {INVALID, INVALID,     INVALID, INVALID, INVALID, INVALID,
+                     INVALID, INVALID,     INVALID, INVALID, INVALID, INVALID,
+                     INVALID, INVALID,     INVALID, INVALID, INVALID, INVALID,
+                     INVALID, QUnSigned32, INVALID, INVALID},
+    [Signed64] = {Float32,  Float64,  Float16,  BFloat16, BFloat16, BFloat16,
+                  INVALID,  BFloat16, Signed64, Signed64, INVALID,  INVALID,
+                  Signed64, Signed64, INVALID,  INVALID,  Signed64, Signed64,
+                  INVALID,  INVALID,  Signed64, INVALID},
+    [UnSigned64] = {Float32,  Float64,   Float16,    BFloat16,   BFloat16,
+                    BFloat16, INVALID,   BFloat16,   INVALID,    UnSigned64,
+                    INVALID,  INVALID,   INVALID,    UnSigned64, INVALID,
+                    INVALID,  INVALID,   UnSigned64, INVALID,    INVALID,
+                    INVALID,  UnSigned64},
+};
+
+#undef INVALID
+
 /**
  * @var floating
  * @brief Boolean mask for floating-point dtypes.
