@@ -282,6 +282,120 @@ novaStatus_t cast(const Tensor *restrict src, Tensor *restrict dst,
 }
 
 /**
+ * @brief Promote two data types to their common type.
+ *
+ * The NovaNN rules widen within a family and lift low-precision floats to
+ * BF16 when they meet integers. The E8M0 scale format, mixed quantized
+ * types, and signed pairs with UnSigned64 have no common type.
+ * These rules are deliberately broader than PyTorch, which leaves
+ * promotion for shell dtypes, FP8, and wide unsigned integers undefined.
+ *
+ * @param[in]  type1 First data type.
+ * @param[in]  type2 Second data type.
+ * @param[out] out   Receives the canonical data type. Unchanged on failure.
+ *
+ * @return @c novaSuccess on success, or @c novaDtypeNotSupported for an
+ *         unsupported pair.
+ */
+novaStatus_t promote_dtypes(DType_ type1, DType_ type2, DType_ *out) {
+  const DTypeTag result = dtype_promote_table[type1.tag][type2.tag];
+  if (result == NCORE_PROMOTE_INVALID) {
+    return (novaStatus_t){
+        .err = novaDtypeNotSupported,
+        .message = nova_get_error_msg(novaDtypeNotSupported, nullptr)};
+  }
+  *out = *dtype_table[result];
+  return (novaStatus_t){.err = novaSuccess,
+                        .message = nova_get_error_msg(novaSuccess, nullptr)};
+}
+
+/**
+ * @brief Promote a sequence of data types to one common type.
+ *
+ * Floats and non-floats fold separately through @ref promote_dtypes. A
+ * quantized input rejects the fold when a float is present. An integer
+ * fold that has no common type, such as Signed64 with UnSigned64, dissolves
+ * to Signed8 in a float fold so that the integer only contributes its
+ * presence; this keeps the result independent of argument order.
+ *
+ * @param[in]  types Array of data types to promote.
+ * @param[in]  n     Number of entries in @p types. Must be positive.
+ * @param[out] out   Receives the canonical data type. Unchanged on failure.
+ *
+ * @return @c novaSuccess on success, or @c novaDtypeNotSupported when
+ *         the entries have no common type.
+ */
+novaStatus_t dtype_result_type(const DType_ types[], int n, DType_ *out) {
+  bool have_float = false;
+  bool have_int = false;
+  bool have_quant = false;
+  bool int_invalid = false;
+  DTypeTag float_tag = NCORE_PROMOTE_INVALID;
+  DTypeTag int_tag = NCORE_PROMOTE_INVALID;
+
+  for (int k = 0; k < n; ++k) {
+    const DTypeTag tag = types[k].tag;
+    if (quantized_signed_integer[tag][0] ||
+        quantized_unsigned_integer[tag][0]) {
+      have_quant = true;
+    }
+    if (floating[tag][0]) {
+      if (!have_float) {
+        float_tag = tag;
+        have_float = true;
+      } else {
+        float_tag = dtype_promote_table[float_tag][tag];
+        if (float_tag == NCORE_PROMOTE_INVALID) {
+          return (novaStatus_t){
+              .err = novaDtypeNotSupported,
+              .message = nova_get_error_msg(novaDtypeNotSupported, nullptr)};
+        }
+      }
+      continue;
+    }
+    if (!int_invalid) {
+      int_tag = have_int ? dtype_promote_table[int_tag][tag] : tag;
+      have_int = true;
+      if (int_tag == NCORE_PROMOTE_INVALID) {
+        int_invalid = true;
+      }
+    }
+  }
+
+  if (!have_float) {
+    if (int_invalid || !have_int) {
+      return (novaStatus_t){
+          .err = novaDtypeNotSupported,
+          .message = nova_get_error_msg(novaDtypeNotSupported, nullptr)};
+    }
+    *out = *dtype_table[int_tag];
+    return (novaStatus_t){.err = novaSuccess,
+                          .message = nova_get_error_msg(novaSuccess, nullptr)};
+  }
+  if (have_quant) {
+    return (novaStatus_t){
+        .err = novaDtypeNotSupported,
+        .message = nova_get_error_msg(novaDtypeNotSupported, nullptr)};
+  }
+  if (!have_int) {
+    *out = *dtype_table[float_tag];
+    return (novaStatus_t){.err = novaSuccess,
+                          .message = nova_get_error_msg(novaSuccess, nullptr)};
+  }
+
+  const DTypeTag result =
+      dtype_promote_table[float_tag][int_invalid ? Signed8 : int_tag];
+  if (result == NCORE_PROMOTE_INVALID) {
+    return (novaStatus_t){
+        .err = novaDtypeNotSupported,
+        .message = nova_get_error_msg(novaDtypeNotSupported, nullptr)};
+  }
+  *out = *dtype_table[result];
+  return (novaStatus_t){.err = novaSuccess,
+                        .message = nova_get_error_msg(novaSuccess, nullptr)};
+}
+
+/**
  * @brief Return the @ref CastFn function pointer registered for a
  *        (source, target) dtype pair.
  *

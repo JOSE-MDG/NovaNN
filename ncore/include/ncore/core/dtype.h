@@ -209,6 +209,42 @@ DTYPE_CONST_SPEC DType_ kUnSigned64 = {UnSigned64, "u64", "nova.uint64"};
 static inline bool dtype_equal(DType_ a, DType_ b) { return a.tag == b.tag; }
 
 /**
+ * @brief Promote two data types to their common type.
+ *
+ * The NovaNN rules widen within a family and lift low-precision floats to
+ * BF16 when they meet integers. The E8M0 scale format, mixed quantized
+ * types, and signed pairs with UnSigned64 have no common type.
+ * These rules are deliberately broader than PyTorch, which leaves
+ * promotion for shell dtypes, FP8, and wide unsigned integers undefined.
+ *
+ * @param[in]  type1 First data type.
+ * @param[in]  type2 Second data type.
+ * @param[out] out   Receives the canonical data type. Unchanged on failure.
+ *
+ * @return @c novaSuccess on success, or @c novaDtypeNotSupported for an
+ *         unsupported pair.
+ */
+novaStatus_t promote_dtypes(DType_ type1, DType_ type2, DType_ *out);
+
+/**
+ * @brief Promote a sequence of data types to one common type.
+ *
+ * Floats and non-floats fold separately through @ref promote_dtypes. A
+ * quantized input rejects the fold when a float is present. An integer
+ * fold that has no common type, such as Signed64 with UnSigned64, dissolves
+ * to Signed8 in a float fold so that the integer only contributes its
+ * presence; this keeps the result independent of argument order.
+ *
+ * @param[in]  types Array of data types to promote.
+ * @param[in]  n     Number of entries in @p types. Must be positive.
+ * @param[out] out   Receives the canonical data type. Unchanged on failure.
+ *
+ * @return @c novaSuccess on success, or @c novaDtypeNotSupported when
+ *         the entries have no common type.
+ */
+novaStatus_t dtype_result_type(const DType_ types[], int n, DType_ *out);
+
+/**
  * @enum ScaledDType_
  * @brief Taxonomy of the scale storage formats the block-quantized recipes
  *        may adopt.
