@@ -107,22 +107,18 @@ static inline ElementwiseWork make_rng_work(size_t n, size_t item_size) {
  * @brief Build layout facts from a tensor.
  *
  * @details
- * Same structural checks as the streaming builder plus the
- * dense flag supplied by the caller (plain copy eligibility is
- * decided by the caller branches, not by the grain rule).
+ * Same structural checks as the streaming builder.
  *
- * @param[in] ten      Source tensor. May be @c nullptr.
- * @param[in] is_dense True when the move is a plain copy.
+ * @param[in] ten  Source tensor. May be @c nullptr.
  *
  * @return Facts with @c valid false on any structural failure.
  */
-static inline LayoutWork make_layout_work(const Tensor *ten, bool is_dense) {
+static inline LayoutWork make_layout_work(const Tensor *ten) {
   LayoutWork work = {
       .num_elements = 0,
       .total_bytes = 0,
       .item_size = 0,
       .packing = 1,
-      .is_dense = is_dense,
       .valid = false,
   };
   if (ten == nullptr) {

@@ -171,15 +171,11 @@ static inline novaStatus_t contiguous_1d_tensor(const Tensor *restrict src,
   }
 
 #ifdef NOVA_OPENMP
-
   auto threads = get_num_threads_from(ParallelComputeGroup, &st);
-
   if (st.err != novaSuccess) {
     return st;
   }
-
-  const bool is_dense = (stride == src->item_size);
-  const LayoutWork work = make_layout_work(src, is_dense);
+  const LayoutWork work = make_layout_work(src);
   const ParallelDecision decision = decide_layout(&work, threads);
 
 #pragma omp parallel for num_threads(decision.num_threads)                     \
@@ -240,7 +236,7 @@ static inline novaStatus_t contiguous_1d_cv(size_t stride,
       return st;
     }
 
-    const LayoutWork work = make_layout_work(src, false);
+    const LayoutWork work = make_layout_work(src);
     const ParallelDecision decision = decide_layout(&work, threads);
 
 #pragma omp parallel for num_threads(decision.num_threads)                     \
@@ -313,7 +309,7 @@ novaStatus_t contiguous_cpu_impl(const Tensor *restrict src,
     return st;
   }
 
-  const LayoutWork work = make_layout_work(src, false);
+  const LayoutWork work = make_layout_work(src);
   const ParallelDecision decision = decide_layout(&work, threads);
 
   if (cv.ndims == 2) {
