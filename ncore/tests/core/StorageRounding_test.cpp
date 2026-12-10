@@ -62,7 +62,7 @@ size_t theoretical(const Tensor &ten) { return ten.size * ten.item_size; }
 /**
 * @brief Tier table: device requests up to 10 MiB use the 512 B step.
 *
-* @test REQ-004/007: expectations are literals so the contract cannot
+* @test expectations are literals so the contract cannot
 *       drift with the implementation.
 */
 struct TierCase {
@@ -75,7 +75,7 @@ class TierTableDeviceSmall : public ::testing::TestWithParam<TierCase> {};
 /**
  * @brief Tier table: pinned requests up to 16 KiB use the 4096 B step.
  *
- * @test REQ-005/007: expectations are literals so the contract cannot
+ * @test expectations are literals so the contract cannot
  *       drift with the implementation.
  */
 class TierTablePinnedSmall : public ::testing::TestWithParam<TierCase> {};
@@ -83,7 +83,7 @@ class TierTablePinnedSmall : public ::testing::TestWithParam<TierCase> {};
 /**
  * @brief Tier table: device requests above 10 MiB use the 2 MiB step.
  *
- * @test REQ-006/007: expectations are literals so the contract cannot
+ * @test expectations are literals so the contract cannot
  *       drift with the implementation.
  */
 class TierTableDeviceLarge : public ::testing::TestWithParam<TierCase> {};
@@ -91,7 +91,7 @@ class TierTableDeviceLarge : public ::testing::TestWithParam<TierCase> {};
 /**
  * @brief Tier table: pinned requests above 16 KiB use geometric classes.
  *
- * @test REQ-013: 1x/1.25x/1.5x/1.75x of each power of two. Expectations
+ * @test 1x/1.25x/1.5x/1.75x of each power of two. Expectations
  *       are literals and waste stays within a quarter of the request.
  */
 class TierTablePinnedGeometric : public ::testing::TestWithParam<TierCase> {};
@@ -188,7 +188,7 @@ INSTANTIATE_TEST_SUITE_P(
 /**
  * @brief Exact literals for the device 2 MiB step above 10 MiB.
  *
- * @test REQ-006: 10485761 jumps to 12582912, exact multiples stay,
+ * @test 10485761 jumps to 12582912, exact multiples stay,
  *       50 MiB + 1 lands on 52 MiB.
  */
 TEST(StorageRounding, LargeStepsCoverAndAlign) {
@@ -210,7 +210,7 @@ TEST(StorageRounding, LargeStepsCoverAndAlign) {
 /**
  * @brief Odd small sizes still cover the request on an aligned multiple.
  *
- * @test REQ-004/005: 1, 63, 511, 513 and 4097 never return a short
+ * @test 1, 63, 511, 513 and 4097 never return a short
  *       or misaligned reservation.
  */
 TEST(StorageRounding, SmallStepsCoverAndAlign) {
@@ -233,7 +233,7 @@ TEST(StorageRounding, SmallStepsCoverAndAlign) {
 /**
  * @brief Class frontiers switch steps at exactly 10 MiB and 16 KiB.
  *
- * @test REQ-002/007: device 10485759 stays on the 512 step and 10485761
+ * @test device 10485759 stays on the 512 step and 10485761
  *       jumps to the 2 MiB step. Pinned 16384 stays linear and 16385
  *       goes geometric.
  */
@@ -282,7 +282,7 @@ TEST(StorageRounding, FrontierMinusOnePlusOne) {
 /**
  * @brief Plain host reservations keep the requested size.
  *
- * @test REQ-003: `resolve_rounded_bytes(n, false, false)` is identity
+ * @test `resolve_rounded_bytes(n, false, false)` is identity
  *       for small, frontier, and large inputs on every build.
  */
 TEST(StorageRounding, HostIdentityKeepsRequested) {
@@ -299,7 +299,7 @@ TEST(StorageRounding, HostIdentityKeepsRequested) {
 /**
  * @brief The dispatcher routes each placement-flag combination.
  *
- * @test REQ-007: host pairs are identity everywhere. Device/pinned
+ * @test host pairs are identity everywhere. Device/pinned
  *       pairs round through the matching small variant while a
  *       backend is active, and stay identity while none is (gated
  *       dispatcher, see `device_active()` in storage.c).
@@ -326,7 +326,7 @@ TEST(StorageRounding, DispatcherRoutesPlacementFlags) {
 /**
  * @brief A host tensor carries requested == order and bytes == rounding.
  *
- * @test REQ-001: for plain host memory both sizes equal the
+ * @test Plain host memory both sizes equal the
  *       theoretical `size * item_size`. `gt_bytes()` agrees.
  */
 TEST(StorageRounding, DualSizesMatchRequestAndRounding) {
@@ -351,7 +351,7 @@ TEST(StorageRounding, DualSizesMatchRequestAndRounding) {
 /**
  * @brief The validated accessor returns the real reservation.
  *
- * @test REQ-008 (US-3): `gt_bytes()` on an allocated tensor reports
+ * @test `gt_bytes()` on an allocated tensor reports
  *       `bytes` with success status instead of reaching through the
  *       handle.
  */
@@ -371,7 +371,7 @@ TEST(StorageRounding, GtBytesReturnsRealSize) {
 /**
  * @brief Null and unallocated inputs fail through the status path.
  *
- * @test REQ-010: null tensor, null status, null storage, and dead
+ * @test null tensor, null status, null storage, and dead
  *       handles return zero with an error status and never abort.
  */
 TEST(StorageRounding, GtBytesRejectsNulls) {
@@ -417,7 +417,7 @@ TEST(StorageRounding, GtBytesRejectsNulls) {
 /**
  * @brief Zero and overflowing round-ups report instead of wrapping.
  *
- * @test REQ-011: every `round_up_*` rejects 0 and SIZE_MAX-scale
+ * @test every `round_up_*` rejects 0 and SIZE_MAX-scale
  *       inputs. `resolve_rounded_bytes` rejects 0 everywhere and
  *       overflow while a backend is active.
  */
@@ -465,7 +465,7 @@ TEST(StorageRounding, ResolveRejectsNullStatus) {
 /**
  * @brief Resize stores the request as theoretical and re-rounds.
  *
- * @test REQ-012: host resize keeps `bytes == requested`. Rejected
+ * @test host resize keeps `bytes == requested`. Rejected
  *       zero resize leaves both cached sizes untouched.
  */
 TEST(StorageRounding, ResizeIsTheoreticalAndRounded) {
@@ -493,7 +493,7 @@ TEST(StorageRounding, ResizeIsTheoreticalAndRounded) {
 /**
  * @brief Device resize re-rounds small and large requests.
  *
- * @test REQ-012 on the device path: 200 B stays in the 512 B class,
+ * @test On the device path: 200 B stays in the 512 B class,
  *       10485761 B lands on the 12582912 B block.
  */
 TEST(StorageRounding, DeviceResizeIsTheoreticalAndRounded) {
@@ -525,7 +525,7 @@ TEST(StorageRounding, DeviceResizeIsTheoreticalAndRounded) {
 /**
  * @brief Live device and pinned reservations show both sizes.
  *
- * @test REQ-001/004/005 on real backends: a 128 B device tensor
+ * @test On real backends: a 128 B device tensor
  *       reserves 512 B, a 63 B pinned tensor reserves 4096 B, with
  *       `requested_bytes` pinned to the order in both cases.
  */
@@ -557,7 +557,7 @@ TEST(StorageRounding, DeviceAndPinnedTiersNeedGpu) {
 /**
  * @brief A sub-tier pinned round trip moves exactly 63 bytes.
  *
- * @test REQ-009 for pinned staging: the 63 B payload (4096 B
+ * @test Pinned staging: the 63 B payload (4096 B
  *       reservation) transfers host to device and back bit-identical
  *       when measured with the theoretical size.
  */
@@ -591,7 +591,7 @@ TEST(StorageRounding, PinnedSmallTierRoundTrip) {
 /**
  * @brief Rendering a padded device tensor never overruns the shadow.
  *
- * @test REQ-009 (US-2): the repr host shadow holds the theoretical
+ * @test the repr host shadow holds the theoretical
  *       128 B (not the 512 B reservation); rendering succeeds in both
  *       normal and debug modes and keeps the GPU placement in the
  *       footer.
@@ -738,7 +738,7 @@ TEST(StorageRounding, ParallelHelpersAccountTheoretical) {
   ASSERT_TRUE(ew.valid);
   EXPECT_EQ(ew.total_bytes, size_t{128});
 
-  const LayoutWork lw = make_layout_work(&fake.ten, true);
+  const LayoutWork lw = make_layout_work(&fake.ten);
   ASSERT_TRUE(lw.valid);
   EXPECT_EQ(lw.total_bytes, size_t{128});
 }

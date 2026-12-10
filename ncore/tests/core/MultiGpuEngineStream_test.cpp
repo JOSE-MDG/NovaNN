@@ -7,7 +7,7 @@
  * allocation, transfer, and kernel launch on a device.  Two different
  * ordinals must never share the same stream handle, or cross-device
  * ordering would break.  These tests pin the per-ordinal stream identity
- * required by REQ-021 (pool and engine-stream state indexed by ordinal)
+ * required by pool and engine-stream state indexed by ordinal
  * and by the AGENTS.md stream contract.
  */
 
