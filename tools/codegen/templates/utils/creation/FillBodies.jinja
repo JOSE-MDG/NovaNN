@@ -1,0 +1,229 @@
+{#-
+  Body emitters for the fill maps. One macro per body kind, so the JSON
+  rules only name the kind and the ISA tier.
+-#}
+{%- from "utils/creation/FillTypes.jinja" import fill_type, fill_ptr_member, fill_offset -%}
+
+{%- set ops = {
+  "broadcast_f64": {
+    "128": {"reg": "__m128d", "set1": "_mm_set1_pd", "store": "_mm_storeu_pd", "cast": ""},
+    "256": {"reg": "__m256d", "set1": "_mm256_set1_pd", "store": "_mm256_storeu_pd", "cast": ""},
+    "512": {"reg": "__m512d", "set1": "_mm512_set1_pd", "store": "_mm512_storeu_pd", "cast": ""}
+  },
+  "broadcast_f32": {
+    "128": {"reg": "__m128", "set1": "_mm_set1_ps", "store": "_mm_storeu_ps", "cast": ""},
+    "256": {"reg": "__m256", "set1": "_mm256_set1_ps", "store": "_mm256_storeu_ps", "cast": ""},
+    "512": {"reg": "__m512", "set1": "_mm512_set1_ps", "store": "_mm512_storeu_ps", "cast": ""}
+  },
+  "broadcast_fp16": {
+    "512": {"reg": "__m512h", "set1": "_mm512_set1_ph", "store": "_mm512_storeu_ph", "cast": ""}
+  },
+  "broadcast_byte": {
+    "128": {"reg": "__m128i", "set1": "_mm_set1_epi8", "store": "_mm_storeu_si128", "cast": "(__m128i_u *)"},
+    "256": {"reg": "__m256i", "set1": "_mm256_set1_epi8", "store": "_mm256_storeu_si256", "cast": "(__m256i_u *)"},
+    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi8", "store": "_mm512_storeu_si512", "cast": ""}
+  },
+  "broadcast_s8": {
+    "128": {"reg": "__m128i", "set1": "_mm_set1_epi8", "store": "_mm_storeu_si128", "cast": "(__m128i_u *)"},
+    "256": {"reg": "__m256i", "set1": "_mm256_set1_epi8", "store": "_mm256_storeu_si256", "cast": "(__m256i_u *)"},
+    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi8", "store": "_mm512_storeu_si512", "cast": ""}
+  },
+  "broadcast_s16": {
+    "128": {"reg": "__m128i", "set1": "_mm_set1_epi16", "store": "_mm_storeu_si128", "cast": "(__m128i_u *)"},
+    "256": {"reg": "__m256i", "set1": "_mm256_set1_epi16", "store": "_mm256_storeu_si256", "cast": "(__m256i_u *)"},
+    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi16", "store": "_mm512_storeu_si512", "cast": ""}
+  },
+  "broadcast_s32": {
+    "128": {"reg": "__m128i", "set1": "_mm_set1_epi32", "store": "_mm_storeu_si128", "cast": "(__m128i_u *)"},
+    "256": {"reg": "__m256i", "set1": "_mm256_set1_epi32", "store": "_mm256_storeu_si256", "cast": "(__m256i_u *)"},
+    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi32", "store": "_mm512_storeu_si512", "cast": ""}
+  },
+  "broadcast_s64": {
+    "128": {"reg": "__m128i", "set1": "_mm_set1_epi64x", "store": "_mm_storeu_si128", "cast": "(__m128i_u *)"},
+    "256": {"reg": "__m256i", "set1": "_mm256_set1_epi64x", "store": "_mm256_storeu_si256", "cast": "(__m256i_u *)"},
+    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi64", "store": "_mm512_storeu_si512", "cast": ""}
+  },
+  "broadcast_bf16": {
+    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi16", "store": "_mm512_storeu_si512", "cast": ""}
+  }
+} -%}
+
+{%- macro step_type(abbr) -%}
+  {%- if abbr == "f64" %}F64
+  {%- elif abbr == "f32" %}F32
+  {%- elif abbr == "fp16" %}FP16
+  {%- elif abbr == "bf16" %}BF16
+  {%- elif abbr == "fp8e4m3" or abbr == "fp8e5m2" %}S8
+  {%- else %}{{ abbr | upper }}
+  {%- endif -%}
+{%- endmacro -%}
+
+{%- macro emit_doxygen(abbr, tier, layout) -%}
+/**
+ * @brief Fill a {{ layout }} {{ abbr }} tensor with one value.
+{%- if tier %}
+ *
+ * Requires: {{ tier.requires }}
+{%- endif %}
+ *
+ * @param[in,out]  ten    Tensor to fill in place.
+ * @param[in]      value  Value to write, interpreted as {{ fill_type(abbr) }}.
+ * @param[in,out]  status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */{%- endmacro %}
+
+{%- macro emit_omp_loop(store_expr) -%}
+#ifdef NOVA_OPENMP
+  auto threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const LayoutWork work = make_layout_work(ten);
+  const ParallelDecision decision = decide_layout(&work, threads);
+
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+  for (i = 0; i < n; i += step) {
+    {{ store_expr }}
+  }
+#else
+  for (i = 0; i < n; i += step) {
+    {{ store_expr }}
+  }
+#endif
+{%- endmacro -%}
+
+{%- macro emit_broadcast(kind, abbr, tier, sig) -%}
+{%- set op = ops[kind][tier.bits|string] -%}
+  const size_t step = NOVA_SIMD_{{ step_type(abbr) }}_WITH_{{ tier.step }};
+  const size_t n = ten->size - (ten->size % step);
+  size_t i = 0;
+  {{ fill_type(abbr) }} *d = ten->data.{{ fill_ptr_member(abbr) }} + {{ fill_offset(sig) }};
+{%- if kind == "broadcast_byte" %}
+  char bits;
+  memcpy(&bits, value.{{ fill_ptr_member(abbr) }}, sizeof(bits));
+{% endif -%}
+  {{ op.reg }} r = {{ op.set1 }}({{ "bits" if kind == "broadcast_byte" else "*value." + fill_ptr_member(abbr) }});
+{{ emit_omp_loop(op.store + "(" + op.cast + "&d[i], r);") }}
+  for (i = n; i < ten->size; ++i) {
+    d[i] = *value.{{ fill_ptr_member(abbr) }};
+  }
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+{% endmacro -%}
+
+{%- macro emit_bf16_broadcast(abbr, tier, sig) -%}
+#if defined(__clang__) && __clang_major__ >= 23
+  // When clang >= 23 -> _mm512_set1_pbh()/_mm512_storeu_pbh() is available
+  const size_t step = NOVA_SIMD_BF16_WITH_{{ tier.step }};
+  const size_t n = ten->size - (ten->size % step);
+  size_t i = 0;
+  bfloat16 *d = ten->data.bf16 + {{ fill_offset(sig) }};
+  __m512bh r = _mm512_set1_pbh(*value.bf16);
+
+{{ emit_omp_loop("_mm512_storeu_pbh(&d[i], r);") }}
+  for (i = n; i < ten->size; ++i) {
+    d[i] = *value.bf16;
+  }
+#else
+  const size_t step = NOVA_SIMD_BF16_WITH_{{ tier.step }};
+  const size_t n = ten->size - (ten->size % step);
+  size_t i = 0;
+  bfloat16 *d = ten->data.bf16 + {{ fill_offset(sig) }};
+  short bits;
+  memcpy(&bits, value.bf16, sizeof(bits));
+  __m512i r = _mm512_set1_epi16(bits);
+
+{{ emit_omp_loop("_mm512_storeu_si512(&d[i], r);") }}
+  for (i = n; i < ten->size; ++i) {
+    d[i] = *value.bf16;
+  }
+#endif
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+{% endmacro -%}
+
+{%- macro emit_variant_body(kind, abbr, tier_name, tier, sig) -%}
+{%- if kind == "stub" -%}
+{%- elif kind == "delegate" -%}
+  fill_contiguous_map_{{ sig.delegate_to }}_{{ tier_name }}(ten, value, status);
+{%- elif kind == "broadcast_bf16" -%}
+{{ emit_bf16_broadcast(abbr, tier, sig) }}
+{%- elif kind.startswith("broadcast_") -%}
+{{ emit_broadcast(kind, abbr, tier, sig) }}
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro emit_scalar_body(kind, abbr, sig) -%}
+{%- if kind == "stub" -%}
+{%- elif kind == "delegate" -%}
+  fill_contiguous_map_{{ sig.delegate_to }}_scalar(ten, value, status);
+{%- elif kind == "broadcast_f64" -%}
+  const size_t n = ten->size;
+  const float64 val = *value.f64;
+  float64 *d = ten->data.f64 + {{ fill_offset(sig) }};
+#ifdef NOVA_OPENMP
+  auto threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const LayoutWork work = make_layout_work(ten);
+  const ParallelDecision decision = decide_layout(&work, threads);
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+  for (size_t i = 0; i < n; ++i) {
+    d[i] = val;
+  }
+#else
+  for (size_t i = 0; i < n; ++i) {
+    d[i] = val;
+  }
+#endif
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+{%- elif kind.startswith("broadcast_") -%}
+  const size_t n = ten->size;
+  {{ fill_type(abbr) }} *d = ten->data.{{ fill_ptr_member(abbr) }} + {{ fill_offset(sig) }};
+#ifdef NOVA_OPENMP
+  auto threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const LayoutWork work = make_layout_work(ten);
+  const ParallelDecision decision = decide_layout(&work, threads);
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+  for (size_t i = 0; i < n; ++i) {
+    d[i] = *value.{{ fill_ptr_member(abbr) }};
+  }
+#else
+  for (size_t i = 0; i < n; ++i) {
+    d[i] = *value.{{ fill_ptr_member(abbr) }};
+  }
+#endif
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro emit_strided_raw() -%}
+  const size_t ndims = ten->ndims;
+  const size_t item_size = ten->item_size;
+  const size_t n = ten->size;
+  unsigned char *dst = ten->data.data + ten->offset;
+  coords_t coords = {0};
+  shape_t shape;
+  strides_t strides;
+  memcpy(shape, ten->shape, ndims * sizeof(size_t));
+  memcpy(strides, ten->strides, ndims * sizeof(size_t));
+
+  for (size_t idx = 0; idx < n; ++idx) {
+    compute_coords_from_linear_index_(idx, ndims, shape, coords);
+    size_t offset = compute_linear_byte_offset(coords, ndims, strides);
+    memcpy(dst + offset, value.data, item_size);
+  }
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+{% endmacro -%}
+
