@@ -158,7 +158,7 @@ static inline void copy_host_buffer(const Tensor *restrict src,
   novaStatus_t st = {};
   const uint32 threads = get_num_threads_from(ParallelComputeGroup, &st);
   if (st.err == novaSuccess) {
-    const LayoutWork work = make_layout_work(src, true);
+    const LayoutWork work = make_layout_work(src);
     const ParallelDecision decision = decide_layout(&work, threads);
     if (decision.go) {
       constexpr size_t kChunkBytes = 64U;
