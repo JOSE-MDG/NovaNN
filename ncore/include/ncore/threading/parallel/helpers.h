@@ -45,6 +45,7 @@ static inline ElementwiseWork make_elementwise_work(const Tensor *ten) {
       .total_bytes = 0,
       .item_size = 0,
       .packing = 1,
+      .heavy = false,
       .valid = false,
   };
   if (ten == nullptr) {
@@ -119,6 +120,7 @@ static inline LayoutWork make_layout_work(const Tensor *ten) {
       .total_bytes = 0,
       .item_size = 0,
       .packing = 1,
+      .heavy = false,
       .valid = false,
   };
   if (ten == nullptr) {
