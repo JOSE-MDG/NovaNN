@@ -1,13 +1,24 @@
 ![Banner](./images/NovaNN%20Oficial%20Banner.png)
 
-![version](https://img.shields.io/badge/version-4.0.4-blue)
-![python](https://img.shields.io/badge/python-v3.14-brightgreen)
+![version](https://img.shields.io/badge/version-5.0.0-blue)
+![C23](https://img.shields.io/badge/C23-numerical_core-blue)
+![C++23](https://img.shields.io/badge/C%2B%2B23-kernels_and_autograd-blueviolet)
+![Rust](https://img.shields.io/badge/Rust-memory_management-dea584)
+![CMake](https://img.shields.io/badge/CMake-3.27%2B-green)
+![Python](https://img.shields.io/badge/Python-3.14-brightgreen)
+![Backends](https://img.shields.io/badge/backends-CPU_CUDA_HIP-lightgrey)
 ![license](https://img.shields.io/badge/license-MIT-blue)
-![tests](https://img.shields.io/badge/tests-pytest-orange)
-![coverage](https://img.shields.io/badge/coverage-87%25-success)
-![v5](https://img.shields.io/badge/v5.0.0-active%20development-orange)
 
-> **NovaNN v5.0.0 is under active development.** The docs below describe the current stable version (v4.0.4). For a high-level overview of what v5.0.0 will bring, see [v5-notes.md](./v5-notes.md).
+# NovaNN
+
+> **NovaNN v5.0.0 is in active development.** This README describes the
+> project, its concepts, how to build the native core today, and the target
+> Python API of v5. The code tour shows the intended v5 experience; it is not
+> a claim that every interface shown is implemented yet. The stable release
+> you can install today is still v4.0.4, documented in
+> [v4-notes.md](./v4-notes.md). The full vision document is
+> [v5-pipelines.md](./v5-pipelines.md), and [v5-notes.md](./v5-notes.md)
+> summarizes what changes from v4 to v5.
 
 ## Available Languages
 
@@ -16,682 +27,551 @@
 
 ## Table of Contents
 
-- [Available Languages](#available-languages)
-- [Table of Contents](#table-of-contents)
-- [What is NovaNN?](#what-is-novann)
-- [Project Philosophy](#project-philosophy)
-- [Numerical Backend](#numerical-backend)
-- [Educational and Technical Goal](#educational-and-technical-goal)
-- [Introduction](#introduction)
-  - [Project Organization](#project-organization)
-- [Quick Start](#quick-start)
-  - [1. **Autograd and Computational Graphs**](#1-autograd-and-computational-graphs)
-  - [2. **Complete Neural Network Training**](#2-complete-neural-network-training)
-  - [3. **CNN Architectures for Computer Vision**](#3-cnn-architectures-for-computer-vision)
-  - [4. **Transfer Learning - Freezing Layers**](#4-transfer-learning---freezing-layers)
-  - [5. **Fine-Tuning with Differential Learning Rates**](#5-fine-tuning-with-differential-learning-rates)
-  - [6. **Model Saving and Loading**](#6-model-saving-and-loading)
-- [Technologies Used](#technologies-used)
-- [Installation](#installation)
-  - [Option 1: Install from PyPI (Recommended)](#option-1-install-from-pypi-recommended)
-    - [Verify installation](#verify-installation)
-    - [System requirements](#system-requirements)
-  - [Option 2: Install from source](#option-2-install-from-source)
-    - [1. Clone the repository](#1-clone-the-repository)
-    - [2. Install Poetry (if you don't have it)](#2-install-poetry-if-you-dont-have-it)
-    - [Add Poetry to PATH:](#add-poetry-to-path)
-    - [3. Install project dependencies](#3-install-project-dependencies)
-    - [4. Activate virtual environment](#4-activate-virtual-environment)
-  - [Run examples](#run-examples)
-  - [Uninstallation](#uninstallation)
-  - [Troubleshooting](#troubleshooting)
-    - [Error: "Python version not compatible"](#error-python-version-not-compatible)
-    - [Error: "Module nova not found"](#error-module-nova-not-found)
-    - [Problems with NumPy or dependencies](#problems-with-numpy-or-dependencies)
-- [Testing](#testing)
-  - [Run All Tests](#run-all-tests)
-- [Contribution](#contribution)
-- [License](#license)
-- [Author and Maintainer](#author-and-maintainer)
+- [NovaNN](#novann)
+  - [Available Languages](#available-languages)
+  - [Table of Contents](#table-of-contents)
+  - [What is NovaNN?](#what-is-novann)
+  - [The problem: a fragmented stack](#the-problem-a-fragmented-stack)
+  - [Pipelines covered by NovaNN](#pipelines-covered-by-novann)
+  - [Concepts](#concepts)
+    - [One tensor system, one runtime](#one-tensor-system-one-runtime)
+    - [Devices, dtypes, and precision](#devices-dtypes-and-precision)
+    - [CPU thread pools](#cpu-thread-pools)
+    - [Memory, streams, and the native core](#memory-streams-and-the-native-core)
+    - [Serialization: the .nv format](#serialization-the-nv-format)
+    - [Core subsystems in `ncore`](#core-subsystems-in-ncore)
+    - [Intended package layout](#intended-package-layout)
+  - [Code tour: target v5 Python API](#code-tour-target-v5-python-api)
+    - [1. Configure threads and create tensors](#1-configure-threads-and-create-tensors)
+    - [2. Train a small network by hand](#2-train-a-small-network-by-hand)
+    - [3. Load a pretrained Transformer](#3-load-a-pretrained-transformer)
+    - [4. Save and load with .nv](#4-save-and-load-with-nv)
+  - [Distributed training status](#distributed-training-status)
+  - [Build from source](#build-from-source)
+    - [Prerequisites](#prerequisites)
+    - [Clone the repository](#clone-the-repository)
+    - [Configure, build, and test on Linux](#configure-build-and-test-on-linux)
+    - [Configure, build, and test on Windows](#configure-build-and-test-on-windows)
+    - [Preset naming](#preset-naming)
+    - [Useful script options](#useful-script-options)
+    - [Code generation](#code-generation)
+    - [Build outputs and logs](#build-outputs-and-logs)
+  - [Project structure](#project-structure)
+  - [Current state and roadmap](#current-state-and-roadmap)
+  - [Installation status](#installation-status)
+  - [Contributing](#contributing)
+  - [License](#license)
+  - [Author and maintainer](#author-and-maintainer)
 
 ## What is NovaNN?
 
-**NovaNN** is a **[Deep Learning](https://www.ibm.com/think/topics/deep-learning)** framework developed from scratch in **Python**, designed to build, train, and evaluate neural networks in a modular, clear, and extensible way.
+**NovaNN** is a deep learning ecosystem built from scratch. Its goal is to be
+a unified tool that integrates all the capabilities needed for the model
+lifecycle: architecture definition, pretraining, mid-training,
+post-training, quantization, inference, and deployment.
 
-The main goal of NovaNN is not to compete with industrial frameworks, but to **understand, implement, and demonstrate** how modern frameworks like **[PyTorch](https://docs.pytorch.org/docs/stable/index.html)** or **[TensorFlow](https://www.tensorflow.org/api_docs)** work internally, with special emphasis on the architecture of **PyTorch**, which served as the main inspiration.
+The API design is inspired by PyTorch, but the goal is broader than a tensor
+framework. NovaNN aims to become something like
+*torch + torchvision + transformers + datasets + PEFT + bitsandbytes + TRL*
+in a single tool, with a modern design: C23 for the portable numerical core,
+C++23 where the core needs it (autograd and CUDA/HIP kernels), Rust as the
+owner of memory, Cython as the bridge to a clean Python API, and Python as
+the final interface for the user.
 
-NovaNN allows defining complete neural models, managing training, and performing automatic backpropagation through a **dynamic autograd engine**, all built explicitly without relying on external computation engines.
+NovaNN does not try to replace the existing frameworks by cloning one of
+them. It composes the capabilities currently spread across many tools into
+one ecosystem whose components share the same tensor abstraction, device
+model, memory system, and execution runtime instead of forcing repeated
+conversions between unrelated runtimes.
 
-## Project Philosophy
+## The problem: a fragmented stack
 
-NovaNN was born with a clear idea:
+Training and serving a model today usually means gluing together many
+libraries, each one specialized and each one with its own conventions:
 
-> _Don't use the magic of existing frameworks, but build it._
-
-Every component of the framework is designed to be **readable, traceable, and testable**, prioritizing deep understanding of:
-
-- How computational graphs are built
-- How gradients flow during backward
-- How scalable ML frameworks are structured
-- How clean and extensible APIs are designed
-
-## Numerical Backend
-
-NovaNN uses **NumPy** as the main backend for numerical computation, leveraging:
-
-- Efficient vectorized operations
-- Explicit tensor manipulation
-- Complete control over mathematical operations
-
-This allows focusing on the **logic of Deep Learning** (autograd, layers, optimization, training) without overly abstracting the internal system behavior.
-
-## Educational and Technical Goal
-
-This framework was created for **educational and demonstrative purposes**, with the aim of demonstrating solid knowledge in:
-
-- **Machine Learning and Deep Learning**
-- **Mathematical fundamentals** (linear algebra, calculus, optimization)
-- **Autograd and backpropagation**
-- **System design and software architecture**
-- **Unit testing and numerical validation**
-- **Modular and extensible design**
-- **Software engineering best practices**
-- **Data preprocessing and model training**
-
-NovaNN is intended for people who want to **understand how Deep Learning frameworks really work inside**, beyond just using them.
-
-> ⚠️ **Note**
-> NovaNN does not aim to replace frameworks like PyTorch or TensorFlow in production environments.
-> Its purpose is to serve as an advanced learning tool and as a technical demonstration of engineering applied to Deep Learning.
-
-## Introduction
-
-**NovaNN** adopts a **modular organization** inspired by modern Deep Learning frameworks, with responsibilities clearly separated between data, models, training, and utilities.
-This structure favors both extensibility and clarity of workflow.
-
-### Project Organization
-
-- **`examples/`**
-  Contains functional scripts showing the use of the framework in different scenarios:
-  - Binary classification
-  - Multiclass classification
-  - Regression
-  - Convolutional networks
-
-- **[`nova/`](./nova/README.md)**
-  Contains the **complete core of the NovaNN framework**.
-  Here tensors, the autograd engine, mathematical operations, neural network modules, optimizers, metrics, serialization, and internal utilities are implemented.
-  It is organized in a modular way to clearly separate the different levels of the system: low-level (tensors and operations), autograd, high-level APIs (`nn`, `optim`, `metrics`) and auxiliary utilities.
-  Each submodule has its own documentation to facilitate code navigation and maintenance.
-
-- **[`benchmarks/`](./benchmarks/README.md)**
-  Includes **benchmarks designed to evaluate NovaNN's performance** in different scenarios and compare it with other frameworks (mainly PyTorch).
-  The benchmarks focus on:
-  - Elementary operations and reduction
-  - Autograd system cost
-  - CPU training on small models
-  - Memory usage and computational overhead
-    This directory is not part of the framework runtime and is intended exclusively for **performance analysis, technical validation, and comparative studies**.
-
-## Quick Start
-
-Build and train models with a syntax you already know. NovaNN looks like PyTorch, but runs on your own custom engine.
-
-### 1. **Autograd and Computational Graphs**
-
-Experiment with NovaNN's automatic differentiation engine. Create tensors, perform operations, and observe how gradients flow.
-
-```python
-import nova
-import nova.nn as nn
-
-# Create tensors with gradient tracking
-x = nova.tensor([[0.5, -0.2]], requires_grad=True)
-w = nova.tensor([[1.0], [0.5]], requires_grad=True)
-b = nova.tensor([0.1], requires_grad=True)
-
-# Manual forward pass
-y = x @ w + b
-loss = (y ** 2).sum()
-
-# Automatic backward pass
-loss.backward()
-
-print(f"Loss: {loss.item()}")           # Loss: 0.25
-print(f"Gradient of x: {x.grad}")     # Automatically calculated gradients
-print(f"Gradient of w: {w.grad}")
-print(f"Gradient of b: {b.grad}")
-
-# Or using nn.Module layers
-model = nn.Linear(2, 1)
-output = model(x)
-output.backward()
+```text
+torch torchvision datasets tokenizers transformers triton
+accelerate wandb peft evaluate trl bitsandbytes
 ```
 
-### 2. **Complete Neural Network Training**
+One library owns tensors, another owns datasets, another tokenizers, another
+transformers, another trainers, another experiment tracking, another
+quantization. None of them specializes in your complete workflow, so you pay
+the integration cost yourself: conversions, incompatible conventions, and
+pipelines assembled from pieces that were never designed to work together.
 
-Train a simple binary classifier with all the framework's functionalities.
+NovaNN is the answer to that fragmentation: the same set of capabilities,
+integrated in a single tool, from data preparation to deployment.
+
+| Fragmented stack today | NovaNN target area |
+| --- | --- |
+| `torch` | Tensors, `nn`, `optim` on the native core |
+| `torchvision`, `datasets` | `utils.data`: datasets, `DataLoader`, transforms, streaming |
+| `tokenizers` | `transforms` and `AutoTokenizer` |
+| `transformers` | `transformers`: configurations, pretrained models, generation |
+| `accelerate` | `trainers`: `Trainer`, `TrainingConfig`, device placement, callbacks; SFT lives in its own module, `nova.sft` |
+| `wandb` | Experiment tracking (`nova.experiment`): runs, parameters, metrics, artifacts |
+| `peft` | `peft`: LoRA, QLoRA, adapters |
+| `evaluate` | `metrics` and model `evaluate()` workflows |
+| `trl` | `trl` (Transformers Reinforcement Learning): DPO, GRPO, and other reinforcement-learning trainers |
+| `bitsandbytes` | `quant`: quantization formats and calibration workflows |
+
+This table describes the intended coverage of the ecosystem. It is not a
+claim that every row is implemented today, see
+[Current state and roadmap](#current-state-and-roadmap).
+
+## Pipelines covered by NovaNN
+
+NovaNN is designed to cover training pipelines across the whole model
+lifecycle:
+
+- **pre-training**: training a base model so it learns general capabilities
+  from large-scale data.
+- **mid-training**: the intermediate stage between pre-training and
+  post-training, where a base model continues training on targeted or
+  curated data before final specialization.
+- **post-training**: adapting a trained model to concrete behavior, such as
+  instruction following and preference alignment, through workflows such as
+  SFT, DPO, and parameter-efficient fine-tuning.
+
+Around those stages, NovaNN also covers data pipelines (datasets,
+tokenization, preprocessing and batching), model optimization (mixed
+precision and quantization), evaluation, checkpointing, inference and
+generation, and deployment. Training is one step among many, not the whole
+story: that is the conceptual difference from v4, which ended when a small
+classifier finished training on CPU.
+
+## Concepts
+
+### One tensor system, one runtime
+
+Every high-level component should operate on the same NovaNN tensor
+abstraction. Moving between neural-network layers, Transformer models,
+quantization, and inference should not require conversions between
+incompatible tensor runtimes. CPU, CUDA/HIP execution share coherent
+device, memory, stream, dispatch, and error-handling conventions, and
+higher-level packages delegate execution to the native runtime instead of
+implementing independent device-management systems.
+
+### Devices, dtypes, and precision
+
+Device placement and numerical precision are first-class parts of the tensor
+API. A tensor declares where it lives (`cpu`, `cuda`, `hip`) and how its
+values are represented (float32, float16, bfloat16, float8 variants, float4,
+integers, quantized types). The same high-level code targets the backends
+supported by the selected build and hardware, and unsupported
+device/dtype combinations should fail clearly instead of silently changing
+performance or numerical semantics.
+
+### CPU thread pools
+
+CPU concurrency is managed centrally through three runtime pools:
+
+- **Compute**: numerical operations and CPU-side tensor kernels.
+- **Autograd**: execution of independent nodes in the differentiation graph.
+- **DTLoader**: data loading and preparation.
+
+The thread policy is process-wide and must be established once, before
+constructing components that may initialize the pools, especially
+`DataLoader`s. `None` requests automatic stratification of the available
+thread budget across the pools; omitting a pool leaves it at its default of
+one thread. A `DataLoader`'s `num_workers` participates in the same
+configuration lifecycle: if it establishes the configuration first, a later
+incompatible `set_num_threads` call is rejected.
+
+### Memory, streams, and the native core
+
+Rust owns memory. Every buffer allocation and deallocation goes through the
+`ncore_memory` crate: the C/C++ core reserves, retains, releases, and resizes
+buffers, and Rust manages the CPU heap and the GPU pools behind a C++ bridge
+to the CUDA/HIP runtime APIs. Each GPU device owns one engine stream, reused
+by allocations, transfers, and kernel launches, so a pipeline keeps its
+ordering without blocking the host. Native errors travel back to Python as
+normal exceptions through the Cython bridge: C functions report a
+`novaStatus_t`, and Cython validates arguments and translates the status.
+
+### Serialization: the .nv format
+
+NovaNN's own serialization format uses the `.nv` extension. It will be
+implemented in Rust, in the same crate that owns memory, and designed in the
+spirit of safetensors: a small metadata header describing each tensor (name,
+dtype, shape, and storage offset) followed by the raw tensor buffers, so a
+file can be loaded by mapping its tensors without executing code from it.
+The format is NovaNN's own: defined, versioned, and owned by this project,
+not a pickle-based `.pt` file. In v5, `nova.save` and `nova.load` (and model
+artifacts written with `save_pretrained`) use `.nv` files. This is target
+design for v5.0.0 and is not implemented yet.
+
+### Core subsystems in `ncore`
+
+The native core under `ncore/` manages the complete tensor lifecycle:
+
+| Subsystem | Responsibility |
+| --- | --- |
+| Tensor / storage | N-dimensional tensors with shape, strides, dtype, and device over reference-counted storage owned by Rust |
+| Device | Detection and selection of CPU, CUDA, HIP, and meta devices |
+| Dtype | 22 types, including low-precision FP4, FP8 (E4M3/E5M2/E8M0), FP16, and BF16 with soft-float conversions |
+| Dispatch | Selection of the correct kernel implementation by dtype and backend |
+| Copy | Transfers between devices (CPU to GPU and back, peer copies) |
+| Repr | Tensor-to-string rendering with per-dimension truncation and dtype/shape/device metadata, reported through `novaStatus_t` |
+| Threading | Stratified worker pools (compute, autograd, dtloader) with manual and automatic modes |
+| Launch heuristics (native kernels) | GPU grid/block sizing per execution pattern (element-wise, reduction, layout, scan, sort, GEMM, gather/scatter, fused), resolved through `resolveLaunchConfig()` |
+| Autograd | Reverse-mode automatic differentiation engine (C++23; see current state) |
+
+### Intended package layout
+
+The public Python package should stay discoverable and consistent, so a user
+can move from a small tensor experiment to a pretrained language model
+without learning a new programming model at each step:
+
+| Package | Intended responsibility |
+| --- | --- |
+| `nova.nn` | Modules, layers, losses, functional operations |
+| `nova.optim` | Optimizers and learning-rate schedulers |
+| `nova.utils.data` | Datasets, `DataLoader`, transforms, streaming |
+| `nova.transforms` | Tokenizers and preprocessing utilities |
+| `nova.transformers` | Model configurations, pretrained models, generation |
+| `nova.quant` | Quantization, calibration, precision conversion |
+| `nova.peft` | LoRA, QLoRA, and adapters |
+| `nova.trainers` | General-purpose training abstractions |
+| `nova.callbacks` | Training callbacks: progress, checkpoints, early stopping |
+| `nova.experiment` | Experiment tracking: runs, parameters, metrics, artifacts |
+| `nova.sft` | Supervised fine-tuning: `SFTConfig`, `SFTTrainer`, sequence packing |
+| `nova.trl` | Transformers Reinforcement Learning: DPO, GRPO, and other reinforcement-learning and preference workflows |
+| `nova.metrics` | Evaluation metrics |
+| `nova.inference` | Generation and inference runtimes |
+| `nova.serve` | Model serving and deployment interfaces |
+| `nova.hub` | Model and artifact discovery and sharing |
+| `nova.distributed` | Distributed execution design (declared, out of the v5 implementation scope) |
+
+## Code tour: target v5 Python API
+
+This README is a cover letter, so it shows only four short extracts.
+The **complete code pipelines** — data pipelines, `Trainer`, LoRA, SFT,
+DPO, GRPO, quantization, inference, experiment tracking, and the
+distributed design — live in [v5-pipelines.md](./v5-pipelines.md), one
+pipeline per area. The examples below are sequential and illustrative:
+variables such as `model` carry over between sections.
+
+### 1. Configure threads and create tensors
 
 ```python
 import nova
-import nova.nn as nn
-import nova.optim as optim
-from nova.nn import functional as F
 
-# Define the model
-class BinaryClassifier(nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.fc1 = nn.Linear(10, 64)
-        self.fc2 = nn.Linear(64, 32)
-        self.fc3 = nn.Linear(32, 1)
-        self.dropout = nn.Dropout(0.3)
+nova.set_num_threads(compute=None, autograd=None, dtloader=None)
+device = nova.device("cuda:0")
 
-    def forward(self, x):
-        x = F.relu(self.fc1(x))
-        x = self.dropout(x)
-        x = F.relu(self.fc2(x))
-        x = F.sigmoid(self.fc3(x))
-        return x
-
-# Create model and optimizer
-model = BinaryClassifier()
-optimizer = optim.Adam(model.parameters(), lr=0.001)
-criterion = nn.BCELoss()
-
-# Example data
-X_train = nova.randn(100, 10)  # 100 samples, 10 features
-y_train = nova.randint(0, 2, (100, 1))
-
-# Training loop
-for epoch in range(50):
-    # Forward pass
-    predictions = model(X_train)
-    loss = criterion(predictions, y_train)
-
-    # Backward pass
-    optimizer.zero_grad()
-    loss.backward()
-    optimizer.step()
-
-    if (epoch + 1) % 10 == 0:
-        print(f"Epoch {epoch+1}/50, Loss: {loss.item():.4f}")
+features = nova.randn(128, 32, dtype=nova.float32, device=device)
+weights = nova.randn(32, 16, dtype=nova.float32, device=device)
+predictions = nova.matmul(features, weights)
+print(predictions.shape, predictions.dtype, predictions.device)
 ```
 
-### 3. **CNN Architectures for Computer Vision**
+Thread policy first, before any `DataLoader` is built: `None` requests
+automatic distribution across the compute, autograd, and dtloader pools.
 
-NovaNN supports complex modules like 2D convolutions, batch normalization, and lazy layers.
+*Full pipeline: [Pipeline 01](./v5-pipelines.md#pipeline-01-configure-the-runtime-and-create-tensors)*
 
-```python
-import nova
-import nova.nn as nn
-import nova.nn.functional as F
-
-class ConvNet(nn.Module):
-    def __init__(self, num_classes=10):
-        super().__init__()
-
-        # Convolutional block 1
-        self.conv1 = nn.Conv2d(3, 32, kernel_size=3, padding=1)
-        self.bn1 = nn.BatchNorm2d(32, momentum=0.1)
-
-        # Convolutional block 2
-        self.conv2 = nn.Conv2d(32, 64, kernel_size=3, padding=1)
-        self.bn2 = nn.BatchNorm2d(64, momentum=0.1)
-
-        # Convolutional block 3
-        self.conv3 = nn.Conv2d(64, 128, kernel_size=3, padding=1)
-        self.bn3 = nn.BatchNorm2d(128, momentum=0.1)
-
-        self.pool = nn.MaxPool2d(2, 2)
-
-        # Fully connected layers (lazy to automatically infer dimensions)
-        self.fc1 = nn.LazyLinear(256, bias=False)
-        self.bn4 = nn.BatchNorm1d(256)
-        self.fc2 = nn.Linear(256, num_classes)
-
-        self.dropout = nn.Dropout(0.5)
-
-    def forward(self, x):
-        # Feature extraction
-        x = self.pool(F.relu(self.bn1(self.conv1(x))))  # 32x32 -> 16x16
-        x = self.pool(F.relu(self.bn2(self.conv2(x))))  # 16x16 -> 8x8
-        x = self.pool(F.relu(self.bn3(self.conv3(x))))  # 8x8 -> 4x4
-
-        # Flatten
-        x = x.view(x.size(0), -1)
-
-        # Classification head
-        x = F.relu(self.bn4(self.fc1(x)))
-        x = self.dropout(x)
-        x = self.fc2(x)
-
-        return x
-
-# Create model and process images
-model = ConvNet(num_classes=10)
-batch_images = nova.rand(8, 3, 32, 32)  # Batch of 8 RGB 32x32 images
-logits = model(batch_images)
-
-print(f"Output: {logits.shape}")  # Shape: (8, 10)
-```
-
-### 4. **Transfer Learning - Freezing Layers**
-
-Leverage pre-trained models by freezing layers to use them as fixed feature extractors.
+### 2. Train a small network by hand
 
 ```python
-import nova
 import nova.nn as nn
-import nova.optim as optim
-from nova.nn import functional as F
+from nova.optim import AdamW
+from nova.utils.data import DataLoader, TensorDataset
 
-# Suppose we have a pre-trained model
-class PretrainedFeatureExtractor(nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.conv1 = nn.Conv2d(3, 64, 3, padding=1)
-        self.conv2 = nn.Conv2d(64, 128, 3, padding=1)
-        self.pool = nn.MaxPool2d(2, 2)
-
-    def forward(self, x):
-        x = F.relu(self.conv1(x))
-        x = self.pool(x)
-        x = F.relu(self.conv2(x))
-        x = self.pool(x)
-        return x
-
-# Complete model with transfer learning
-class TransferLearningModel(nn.Module):
-    def __init__(self, num_classes=5):
-        super().__init__()
-        # Pre-trained backbone (frozen)
-        self.backbone = PretrainedFeatureExtractor()
-
-        # New classification head (trainable)
-        self.classifier = nn.Sequential(
-            nn.LazyLinear(512),
-            nn.ReLU(),
-            nn.Dropout(0.5),
-            nn.Linear(512, num_classes)
-        )
-
-    def forward(self, x):
-        x = self.backbone(x)
-        x = x.view(x.size(0), -1)
-        x = self.classifier(x)
-        return x
-
-# Create model
-model = TransferLearningModel(num_classes=5)
-
-# Freeze feature extractor layers
-for param in model.backbone.parameters():
-    param.requires_grad = False
-
-# Only train the classifier
-optimizer = optim.AdamW(
-    filter(lambda p: p.requires_grad, model.parameters()),
-    lr=0.001
-)
-
-# Verify which parameters are trainable
-trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
-total = sum(p.numel() for p in model.parameters())
-print(f"Trainable parameters: {trainable}/{total}")
-```
-
-### 5. **Fine-Tuning with Differential Learning Rates**
-
-Train different parts of the network with different learning rates for optimal fine-tuning.
-
-```python
-import nova
-import nova.nn as nn
-import nova.optim as optim
-from nova.nn import functional as F
-
-class FineTuneModel(nn.Module):
-    def __init__(self):
-        super().__init__()
-        # Base layers (pre-trained)
-        self.base_layers = nn.Sequential(
-            nn.Linear(100, 256),
-            nn.ReLU(),
-            nn.Linear(256, 128),
-            nn.ReLU()
-        )
-
-        # Middle layers
-        self.mid_layers = nn.Sequential(
-            nn.Linear(128, 64),
-            nn.ReLU()
-        )
-
-        # Classification head (new)
-        self.head = nn.Linear(64, 10)
-
-    def forward(self, x):
-        x = self.base_layers(x)
-        x = self.mid_layers(x)
-        x = self.head(x)
-        return x
-
-model = FineTuneModel()
-
-# Configure differential learning rates per layer group
-optimizer = optim.Adam([
-    {'params': list(model.base_layers.parameters()), 'lr': 1e-5},  # Very low for base layers
-    {'params': list(model.mid_layers.parameters()), 'lr': 1e-4},   # Medium
-    {'params': list(model.head.parameters())}
-], lr=1e-3) # High for new head
-
-# Example data
-X = nova.randn(32, 100)
-y = nova.randint(0, 10, (32,))
-
-# Training
-for epoch in range(100):
-    logits = model(X)
-    loss = F.cross_entropy(logits, y)
-
-    optimizer.zero_grad()
-    loss.backward()
-    optimizer.step()
-
-    if (epoch + 1) % 20 == 0:
-        print(f"Epoch {epoch+1}: Loss = {loss.item():.4f}")
-```
-
-### 6. **Model Saving and Loading**
-
-Serialize your trained models to reuse them later.
-
-```python
-import nova
-import nova.nn as nn
-
-# Train model
 model = nn.Sequential(
-    nn.Linear(10, 64),
-    nn.ReLU(),
-    nn.Linear(64, 10)
+    nn.Linear(32, 256),
+    nn.GELU(),
+    nn.Dropout(0.15),
+    nn.Linear(256, 5),
+).to(device=nova.device("cuda"))
+
+loader = DataLoader(
+    TensorDataset(nova.randn(4096, 32), nova.randint(0, 5, (4096,))),
+    batch_size=64,
+    shuffle=True,
+    num_workers=4,
 )
+criterion = nn.CrossEntropyLoss()
+optimizer = AdamW(model.parameters(), lr=3e-4, weight_decay=0.01)
 
-# Save complete model
-nova.save(model, 'model.pt')
-
-# Save only parameters (state_dict)
-nova.save(model.state_dict(), 'model_weights.pt')
-
-# Load complete model
-loaded_model = nova.load('model.pt')
-
-# Load only parameters into a new model
-new_model = nn.Sequential(
-    nn.Linear(10, 64),
-    nn.ReLU(),
-    nn.Linear(64, 10)
-)
-new_model.load_state_dict(nova.load('model_weights.pt'))
+for batch_features, batch_labels in loader:
+    optimizer.zero_grad(set_to_none=True)
+    loss = criterion(model(batch_features.cuda()), batch_labels.cuda())
+    loss.backward()
+    optimizer.step()
 ```
 
-## Technologies Used
+The low-level path stays explicit: modules, optimizer, your own loop.
 
-The **NovaNN** framework is built using the following main technologies and libraries:
+*Full pipeline: [Pipeline 02](./v5-pipelines.md#pipeline-02-build-and-train-a-neural-network)*
 
-- **Language**: Python >= 3.14, < 3.15
-- **Dependency Management**: Poetry (for package management and virtual environments)
-- **Main Libraries**:
-  - `numpy`: Efficient numerical operations and multidimensional arrays
-  - `pandas`: Tabular data handling and analysis (for dataset loading)
-  - `matplotlib`: Graph and result visualization
-  - `seaborn`: Aesthetic enhancement of statistical visualizations
-  - `scikit-learn`: Classical Machine Learning tools and utilities
-  - `pyarrow`: Efficient backend for pandas DataFrames (reduces memory usage)
-  - `pyyaml`: to manipulate YAML files
-  - `requests`: To make web queries
-  - `tqdm`: To show progress bar
-- **Development Tools**:
-  - `pytest`: Unit testing framework
-  - `pytest-cov`: Code coverage in tests
-  - `ipykernel`: Jupyter kernel for notebooks
-  - `black`: Code formatter to maintain consistent style
-- **Benchmarking Tools**
-  - `torch`: Deep learning framework
-  - `torchvision`: Extra torch package for vision tasks
-
-## Installation
-
-NovaNN is available on **PyPI** and can be easily installed using `pip` or `poetry`. You can also install it from source if you want to contribute or explore the framework in depth.
-
-### Option 1: Install from PyPI (Recommended)
-
-The easiest way to install NovaNN is via pip or poetry:
-
-```bash
-# With pip
-pip install novann
-
-# With poetry
-poetry add novann
-```
-
-#### Verify installation
+### 3. Load a pretrained Transformer
 
 ```python
 import nova
-print(nova.__version__)  # Should display: 4.0.4
+from nova.transformers import AutoModelForCausalLM, AutoTokenizer
+
+tokenizer = AutoTokenizer.from_pretrained("organization/model-name")
+model = AutoModelForCausalLM.from_pretrained(
+    "organization/model-name", dtype=nova.bfloat16, device_map="auto"
+)
+
+batch = tokenizer(["Explain how automatic differentiation works."],
+                  padding=True, truncation=True, return_tensors="nova").to(model.device)
+loss = model(input_ids=batch.input_ids, attention_mask=batch.attention_mask,
+             labels=batch.input_ids).loss
+loss.backward()
 ```
 
-#### System requirements
+*Full pipeline: [Pipeline 05](./v5-pipelines.md#pipeline-05-load-and-fine-tune-a-pretrained-transformer)*
 
-- **Python**: >= 3.12, < 4.0.0
-- **Operating system**: Windows, Linux, macOS
+### 4. Save and load with .nv
 
-### Option 2: Install from source
+Files use NovaNN's own `.nv` format (implemented in Rust, in the spirit of
+safetensors) instead of PyTorch's `.pt`:
 
-If you want to contribute to the project or explore the source code, you can clone the repository and install using Poetry.
+```python
+import nova
 
-#### 1. Clone the repository
+nova.save(model, "model.nv")
+nova.save(model.state_dict(), "model_weights.nv")
+
+loaded_model = nova.load("model.nv")
+new_model.load_state_dict(nova.load("model_weights.nv"))
+```
+
+*Full pipeline: [Pipeline 11](./v5-pipelines.md#pipeline-11-save-and-load-with-nv)*
+
+The remaining pipelines — data (Pipeline 03), `Trainer` (Pipeline 04),
+LoRA (Pipeline 06), SFT/DPO/GRPO (Pipeline 07), quantization and inference
+(Pipelines 08–09), experiment tracking, and the distributed design
+(Pipeline 10) — are complete in [v5-pipelines.md](./v5-pipelines.md).
+
+## Distributed training status
+
+Distributed training is part of the declared design: users should be able to
+choose a parallelism strategy while the runtime manages process groups,
+device assignment, communication, and synchronization. It is **not
+implemented during v5**, because there is currently no hardware available to
+test real distributed implementations. When such hardware exists, the design
+can be implemented and validated. The illustrative configuration lives in
+[v5-pipelines.md](./v5-pipelines.md) as design material, not as a
+runnable laboratory for v5.0.0.
+
+## Build from source
+
+The native core is built today with CMake presets and the helper scripts in
+`scripts/`. This section describes the current, real build process for
+`ncore/`; the Python API tour above describes where the project is heading.
+
+### Prerequisites
+
+| Tool | Requirement | Notes |
+| --- | --- | --- |
+| Git | With submodule support | `thirdParty/vcpkg` is pinned by commit |
+| CMake | ≥ 3.27 | Presets are defined in `CMakePresets.json` |
+| Ninja | Required | Generator used by the presets and scripts |
+| GCC / G++ | ≥ 15.0 (Linux) | CUDA presets compile host code with GCC/G++ |
+| Clang | ≥ 20.1 (Linux and Windows, including `clang-cl` + `lld-link`) | HIP presets force Clang and disable LTO; MSVC `cl.exe` is not a project compiler, only nvcc's host compiler for CUDA on Windows via `CUDA_HOST_COMPILER` |
+| Rust | Stable toolchain | Builds the `ncore_memory` allocator crate in `ncore/memory/` |
+| Python + `uv` | Python ≥ 3.12, with `uv` | `.python-version` pins 3.14.4; configure runs `uv run` to list codegen outputs, so `uv` is needed even for a pure C++ build |
+| CUDA (optional) | Toolkit for CUDA presets | Mutually exclusive with HIP at configure time |
+| HIP (optional) | ROCm, Linux only | Not available on Windows: RDNA 2/3 and CDNA consumer GPUs lack official Windows driver support |
+
+vcpkg is **not** installed by hand. It arrives as the pinned submodule at
+`thirdParty/vcpkg`, and `scripts/lib/vcpkg-env.sh` (or its PowerShell
+counterpart) initializes and bootstraps it on demand, so a plain clone also
+works.
+
+### Clone the repository
 
 ```bash
-git clone git@github.com:JOSE-MDG/NovaNN.git
+git clone --recurse-submodules https://github.com/JOSE-MDG/NovaNN.git
 cd NovaNN
 ```
 
-#### 2. Install Poetry (if you don't have it)
-
-- Windows (PowerShell):
+### Configure, build, and test on Linux
 
 ```bash
-(Invoke-WebRequest -Uri https://install.python-poetry.org -UseBasicParsing).Content | python -
+# 1. Configure a test preset into build/cpu-test-release-linux/
+bash scripts/build-presets.sh cpu-test-release-linux
+
+# 2. Compile it, using every available core as an example
+bash scripts/compile-presets.sh -j $(nproc) cpu-test-release-linux
+
+# 3. Run its test suite
+bash scripts/run-tests.sh cpu-test-release-linux
 ```
 
-- Linux/macOS:
+Forward extra flags to ctest after a literal `--`:
 
 ```bash
-# With curl
-curl -sSL https://install.python-poetry.org | python3 -
-
-# With pipx
-pipx install poetry
+bash scripts/run-tests.sh cpu-test-release-linux -- -V
+bash scripts/run-tests.sh hip -- -R 'BitPatternIdentity.*' -V
 ```
 
-#### Add Poetry to PATH:
-
-- On Linux/macOS:
-
-```bash
-# Bash/Zsh (temporary)
-export PATH="$HOME/.local/bin:$PATH"
-
-# Bash (permanent - add to ~/.bashrc)
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
-source ~/.bashrc
-
-# Zsh (permanent - add to ~/.zshrc)
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
-source ~/.zshrc
-```
-
-- On Windows
+### Configure, build, and test on Windows
 
 ```powershell
-# PowerShell (temporary for current session)
-$env:Path += ";$env:APPDATA\Python\Scripts"
-
-# PowerShell (permanent - current user)
-[System.Environment]::SetEnvironmentVariable("Path", $env:Path + ";$env:APPDATA\Python\Scripts", "User")
-
-# PowerShell (permanent - system)
-[System.Environment]::SetEnvironmentVariable("Path", $env:Path + ";$env:APPDATA\Python\Scripts", "Machine")
+pwsh .\scripts\build-presets.ps1 cpu-test-release-windows
+pwsh .\scripts\compile-presets.ps1 -j $env:NUMBER_OF_PROCESSORS cpu-test-release-windows
+pwsh .\scripts\run-tests.ps1 --force-stop-on-failure cpu-test-release-windows
 ```
 
-```cmd
-# Command Prompt (temporary)
-set PATH=%PATH%;%APPDATA%\Python\Scripts
+Tip: configuring `cuda-*` presets on Windows requires the
+`CUDA_HOST_COMPILER` environment variable pointing to MSVC's `cl.exe`;
+otherwise those presets are skipped.
 
-# Command Prompt (permanent)
-setx PATH "%PATH%;%APPDATA%\Python\Scripts"
-```
+### Preset naming
 
-#### 3. Install project dependencies
+Visible presets follow `<backend>-<config>[-<sanitizer>][-test][-os]`:
+
+| Component | Values | Notes |
+| --- | --- | --- |
+| `<backend>` | `cpu`, `cuda`, `hip` | `hip` presets are Linux-only |
+| `<config>` | `release`, `debug` | Sets `CMAKE_BUILD_TYPE` |
+| `<sanitizer>` | `asan`, `ubsan` | Optional; UBSan presets are Linux-only |
+| `-test` | — | Optional; enables GoogleTest + CTest (`BUILD_TESTING=ON`) |
+| `-os` | `linux`, `windows` | Linux uses GCC/G++; Windows uses clang-cl + lld-link |
+
+Examples: `cpu-release-linux`, `cpu-asan-test-debug-linux`,
+`cuda-test-release-windows`, `hip-ubsan-test-debug-linux`. List them all
+with `cmake --list-presets`, or chain configure, build, and test in one
+command with `cmake --workflow --preset <preset>`.
+
+### Useful script options
+
+| Script | Purpose | Useful options |
+| --- | --- | --- |
+| `scripts/build-presets.sh` / `.ps1` | Configure matching presets | `-l` list, `-c` continue on failure (default: stop at the first failure) |
+| `scripts/compile-presets.sh` / `.ps1` | Build configured presets | `-j N` jobs, `-C Release\|Debug`, `-c` continue, `-l` list |
+| `scripts/run-tests.sh` / `.ps1` | Run `*-test-*` presets with ctest | `--force-stop-on-failure`, `-l` list, extra ctest args after `--` |
+| `scripts/update-vcpkg.sh` / `.ps1` | Initialize or bump the vcpkg submodule (maintainers) | `-r` track the remote |
+| `clean.sh` / `.ps1` | Clean one build tree, the logs, or all of `build/` | `--target`, `-n` dry run, `-y` skip confirmation |
+
+Filters match a backend prefix (`cpu`, `cuda`, `hip`) or an exact preset
+name. Exit status: `0` success, `1` failure, `2` usage error. Run any script
+with `--help` for its full options.
+
+### Code generation
+
+Files whose banner reads "DO NOT EDIT — GENERATED CODE" (for example
+`ncore/native/cpu/dtype/DTypeCasting.c`) are produced by the pipeline under
+`tools/codegen/`. Edit the Jinja template and JSON rules there, then
+regenerate:
 
 ```bash
-# Write lock file
-poetry lock
-
-# Install all dependencies (including development)
-poetry install
-
-# Production dependencies only
-poetry install --without dev,benchmark
-
-# With benchmarking tools
-poetry install --with benchmark
+uv run tools/codegen/generate.py gen --all --keep-going --run-formatters
 ```
 
-#### 4. Activate virtual environment
+All Python tooling in this repository runs through `uv`.
+
+### Build outputs and logs
+
+Every preset builds out-of-source into `build/<preset-name>/`. The helper
+scripts print one summary line per preset and write full output to
+`build/logs/<preset>.log` (test runs to `build/logs/tests/`). A test preset
+with no registered tests is an error, not a silent pass.
+
+## Project structure
+
+```text
+NovaNN/
+├── ncore/
+│   ├── include/           # Public C and header-only C++ headers
+│   ├── src/               # C23 core, C++23 autograd and dtypes
+│   ├── native/            # CPU, CUDA, HIP backends and dispatch kernels
+│   ├── memory/            # Rust allocator (ncore_memory) and C++ GPU bridge
+│   └── tests/             # GoogleTest suites registered with CTest
+├── cmake/                 # CMake modules: detection, flags, CPU/CUDA/HIP setup
+├── scripts/               # Preset configure/build/test helpers (sh and ps1)
+├── tools/codegen/         # Templates, rules, and generator for generated sources
+├── nova/                  # Legacy v4.0.4 Python package (Python + NumPy)
+├── tests/                 # Legacy pytest suite for v4
+├── examples/              # Example scripts
+└── benchmarks/            # Performance benchmarks
+```
+
+Where does each thing go? New core types and operations belong in
+`ncore/include/` and `ncore/src/`; new backend kernels in `ncore/native/`
+with their test in `ncore/tests/`; new memory primitives in `ncore/memory/`;
+new generated tables as a template and rule under `tools/codegen/`. Changes
+to `nova/` and `tests/` are legacy v4 maintenance.
+
+## Current state and roadmap
+
+v4.0.4 remains the stable release on PyPI. v5 replaces the NumPy backend with
+a native core being built next to it, backend by backend, and takes over
+completely when ready. The Python package in `nova/` is still v4 code today.
+
+| Area | Today in the tree | Target for v5.0.0 |
+| --- | --- | --- |
+| Core runtime | Tensor, storage, device, dtype, repr, threading, and dispatch implemented in `ncore` | Python exposure through Cython bindings |
+| Memory | Rust allocator (`ncore_memory`) with CPU heap and GPU pools | Unchanged ownership model behind the Python API |
+| CPU backend | SIMD dtype casting (SSE4.2 to AVX10.2/AMX detection), contiguous layout; arithmetic ops pending | Arithmetic kernels on the same dispatch path |
+| CUDA backend | Device detection, GPU allocator, host/device transfers, base kernels, launch heuristics | Full kernel coverage for the API operations |
+| HIP backend | Same base infrastructure as CUDA, Linux only | Same |
+| Autograd | Engine paused, without implementation | C++23 reverse-mode engine behind `backward()` |
+| Python API | v4.0.4 in `nova/` (Python + NumPy) | Target shown in the code tour above |
+| Placeholders | cuDNN, MIOpen, oneDNN: no implementation | Out of the initial scope |
+
+| Backend | Build flag | Notes |
+| --- | --- | --- |
+| CPU | Default | Always available |
+| CUDA | `-DUSE_CUDA=ON` (Windows/Linux) | Mutually exclusive with HIP |
+| HIP | `-DUSE_HIP=ON` (Linux only) | Configuring HIP on Windows is a configure-time error |
+
+The roadmap goes through a native core alpha (runtimes, backends, types,
+memory), a beta with bindings and autograd (native Python API and math
+operations), and the full v5.0.0 with transformers, quantization, adapters,
+trainers, and hub support. CI is active in `.github/workflows/`: `ci.yml` is
+the required gate for every PR into `dev` or `main`, and
+`branch-policy.yml` requires PRs into `main` to come from `dev`. CD is not
+implemented yet.
+
+## Installation status
+
+NovaNN v5.0.0 is not published yet. The version you can install today is the
+stable v4.0.4:
 
 ```bash
-# Install shell plugin
-poetry self add poetry-plugin-shell
-
-# Activate shell with virtual environment
-poetry shell
-
-# Alternatively, run commands directly without activating shell:
-poetry run python examples/binary_classification.py
+pip install novann
 ```
 
-### Run examples
+See [v4-notes.md](./v4-notes.md) for its full installation instructions,
+system requirements, and troubleshooting. When the v5 implementation is
+complete, the package version will be bumped to 5.0.0 and published to PyPI
+as a new release; the published 4.0.4 release is not modified by this
+transition. Until then, building v5 means compiling the native core from
+source as described in [Build from source](#build-from-source).
 
-Once NovaNN is installed (from PyPI or source), you can run the included examples:
+## Contributing
 
-```bash
-# If installed from source
-poetry run python examples/binary_classification.py
-poetry run python examples/multiclass_classification.py
-poetry run python examples/conv_example.py
-poetry run python examples/regression.py
-
-# If installed from PyPI, create your own scripts
-python my_neural_network.py
-```
-
-### Uninstallation
-
-```bash
-# If installed from PyPI with pip
-pip uninstall novann
-
-# If installed with poetry
-poetry remove novann
-
-# If installed from source
-# Simply remove Poetry's virtual environment
-poetry env remove python
-```
-
-### Troubleshooting
-
-#### Error: "Python version not compatible"
-
-NovaNN requires Python `>=3.12, <4.0.0` Check your version:
-
-```bash
-python --version
-```
-
-If you have multiple Python versions, use:
-
-```bash
-poetry env use python3.14 # or python3.12/13
-```
-
-#### Error: "Module nova not found"
-
-If installed from source, make sure you're in Poetry's virtual environment:
-
-```bash
-poetry shell
-```
-
-Or use `poetry run` before your commands.
-
-#### Problems with NumPy or dependencies
-
-If you have dependency conflicts, try:
-
-```bash
-pip install --upgrade pip
-pip install novann --no-cache-dir
-```
-
-## Testing
-
-The framework includes a complete unit test suite in the [`tests/`](./tests/) directory that verifies correct implementation of all components covering **87%** of the module. For more information go to [Unit Tests](./tests/README.md)
-
-### Run All Tests
-
-```bash
-# All tests
-poetry run pytest
-
-# Verbose tests
-poetry run pytest tests/ -v
-
-# Tests with coverage
-poetry run pytest --cov
-
-# Tests with html report
-poetry run pytest --cov --cov-report=html
-```
-
-## Contribution
-
-To know how to contribute to **NovaNN** go to [contributions](./CONTRIBUTING.md)
+To contribute, follow the [Contribution Guide](./CONTRIBUTING.md): fork,
+clone with submodules, branch with `feat/`, `fix/`, `infra/`, `ci/`, etc, and
+open pull requests against `dev` (direct PRs to `main` are rejected).
+Humans and AI agents follow the same rules, documented in
+[AGENTS.md](./AGENTS.md). Feature specs are written before implementation,
+generated files are regenerated from templates, and commits follow
+Conventional Commits (drafted in `commits.md`, as described in CONTRIBUTING).
 
 ## License
 
-This project is under the **MIT License**. See the [LICENCE](./LICENCE) file for more details.
+This project is under the **MIT License**. See the [LICENCE](./LICENCE) file
+for more details.
 
-**MIT License Summary:**
+## Author and maintainer
 
-- Free software to use, copy, modify, merge, publish, distribute
-- Can be used for commercial purposes
-- License includes original copyright
-- No warranty and authors are not responsible for damages
-
-## Author and Maintainer
-
-**Juan José** - Developer & Machine Learning Enthusiast (16 years)
+**Juan José**, Machine Learning Engineer
 
 - GitHub: [https://github.com/JOSE-MDG](https://github.com/JOSE-MDG)
 - Email: josepemlengineer@gmail.com
 
-**About Me**: At only 16 years old, I built **NovaNN** from scratch as an educational project to demonstrate my passion and deep understanding of deep learning. This framework represents months of self-study, experimentation, and dedication, implementing each algorithm mathematically from original papers.
+**About the project:** NovaNN began as an educational project to understand
+how modern deep learning frameworks work internally, implemented from
+scratch. v5 keeps that spirit and grows it into a single ecosystem for the
+complete model lifecycle, from pre-training to deployment.
 
 **Acknowledgments:**
 
