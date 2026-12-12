@@ -7,12 +7,12 @@
 ![coverage](https://img.shields.io/badge/coverage-87%25-success)
 ![v5](https://img.shields.io/badge/v5.0.0-desarrollo%20activo-orange)
 
-> **NovaNN v5.0.0 está en desarrollo activo.** La documentación siguiente describe la versión estable actual (v4.0.4). Para una visión general a grandes rasgos de lo que traerá la v5.0.0, consulta [v5-notes.md](./v5-notes.md).
+> **Documentación de NovaNN v4 (estable, heredada).** La documentación siguiente describe la v4.0.4, la versión estable actual publicada en PyPI. Para la visión de la v5.0.0, las instrucciones de build y la API objetivo, consulta el nuevo [README.md](./README.md). Para una visión general a grandes rasgos de lo que traerá la v5.0.0, consulta [v5-notes.md](./v5-notes.md).
 
 ## Idiomas disponibles
 
-- [English](README.md)
-- [Español](README.es.md)
+- [English](v4-notes.md)
+- [Español](v4-notes.es.md)
 
 ## Tabla de contenidos
 
