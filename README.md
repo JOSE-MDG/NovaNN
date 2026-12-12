@@ -175,9 +175,9 @@ The thread policy is process-wide and must be established once, before
 constructing components that may initialize the pools, especially
 `DataLoader`s. `None` requests automatic stratification of the available
 thread budget across the pools; omitting a pool leaves it at its default of
-one thread. A `DataLoader`'s `num_workers` participates in the same
-configuration lifecycle: if it establishes the configuration first, a later
-incompatible `set_num_threads` call is rejected.
+one thread. In the target v5 Python API, a `DataLoader`'s `num_workers`
+participates in the same configuration lifecycle: if it establishes the
+configuration first, a later incompatible `set_num_threads` call is rejected.
 
 ### Memory, streams, and the native core
 
@@ -186,9 +186,10 @@ Rust owns memory. Every buffer allocation and deallocation goes through the
 buffers, and Rust manages the CPU heap and the GPU pools behind a C++ bridge
 to the CUDA/HIP runtime APIs. Each GPU device owns one engine stream, reused
 by allocations, transfers, and kernel launches, so a pipeline keeps its
-ordering without blocking the host. Native errors travel back to Python as
-normal exceptions through the Cython bridge: C functions report a
-`novaStatus_t`, and Cython validates arguments and translates the status.
+ordering without blocking the host. In the target v5 Python API, native
+errors travel back to Python as normal exceptions through the Cython
+bridge: C functions report a `novaStatus_t`, and Cython validates arguments
+and translates the status.
 
 ### Serialization: the .nv format
 
@@ -247,11 +248,11 @@ without learning a new programming model at each step:
 ## Code tour: target v5 Python API
 
 This README is a cover letter, so it shows only four short extracts.
-The **complete code pipelines** — data pipelines, `Trainer`, LoRA, SFT,
+The **complete code pipelines** (data pipelines, `Trainer`, LoRA, SFT,
 DPO, GRPO, quantization, inference, experiment tracking, and the
-distributed design — live in [v5-pipelines.md](./v5-pipelines.md), one
-pipeline per area. The examples below are sequential and illustrative:
-variables such as `model` carry over between sections.
+distributed design) live in [v5-pipelines.md](./v5-pipelines.md), one
+pipeline per area. The examples below are sequential and illustrative
+short extracts, each linked to its full pipeline below.
 
 ### 1. Configure threads and create tensors
 
@@ -275,6 +276,7 @@ automatic distribution across the compute, autograd, and dtloader pools.
 ### 2. Train a small network by hand
 
 ```python
+import nova
 import nova.nn as nn
 from nova.optim import AdamW
 from nova.utils.data import DataLoader, TensorDataset
@@ -303,6 +305,8 @@ for batch_features, batch_labels in loader:
 ```
 
 The low-level path stays explicit: modules, optimizer, your own loop.
+Choose `num_workers` consistently with the DTLoader policy established in
+example 1.
 
 *Full pipeline: [Pipeline 02](./v5-pipelines.md#pipeline-02-build-and-train-a-neural-network)*
 
@@ -333,20 +337,33 @@ safetensors) instead of PyTorch's `.pt`:
 
 ```python
 import nova
+import nova.nn as nn
+
+model = nn.Sequential(
+    nn.Linear(10, 64),
+    nn.ReLU(),
+    nn.Linear(64, 10),
+)
 
 nova.save(model, "model.nv")
 nova.save(model.state_dict(), "model_weights.nv")
 
 loaded_model = nova.load("model.nv")
+
+new_model = nn.Sequential(
+    nn.Linear(10, 64),
+    nn.ReLU(),
+    nn.Linear(64, 10),
+)
 new_model.load_state_dict(nova.load("model_weights.nv"))
 ```
 
 *Full pipeline: [Pipeline 11](./v5-pipelines.md#pipeline-11-save-and-load-with-nv)*
 
-The remaining pipelines — data (Pipeline 03), `Trainer` (Pipeline 04),
+The remaining pipelines cover data (Pipeline 03), `Trainer` (Pipeline 04),
 LoRA (Pipeline 06), SFT/DPO/GRPO (Pipeline 07), quantization and inference
 (Pipelines 08–09), experiment tracking, and the distributed design
-(Pipeline 10) — are complete in [v5-pipelines.md](./v5-pipelines.md).
+(Pipeline 10), and are complete in [v5-pipelines.md](./v5-pipelines.md).
 
 ## Distributed training status
 
@@ -356,8 +373,8 @@ device assignment, communication, and synchronization. It is **not
 implemented during v5**, because there is currently no hardware available to
 test real distributed implementations. When such hardware exists, the design
 can be implemented and validated. The illustrative configuration lives in
-[v5-pipelines.md](./v5-pipelines.md) as design material, not as a
-runnable laboratory for v5.0.0.
+[v5-pipelines.md](./v5-pipelines.md) (Pipeline 10) as design material, not
+as a runnable laboratory for v5.0.0.
 
 ## Build from source
 
@@ -425,20 +442,21 @@ otherwise those presets are skipped.
 
 ### Preset naming
 
-Visible presets follow `<backend>-<config>[-<sanitizer>][-test][-os]`:
+Visible presets follow `<backend>[-<sanitizer>][-test]-<config>-<os]`:
 
 | Component | Values | Notes |
 | --- | --- | --- |
 | `<backend>` | `cpu`, `cuda`, `hip` | `hip` presets are Linux-only |
-| `<config>` | `release`, `debug` | Sets `CMAKE_BUILD_TYPE` |
 | `<sanitizer>` | `asan`, `ubsan` | Optional; UBSan presets are Linux-only |
-| `-test` | — | Optional; enables GoogleTest + CTest (`BUILD_TESTING=ON`) |
-| `-os` | `linux`, `windows` | Linux uses GCC/G++; Windows uses clang-cl + lld-link |
+| `-test` | (optional) | Optional; enables GoogleTest + CTest (`BUILD_TESTING=ON`) |
+| `<config>` | `release`, `debug` | Sets `CMAKE_BUILD_TYPE` |
+| `-os` | `linux`, `windows` | Linux uses GCC/G++; Windows uses clang-cl + lld-link. HIP presets force Clang and disable LTO |
 
 Examples: `cpu-release-linux`, `cpu-asan-test-debug-linux`,
 `cuda-test-release-windows`, `hip-ubsan-test-debug-linux`. List them all
-with `cmake --list-presets`, or chain configure, build, and test in one
-command with `cmake --workflow --preset <preset>`.
+with `cmake --list-presets`, or chain configure and build (plus the test
+step for `-test-` workflow presets) in one command with
+`cmake --workflow --preset <preset>`.
 
 ### Useful script options
 
@@ -451,12 +469,13 @@ command with `cmake --workflow --preset <preset>`.
 | `clean.sh` / `.ps1` | Clean one build tree, the logs, or all of `build/` | `--target`, `-n` dry run, `-y` skip confirmation |
 
 Filters match a backend prefix (`cpu`, `cuda`, `hip`) or an exact preset
-name. Exit status: `0` success, `1` failure, `2` usage error. Run any script
-with `--help` for its full options.
+name; `compile-presets` accepts several filters, the others take one. Exit
+status: `0` success, `1` failure, `2` usage error. Run any script with
+`--help` for its full options.
 
 ### Code generation
 
-Files whose banner reads "DO NOT EDIT — GENERATED CODE" (for example
+Files whose banner reads "DO NOT EDIT THIS FILE – GENERATED CODE" (for example
 `ncore/native/cpu/dtype/DTypeCasting.c`) are produced by the pipeline under
 `tools/codegen/`. Edit the Jinja template and JSON rules there, then
 regenerate:

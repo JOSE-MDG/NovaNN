@@ -183,10 +183,10 @@ La política de hilos es de proceso completo y debe establecerse una sola
 vez, antes de construir componentes que puedan inicializar los pools, en
 especial los `DataLoader`. `None` solicita la estratificación automática del
 presupuesto de hilos disponibles entre los pools; omitir un pool lo deja en
-su valor por defecto de un hilo. El `num_workers` de un `DataLoader`
-participa en el mismo ciclo de vida de configuración: si él establece la
-configuración primero, una llamada posterior a `set_num_threads`
-incompatible es rechazada.
+su valor por defecto de un hilo. En la API objetivo de la v5 en Python, el
+`num_workers` de un `DataLoader` participa en el mismo ciclo de vida de
+configuración: si él establece la configuración primero, una llamada
+posterior a `set_num_threads` incompatible es rechazada.
 
 ### Memoria, streams y el core nativo
 
@@ -196,9 +196,10 @@ redimensiona buffers, y Rust gestiona el heap de CPU y los pools de GPU tras
 un puente en C++ hacia las APIs de runtime de CUDA/HIP. Cada dispositivo GPU
 es dueño de un único engine stream, reutilizado por asignaciones,
 transferencias y lanzamientos de kernels, para que un pipeline mantenga su
-orden sin bloquear al anfitrión. Los errores nativos vuelven a Python como
-excepciones normales a través del puente Cython: las funciones en C reportan
-un `novaStatus_t`, y Cython valida los argumentos y traduce el estado.
+orden sin bloquear al anfitrión. En la API objetivo de la v5 en Python, los
+errores nativos vuelven a Python como excepciones normales a través del
+puente Cython: las funciones en C reportan un `novaStatus_t`, y Cython
+valida los argumentos y traduce el estado.
 
 ### Serialización: el formato .nv
 
@@ -259,12 +260,12 @@ en cada paso:
 ## Tour de código: API objetivo de la v5 en Python
 
 Este README es una carta de presentación, así que muestra solo cuatro
-extractos cortos. Los **pipelines de código completos** — pipelines de
+extractos cortos. Los **pipelines de código completos** (pipelines de
 datos, `Trainer`, LoRA, SFT, DPO, GRPO, cuantización, inferencia,
-seguimiento de experimentos y el diseño distribuido — viven en
+seguimiento de experimentos y el diseño distribuido) viven en
 [v5-pipelines.md](./v5-pipelines.md), un pipeline por área. Los ejemplos
-siguientes son secuenciales e ilustrativos: variables como `model` vienen
-de secciones anteriores.
+siguientes son extractos cortos secuenciales e ilustrativos, cada uno
+enlazado con su pipeline completo más abajo.
 
 ### 1. Configura los hilos y crea tensores
 
@@ -289,6 +290,7 @@ autograd y dtloader.
 ### 2. Entrena una red pequeña a mano
 
 ```python
+import nova
 import nova.nn as nn
 from nova.optim import AdamW
 from nova.utils.data import DataLoader, TensorDataset
@@ -317,7 +319,8 @@ for batch_features, batch_labels in loader:
 ```
 
 La ruta de bajo nivel sigue siendo explícita: módulos, optimizador, tu
-propio loop.
+propio loop. Elige `num_workers` de forma coherente con la política
+DTLoader establecida en el ejemplo 1.
 
 *Pipeline completo: [Pipeline 02](./v5-pipelines.md#pipeline-02-build-and-train-a-neural-network)*
 
@@ -348,20 +351,33 @@ en el espíritu de safetensors), en vez de la extensión `.pt` de PyTorch:
 
 ```python
 import nova
+import nova.nn as nn
+
+model = nn.Sequential(
+    nn.Linear(10, 64),
+    nn.ReLU(),
+    nn.Linear(64, 10),
+)
 
 nova.save(model, "model.nv")
 nova.save(model.state_dict(), "model_weights.nv")
 
 loaded_model = nova.load("model.nv")
+
+new_model = nn.Sequential(
+    nn.Linear(10, 64),
+    nn.ReLU(),
+    nn.Linear(64, 10),
+)
 new_model.load_state_dict(nova.load("model_weights.nv"))
 ```
 
 *Pipeline completo: [Pipeline 11](./v5-pipelines.md#pipeline-11-save-and-load-with-nv)*
 
-Los demás pipelines — datos (Pipeline 03), `Trainer` (Pipeline 04), LoRA
-(Pipeline 06), SFT/DPO/GRPO (Pipeline 07), cuantización e inferencia
+Los demás pipelines cubren datos (Pipeline 03), `Trainer` (Pipeline 04),
+LoRA (Pipeline 06), SFT/DPO/GRPO (Pipeline 07), cuantización e inferencia
 (Pipelines 08–09), seguimiento de experimentos y el diseño distribuido
-(Pipeline 10) — están completos en [v5-pipelines.md](./v5-pipelines.md).
+(Pipeline 10), y están completos en [v5-pipelines.md](./v5-pipelines.md).
 
 ## Estado del entrenamiento distribuido
 
@@ -441,20 +457,22 @@ contrario, esos presets se omiten.
 
 ### Nomenclatura de presets
 
-Los presets visibles siguen el patrón `<backend>-<config>[-<sanitizer>][-test][-os]`:
+Los presets visibles siguen el patrón
+`<backend>[-<sanitizer>][-test]-<config>-<os]`:
 
 | Componente | Valores | Notas |
 | --- | --- | --- |
 | `<backend>` | `cpu`, `cuda`, `hip` | Los presets `hip` son solo Linux |
-| `<config>` | `release`, `debug` | Define `CMAKE_BUILD_TYPE` |
 | `<sanitizer>` | `asan`, `ubsan` | Opcional; los presets UBSan son solo Linux |
-| `-test` | — | Opcional; activa GoogleTest + CTest (`BUILD_TESTING=ON`) |
-| `-os` | `linux`, `windows` | Linux usa GCC/G++; Windows usa clang-cl + lld-link |
+| `-test` | (opcional) | Opcional; activa GoogleTest + CTest (`BUILD_TESTING=ON`) |
+| `<config>` | `release`, `debug` | Define `CMAKE_BUILD_TYPE` |
+| `-os` | `linux`, `windows` | Linux usa GCC/G++; Windows usa clang-cl + lld-link. Los presets HIP fuerzan Clang y desactivan LTO |
 
 Ejemplos: `cpu-release-linux`, `cpu-asan-test-debug-linux`,
 `cuda-test-release-windows`, `hip-ubsan-test-debug-linux`. Enuméralos todos
-con `cmake --list-presets`, o encadena configuración, compilación y pruebas
-en un solo comando con `cmake --workflow --preset <preset>`.
+con `cmake --list-presets`, o encadena configuración y compilación (más el
+paso de pruebas para los presets workflow `-test-`) en un solo comando con
+`cmake --workflow --preset <preset>`.
 
 ### Opciones útiles de los scripts
 
@@ -467,13 +485,13 @@ en un solo comando con `cmake --workflow --preset <preset>`.
 | `clean.sh` / `.ps1` | Limpiar un árbol de build, los logs, o todo `build/` | `--target`, `-n` dry run, `-y` omitir confirmación |
 
 Los filtros coinciden con un prefijo de backend (`cpu`, `cuda`, `hip`) o con
-un nombre de preset exacto. Código de salida: `0` éxito, `1` fallo, `2`
-error de uso. Ejecuta cualquier script con `--help` para ver todas sus
-opciones.
+un nombre de preset exacto; `compile-presets` acepta varios filtros, los
+demás scripts aceptan uno. Código de salida: `0` éxito, `1` fallo, `2` error
+de uso. Ejecuta cualquier script con `--help` para ver todas sus opciones.
 
 ### Generación de código
 
-Los archivos cuyo banner dice "DO NOT EDIT — GENERATED CODE" (por ejemplo
+Los archivos cuyo banner dice "DO NOT EDIT THIS FILE – GENERATED CODE" (por ejemplo
 `ncore/native/cpu/dtype/DTypeCasting.c`) los produce el pipeline bajo
 `tools/codegen/`. Edita allí la plantilla Jinja y las reglas JSON, y luego
 regenera:
@@ -598,6 +616,6 @@ modelo, desde el pre-training hasta el despliegue.
 
 **Agradecimientos:**
 
-- Inspirado en PyTorch, JAX y TensorFlow
+- Inspirado en PyTorch y otros frameworks de deep learning
 - La comunidad open source por las herramientas y el conocimiento compartido
 - Los papers de investigación que son la base de las implementaciones
