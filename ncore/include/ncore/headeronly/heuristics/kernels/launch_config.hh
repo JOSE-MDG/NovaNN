@@ -123,7 +123,10 @@ inline FullCacheKey fullKeyFor(const SortHistogramParams &p,
   h = foldU64(h, static_cast<uint64_t>(p.valueMin));
   h = foldU64(h, static_cast<uint64_t>(p.valueMax));
   h = foldU64(h, p.distribution.numDistinct);
-  h = foldU64(h, quantizedHint(p.distribution.concentration01));
+  // The resolver branches on the >0.8 concentration verdict (Auto promotes
+  // to PerWarp), so the key folds that verdict, not the quantized float:
+  // two values on opposite sides of the threshold must not share a key.
+  h = foldU64(h, p.distribution.concentration01 > 0.8F ? 1U : 0U);
   h = foldU64(h, static_cast<uint64_t>(p.privatization));
   key.shapeBucket = h;
   key.dtypeTag = foldDtypeTag(p.keyItemSize, p.valueItemSize);
@@ -200,7 +203,9 @@ inline FullCacheKey fullKeyFor(const GatherScatterParams &p,
   h = foldU64(h, p.segmentSize);
   h = foldU64(h, p.indicesUnique ? 1U : 0U);
   h = foldU64(h, static_cast<uint64_t>(p.distribution.spread));
-  h = foldU64(h, quantizedHint(p.distribution.locality01));
+  // The resolver branches on the >0.7 locality verdict (coarser grain), so
+  // the key folds that verdict, not the quantized float.
+  h = foldU64(h, p.distribution.locality01 > 0.7F ? 1U : 0U);
   h = foldU64(h, p.expectIntraWarpDup ? 1U : 0U);
   h = foldU64(h, quantizedHint(p.readWriteRatio));
   h = foldU64(h, static_cast<uint64_t>(p.dedup));
