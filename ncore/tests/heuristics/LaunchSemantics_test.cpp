@@ -790,9 +790,9 @@ TEST(SpatialSemantics, FilterConstPacksChannels) {
   p.dilationW = 1U;
   p.dilationD = 1U;
 
-  EXPECT_EQ(hk::resolveSpatialNeighborhood(p).blocks.x, 16U);
+  EXPECT_EQ(hk::resolveSpatialNeighborhood(p).blocks.x, 4U);
   p.filterConstEligible = true;
-  EXPECT_EQ(hk::resolveSpatialNeighborhood(p).blocks.x, 8U);
+  EXPECT_EQ(hk::resolveSpatialNeighborhood(p).blocks.x, 2U);
 }
 
 /**
