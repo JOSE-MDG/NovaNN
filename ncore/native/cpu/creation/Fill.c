@@ -206,12 +206,21 @@ typedef struct {
   }
 
 /**
- * @def FILL_IMPL(layout)
+ * @def FILL_IMPL(layout, dense)
  * @brief Defines the fill implementation for one layout.
  *
+ * @details
+ * A dense layout whose value bytes are all equal (zero in any dtype,
+ * any value in a one-byte dtype) goes straight to @c memset, whose
+ * thresholds for non-temporal stores are already tuned. The check
+ * runs on the raw bytes, so a value such as @c -0.0, whose bytes are
+ * not uniform, correctly keeps the typed path. It runs only after a
+ * variant resolved, so unsupported dtypes keep their error.
+ *
  * @param layout  Prefix of the generated implementation and picker names.
+ * @param dense   Nonzero when the layout guarantees packed elements.
  */
-#define FILL_IMPL(layout)                                                      \
+#define FILL_IMPL(layout, dense)                                               \
   static inline novaStatus_t fill_##layout##_impl(Tensor *ten,                 \
                                                   data_ptr value) {            \
     if (ten->dtype.tag == Float8E8M0fnu || ten->dtype.tag == Float4E2M1fn) {   \
@@ -229,6 +238,22 @@ typedef struct {
       return (novaStatus_t){.err = novaDtypeNotSupported,                      \
                             .message =                                         \
                                 "No fill operation for this data type.\n"};    \
+    }                                                                          \
+                                                                               \
+    if (dense) {                                                               \
+      const unsigned char byte = value.data[0];                                \
+      int uniform = 1;                                                         \
+      for (size_t i = 1; i < ten->item_size; ++i) {                            \
+        uniform &= (value.data[i] == byte);                                    \
+      }                                                                        \
+      if (uniform) {                                                           \
+        memset(ten->data.data + ten->offset, byte,                             \
+               ten->size * ten->item_size);                                    \
+        ten->version_ += 1;                                                    \
+        return (novaStatus_t){.err = novaSuccess,                              \
+                              .message =                                       \
+                                  nova_get_error_msg(novaSuccess, nullptr)};   \
+      }                                                                        \
     }                                                                          \
                                                                                \
     variant->fn(ten, value, &result);                                          \
@@ -282,8 +307,12 @@ fill_contiguous_map_f64_sse(Tensor *ten, const data_ptr value,
     _mm_storeu_pd(&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.f64;
+  if (ten->size >= step) {
+    _mm_storeu_pd(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.f64;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -326,8 +355,12 @@ fill_contiguous_map_f64_avx_avx2(Tensor *ten, const data_ptr value,
     _mm256_storeu_pd(&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.f64;
+  if (ten->size >= step) {
+    _mm256_storeu_pd(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.f64;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -370,8 +403,12 @@ fill_contiguous_map_f64_avx512(Tensor *ten, const data_ptr value,
     _mm512_storeu_pd(&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.f64;
+  if (ten->size >= step) {
+    _mm512_storeu_pd(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.f64;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -414,8 +451,12 @@ fill_contiguous_map_f32_sse(Tensor *ten, const data_ptr value,
     _mm_storeu_ps(&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.f32;
+  if (ten->size >= step) {
+    _mm_storeu_ps(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.f32;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -458,8 +499,12 @@ fill_contiguous_map_f32_avx_avx2(Tensor *ten, const data_ptr value,
     _mm256_storeu_ps(&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.f32;
+  if (ten->size >= step) {
+    _mm256_storeu_ps(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.f32;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -502,8 +547,12 @@ fill_contiguous_map_f32_avx512(Tensor *ten, const data_ptr value,
     _mm512_storeu_ps(&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.f32;
+  if (ten->size >= step) {
+    _mm512_storeu_ps(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.f32;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -546,8 +595,12 @@ fill_contiguous_map_fp16_avx512fp16(Tensor *ten, const data_ptr value,
     _mm512_storeu_ph(&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.half;
+  if (ten->size >= step) {
+    _mm512_storeu_ph(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.half;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -593,8 +646,12 @@ fill_contiguous_map_bf16_avx10_2(Tensor *ten, const data_ptr value,
     _mm512_storeu_pbh(&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.bf16;
+  if (ten->size >= step) {
+    _mm512_storeu_pbh(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.bf16;
+    }
   }
 #else
   const size_t step = NOVA_SIMD_BF16_WITH_AVX512F;
@@ -623,8 +680,12 @@ fill_contiguous_map_bf16_avx10_2(Tensor *ten, const data_ptr value,
     _mm512_storeu_si512(&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.bf16;
+  if (ten->size >= step) {
+    _mm512_storeu_si512(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.bf16;
+    }
   }
 #endif
   status->err = novaSuccess;
@@ -670,8 +731,12 @@ fill_contiguous_map_fp8e4m3_sse(Tensor *ten, const data_ptr value,
     _mm_storeu_si128((__m128i_u *)&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.fp8e4m3fn;
+  if (ten->size >= step) {
+    _mm_storeu_si128((__m128i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.fp8e4m3fn;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -716,8 +781,12 @@ fill_contiguous_map_fp8e4m3_avx_avx2(Tensor *ten, const data_ptr value,
     _mm256_storeu_si256((__m256i_u *)&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.fp8e4m3fn;
+  if (ten->size >= step) {
+    _mm256_storeu_si256((__m256i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.fp8e4m3fn;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -762,8 +831,12 @@ fill_contiguous_map_fp8e4m3_avx512(Tensor *ten, const data_ptr value,
     _mm512_storeu_si512(&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.fp8e4m3fn;
+  if (ten->size >= step) {
+    _mm512_storeu_si512(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.fp8e4m3fn;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -808,8 +881,12 @@ fill_contiguous_map_fp8e5m2_sse(Tensor *ten, const data_ptr value,
     _mm_storeu_si128((__m128i_u *)&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.fp8e5m2;
+  if (ten->size >= step) {
+    _mm_storeu_si128((__m128i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.fp8e5m2;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -854,8 +931,12 @@ fill_contiguous_map_fp8e5m2_avx_avx2(Tensor *ten, const data_ptr value,
     _mm256_storeu_si256((__m256i_u *)&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.fp8e5m2;
+  if (ten->size >= step) {
+    _mm256_storeu_si256((__m256i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.fp8e5m2;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -900,8 +981,12 @@ fill_contiguous_map_fp8e5m2_avx512(Tensor *ten, const data_ptr value,
     _mm512_storeu_si512(&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.fp8e5m2;
+  if (ten->size >= step) {
+    _mm512_storeu_si512(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.fp8e5m2;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -944,8 +1029,12 @@ fill_contiguous_map_s8_sse(Tensor *ten, const data_ptr value,
     _mm_storeu_si128((__m128i_u *)&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.s8;
+  if (ten->size >= step) {
+    _mm_storeu_si128((__m128i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.s8;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -1005,8 +1094,12 @@ fill_contiguous_map_s16_sse(Tensor *ten, const data_ptr value,
     _mm_storeu_si128((__m128i_u *)&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.s16;
+  if (ten->size >= step) {
+    _mm_storeu_si128((__m128i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.s16;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -1066,8 +1159,12 @@ fill_contiguous_map_s32_sse(Tensor *ten, const data_ptr value,
     _mm_storeu_si128((__m128i_u *)&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.s32;
+  if (ten->size >= step) {
+    _mm_storeu_si128((__m128i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.s32;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -1127,8 +1224,12 @@ fill_contiguous_map_s64_sse(Tensor *ten, const data_ptr value,
     _mm_storeu_si128((__m128i_u *)&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.s64;
+  if (ten->size >= step) {
+    _mm_storeu_si128((__m128i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.s64;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -1188,8 +1289,12 @@ fill_contiguous_map_s8_avx_avx2(Tensor *ten, const data_ptr value,
     _mm256_storeu_si256((__m256i_u *)&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.s8;
+  if (ten->size >= step) {
+    _mm256_storeu_si256((__m256i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.s8;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -1249,8 +1354,12 @@ fill_contiguous_map_s16_avx_avx2(Tensor *ten, const data_ptr value,
     _mm256_storeu_si256((__m256i_u *)&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.s16;
+  if (ten->size >= step) {
+    _mm256_storeu_si256((__m256i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.s16;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -1310,8 +1419,12 @@ fill_contiguous_map_s32_avx_avx2(Tensor *ten, const data_ptr value,
     _mm256_storeu_si256((__m256i_u *)&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.s32;
+  if (ten->size >= step) {
+    _mm256_storeu_si256((__m256i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.s32;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -1371,8 +1484,12 @@ fill_contiguous_map_s64_avx_avx2(Tensor *ten, const data_ptr value,
     _mm256_storeu_si256((__m256i_u *)&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.s64;
+  if (ten->size >= step) {
+    _mm256_storeu_si256((__m256i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.s64;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -1432,8 +1549,12 @@ fill_contiguous_map_s8_avx512(Tensor *ten, const data_ptr value,
     _mm512_storeu_si512(&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.s8;
+  if (ten->size >= step) {
+    _mm512_storeu_si512(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.s8;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -1493,8 +1614,12 @@ fill_contiguous_map_s16_avx512(Tensor *ten, const data_ptr value,
     _mm512_storeu_si512(&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.s16;
+  if (ten->size >= step) {
+    _mm512_storeu_si512(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.s16;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -1554,8 +1679,12 @@ fill_contiguous_map_s32_avx512(Tensor *ten, const data_ptr value,
     _mm512_storeu_si512(&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.s32;
+  if (ten->size >= step) {
+    _mm512_storeu_si512(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.s32;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -1615,8 +1744,12 @@ fill_contiguous_map_s64_avx512(Tensor *ten, const data_ptr value,
     _mm512_storeu_si512(&d[i], r);
   }
 #endif
-  for (i = n; i < ten->size; ++i) {
-    d[i] = *value.s64;
+  if (ten->size >= step) {
+    _mm512_storeu_si512(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.s64;
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -1690,6 +1823,7 @@ static inline void fill_contiguous_map_f32_scalar(Tensor *ten,
                                                   const data_ptr value,
                                                   novaStatus_t *status) {
   const size_t n = ten->size;
+  const float32 val = *value.f32;
   float32 *d = ten->data.f32 + (ten->offset / ten->item_size);
 #ifdef NOVA_OPENMP
   auto threads = get_num_threads_from(ParallelComputeGroup, status);
@@ -1701,11 +1835,11 @@ static inline void fill_contiguous_map_f32_scalar(Tensor *ten,
 #pragma omp parallel for num_threads(decision.num_threads)                     \
     schedule(static) if (decision.go)
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.f32;
+    d[i] = val;
   }
 #else
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.f32;
+    d[i] = val;
   }
 #endif
   status->err = novaSuccess;
@@ -1725,6 +1859,7 @@ static inline void fill_contiguous_map_fp16_scalar(Tensor *ten,
                                                    const data_ptr value,
                                                    novaStatus_t *status) {
   const size_t n = ten->size;
+  const float16 val = *value.half;
   float16 *d = ten->data.half + (ten->offset / ten->item_size);
 #ifdef NOVA_OPENMP
   auto threads = get_num_threads_from(ParallelComputeGroup, status);
@@ -1736,11 +1871,11 @@ static inline void fill_contiguous_map_fp16_scalar(Tensor *ten,
 #pragma omp parallel for num_threads(decision.num_threads)                     \
     schedule(static) if (decision.go)
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.half;
+    d[i] = val;
   }
 #else
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.half;
+    d[i] = val;
   }
 #endif
   status->err = novaSuccess;
@@ -1760,6 +1895,7 @@ static inline void fill_contiguous_map_bf16_scalar(Tensor *ten,
                                                    const data_ptr value,
                                                    novaStatus_t *status) {
   const size_t n = ten->size;
+  const bfloat16 val = *value.bf16;
   bfloat16 *d = ten->data.bf16 + (ten->offset / ten->item_size);
 #ifdef NOVA_OPENMP
   auto threads = get_num_threads_from(ParallelComputeGroup, status);
@@ -1771,11 +1907,11 @@ static inline void fill_contiguous_map_bf16_scalar(Tensor *ten,
 #pragma omp parallel for num_threads(decision.num_threads)                     \
     schedule(static) if (decision.go)
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.bf16;
+    d[i] = val;
   }
 #else
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.bf16;
+    d[i] = val;
   }
 #endif
   status->err = novaSuccess;
@@ -1795,6 +1931,7 @@ static inline void fill_contiguous_map_fp8e4m3_scalar(Tensor *ten,
                                                       const data_ptr value,
                                                       novaStatus_t *status) {
   const size_t n = ten->size;
+  const float8_e4m3fn val = *value.fp8e4m3fn;
   float8_e4m3fn *d = ten->data.fp8e4m3fn + ten->offset;
 #ifdef NOVA_OPENMP
   auto threads = get_num_threads_from(ParallelComputeGroup, status);
@@ -1806,11 +1943,11 @@ static inline void fill_contiguous_map_fp8e4m3_scalar(Tensor *ten,
 #pragma omp parallel for num_threads(decision.num_threads)                     \
     schedule(static) if (decision.go)
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.fp8e4m3fn;
+    d[i] = val;
   }
 #else
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.fp8e4m3fn;
+    d[i] = val;
   }
 #endif
   status->err = novaSuccess;
@@ -1830,6 +1967,7 @@ static inline void fill_contiguous_map_fp8e5m2_scalar(Tensor *ten,
                                                       const data_ptr value,
                                                       novaStatus_t *status) {
   const size_t n = ten->size;
+  const float8_e5m2 val = *value.fp8e5m2;
   float8_e5m2 *d = ten->data.fp8e5m2 + ten->offset;
 #ifdef NOVA_OPENMP
   auto threads = get_num_threads_from(ParallelComputeGroup, status);
@@ -1841,11 +1979,11 @@ static inline void fill_contiguous_map_fp8e5m2_scalar(Tensor *ten,
 #pragma omp parallel for num_threads(decision.num_threads)                     \
     schedule(static) if (decision.go)
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.fp8e5m2;
+    d[i] = val;
   }
 #else
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.fp8e5m2;
+    d[i] = val;
   }
 #endif
   status->err = novaSuccess;
@@ -1865,6 +2003,7 @@ static inline void fill_contiguous_map_s8_scalar(Tensor *ten,
                                                  const data_ptr value,
                                                  novaStatus_t *status) {
   const size_t n = ten->size;
+  const int8 val = *value.s8;
   int8 *d = ten->data.s8 + ten->offset;
 #ifdef NOVA_OPENMP
   auto threads = get_num_threads_from(ParallelComputeGroup, status);
@@ -1876,11 +2015,11 @@ static inline void fill_contiguous_map_s8_scalar(Tensor *ten,
 #pragma omp parallel for num_threads(decision.num_threads)                     \
     schedule(static) if (decision.go)
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.s8;
+    d[i] = val;
   }
 #else
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.s8;
+    d[i] = val;
   }
 #endif
   status->err = novaSuccess;
@@ -1915,6 +2054,7 @@ static inline void fill_contiguous_map_s16_scalar(Tensor *ten,
                                                   const data_ptr value,
                                                   novaStatus_t *status) {
   const size_t n = ten->size;
+  const int16 val = *value.s16;
   int16 *d = ten->data.s16 + (ten->offset / ten->item_size);
 #ifdef NOVA_OPENMP
   auto threads = get_num_threads_from(ParallelComputeGroup, status);
@@ -1926,11 +2066,11 @@ static inline void fill_contiguous_map_s16_scalar(Tensor *ten,
 #pragma omp parallel for num_threads(decision.num_threads)                     \
     schedule(static) if (decision.go)
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.s16;
+    d[i] = val;
   }
 #else
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.s16;
+    d[i] = val;
   }
 #endif
   status->err = novaSuccess;
@@ -1965,6 +2105,7 @@ static inline void fill_contiguous_map_s32_scalar(Tensor *ten,
                                                   const data_ptr value,
                                                   novaStatus_t *status) {
   const size_t n = ten->size;
+  const int32 val = *value.s32;
   int32 *d = ten->data.s32 + (ten->offset / ten->item_size);
 #ifdef NOVA_OPENMP
   auto threads = get_num_threads_from(ParallelComputeGroup, status);
@@ -1976,11 +2117,11 @@ static inline void fill_contiguous_map_s32_scalar(Tensor *ten,
 #pragma omp parallel for num_threads(decision.num_threads)                     \
     schedule(static) if (decision.go)
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.s32;
+    d[i] = val;
   }
 #else
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.s32;
+    d[i] = val;
   }
 #endif
   status->err = novaSuccess;
@@ -2015,6 +2156,7 @@ static inline void fill_contiguous_map_s64_scalar(Tensor *ten,
                                                   const data_ptr value,
                                                   novaStatus_t *status) {
   const size_t n = ten->size;
+  const int64 val = *value.s64;
   int64 *d = ten->data.s64 + (ten->offset / ten->item_size);
 #ifdef NOVA_OPENMP
   auto threads = get_num_threads_from(ParallelComputeGroup, status);
@@ -2026,11 +2168,11 @@ static inline void fill_contiguous_map_s64_scalar(Tensor *ten,
 #pragma omp parallel for num_threads(decision.num_threads)                     \
     schedule(static) if (decision.go)
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.s64;
+    d[i] = val;
   }
 #else
   for (size_t i = 0; i < n; ++i) {
-    d[i] = *value.s64;
+    d[i] = val;
   }
 #endif
   status->err = novaSuccess;
@@ -2057,6 +2199,98 @@ static inline void fill_contiguous_map_u64_scalar(Tensor *ten,
  * ========================================================================= */
 
 /**
+ * @def FILL_STRIDED_SPAN(width)
+ * @brief Defines a strided run filler for one storage-unit width.
+ *
+ * @details
+ * Baking the width into the loop keeps the width dispatch out of the
+ * inner loop, exactly as in the contiguous layout copy. Elements at
+ * least one cache line apart miss on every store and the hardware
+ * streamer cannot track them, so those stores prefetch ahead by
+ * roughly 1 KiB of stride distance; dense spans stay below one line
+ * per element, where the streamer already runs ahead.
+ */
+#define FILL_STRIDED_SPAN(width)                                               \
+  static inline void fill_strided_span_##width(                                \
+      unsigned char *restrict dst, const unsigned char *restrict pat,          \
+      size_t count, size_t stride) {                                           \
+    const size_t dist =                                                        \
+        stride >= 64 ? (1024 / stride != 0 ? 1024 / stride : 1) : 0;           \
+    for (size_t i = 0; i < count; ++i) {                                       \
+      if (dist != 0 && i + dist < count) {                                     \
+        __builtin_prefetch(dst + (dist * stride), 1, 1);                       \
+      }                                                                        \
+      memcpy(dst, pat, (width));                                               \
+      dst += stride;                                                           \
+    }                                                                          \
+  }
+
+FILL_STRIDED_SPAN(1)
+FILL_STRIDED_SPAN(2)
+FILL_STRIDED_SPAN(4)
+FILL_STRIDED_SPAN(8)
+
+#undef FILL_STRIDED_SPAN
+
+/**
+ * @brief Fill one strided run of storage units with a byte pattern.
+ *
+ * @param[out] dst       First unit of the run.
+ * @param[in]  pat       Byte pattern of one unit.
+ * @param[in]  count     Units in the run.
+ * @param[in]  stride    Byte distance between consecutive units.
+ * @param[in]  item_size Bytes per unit.
+ */
+static inline void fill_strided_span(unsigned char *restrict dst,
+                                     const unsigned char *restrict pat,
+                                     size_t count, size_t stride,
+                                     size_t item_size) {
+  switch (item_size) {
+  case 1:
+    fill_strided_span_1(dst, pat, count, stride);
+    break;
+  case 2:
+    fill_strided_span_2(dst, pat, count, stride);
+    break;
+  case 4:
+    fill_strided_span_4(dst, pat, count, stride);
+    break;
+  case 8:
+    fill_strided_span_8(dst, pat, count, stride);
+    break;
+  default:
+    for (size_t i = 0; i < count; ++i) {
+      memcpy(dst, pat, item_size);
+      dst += stride;
+    }
+    break;
+  }
+}
+
+/**
+ * @brief Fill one innermost run, through @c memset when the pattern is
+ *        a single repeated byte and the run is dense.
+ *
+ * @param[out] dst       First unit of the run.
+ * @param[in]  pat       Byte pattern of one unit.
+ * @param[in]  ubyte     The repeated byte when @p uniform holds.
+ * @param[in]  uniform   Nonzero when every pattern byte is equal.
+ * @param[in]  count     Units in the run.
+ * @param[in]  stride    Byte distance between consecutive units.
+ * @param[in]  item_size Bytes per unit.
+ */
+static inline void fill_strided_run(unsigned char *restrict dst,
+                                    const unsigned char *restrict pat,
+                                    unsigned char ubyte, int uniform,
+                                    size_t count, size_t stride,
+                                    size_t item_size) {
+  if (uniform && stride == item_size) {
+    memset(dst, ubyte, count * item_size);
+    return;
+  }
+  fill_strided_span(dst, pat, count, stride, item_size);
+}
+/**
  * @brief Fill a strided tensor with one value in raw byte order.
  *
  * @param[in,out]  ten    Tensor to fill in place.
@@ -2067,20 +2301,173 @@ static inline void fill_contiguous_map_u64_scalar(Tensor *ten,
  */
 static inline void fill_strided_map_raw(Tensor *ten, const data_ptr value,
                                         novaStatus_t *status) {
-  const size_t ndims = ten->ndims;
+  const CollapsedView cv = collapse(ten);
   const size_t item_size = ten->item_size;
-  const size_t n = ten->size;
   unsigned char *dst = ten->data.data + ten->offset;
-  coords_t coords = {0};
-  shape_t shape;
-  strides_t strides;
-  memcpy(shape, ten->shape, ndims * sizeof(size_t));
-  memcpy(strides, ten->strides, ndims * sizeof(size_t));
+  unsigned char pat[8];
+  if (item_size > sizeof(pat)) {
+    status->err = novaDtypeNotSupported;
+    status->message = "Fill pattern wider than the staging buffer.\n";
+    return;
+  }
+  memcpy(pat, value.data, item_size);
 
-  for (size_t idx = 0; idx < n; ++idx) {
-    compute_coords_from_linear_index_(idx, ndims, shape, coords);
-    size_t offset = compute_linear_byte_offset(coords, ndims, strides);
-    memcpy(dst + offset, value.data, item_size);
+  if (ten->size == 0) {
+    status->err = novaSuccess;
+    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    return;
+  }
+  /* Defense in depth: is_contiguous() routes every 0-D tensor to the
+   * contiguous path, but a direct strided caller would underflow the
+   * cv.strides[cv.ndims - 1] index below without this branch. */
+  if (cv.ndims == 0) {
+    memcpy(dst, pat, item_size);
+    status->err = novaSuccess;
+    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    return;
+  }
+
+  const unsigned char ubyte = pat[0];
+  int uniform = 1;
+  for (size_t i = 1; i < item_size; ++i) {
+    uniform &= (pat[i] == ubyte);
+  }
+  const size_t inner_stride = cv.strides[cv.ndims - 1];
+  /* A stride below the item size makes consecutive runs write overlapping
+   * bytes, so parallel writers would race with order-dependent results;
+   * the serial fallback covers this and zero strides alike. */
+  int has_overlapping_stride = 0;
+  for (size_t dim = 0; dim < cv.ndims; ++dim) {
+    has_overlapping_stride |= (cv.strides[dim] < item_size);
+  }
+
+  ParallelDecision decision = {.go = false, .num_threads = 1};
+#ifdef NOVA_OPENMP
+  {
+    auto threads = get_num_threads_from(ParallelComputeGroup, status);
+    if (status->err != novaSuccess) {
+      return;
+    }
+    const LayoutWork work = make_layout_work(ten);
+    decision = decide_layout(&work, threads);
+    if (has_overlapping_stride) {
+      decision.go = false;
+      decision.num_threads = 1;
+    }
+  }
+#else
+  (void)has_overlapping_stride;
+  (void)decision;
+#endif
+
+  if (cv.ndims == 1) {
+    const size_t stride = cv.strides[0];
+    const size_t nthreads = decision.go ? decision.num_threads : 1;
+    const size_t chunk = (ten->size + nthreads - 1) / nthreads;
+    const size_t chunks = (ten->size + chunk - 1) / chunk;
+#ifdef NOVA_OPENMP
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+#endif
+    for (size_t c = 0; c < chunks; ++c) {
+      const size_t begin = c * chunk;
+      const size_t count =
+          ten->size - begin < chunk ? ten->size - begin : chunk;
+      fill_strided_run(dst + (begin * stride), pat, ubyte, uniform, count,
+                       stride, item_size);
+    }
+    status->err = novaSuccess;
+    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    return;
+  }
+
+  if (cv.ndims == 2) {
+    const size_t d0 = cv.shape[0];
+    const size_t d1 = cv.shape[1];
+    const size_t s0 = cv.strides[0];
+    if (inner_stride == item_size) {
+#ifdef NOVA_OPENMP
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+#endif
+      for (size_t row = 0; row < d0; ++row) {
+        if (row + 1 < d0) {
+          __builtin_prefetch(dst + ((row + 1) * s0), 1, 1);
+        }
+        fill_strided_run(dst + (row * s0), pat, ubyte, uniform, d1,
+                         inner_stride, item_size);
+      }
+    } else {
+      const size_t tile = 64;
+      const size_t n_tiles0 = (d0 + tile - 1) / tile;
+      const size_t n_tiles1 = (d1 + tile - 1) / tile;
+#ifdef NOVA_OPENMP
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+#endif
+      for (size_t tr = 0; tr < n_tiles0; ++tr) {
+        const size_t r0 = tr * tile;
+        const size_t r_end = r0 + tile < d0 ? r0 + tile : d0;
+        for (size_t tc = 0; tc < n_tiles1; ++tc) {
+          const size_t c0 = tc * tile;
+          const size_t c_end = c0 + tile < d1 ? c0 + tile : d1;
+          if (s0 <= inner_stride) {
+            for (size_t col = c0; col < c_end; ++col) {
+              unsigned char *colp = dst + (r0 * s0) + (col * inner_stride);
+              if (col + 1 < c_end) {
+                __builtin_prefetch(colp + inner_stride, 1, 1);
+              }
+              fill_strided_span(colp, pat, r_end - r0, s0, item_size);
+            }
+          } else {
+            for (size_t row = r0; row < r_end; ++row) {
+              unsigned char *rowp = dst + (row * s0) + (c0 * inner_stride);
+              if (row + 1 < r_end) {
+                __builtin_prefetch(rowp + s0, 1, 1);
+              }
+              fill_strided_span(rowp, pat, c_end - c0, inner_stride, item_size);
+            }
+          }
+        }
+      }
+    }
+    status->err = novaSuccess;
+    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    return;
+  }
+
+  const size_t nd = cv.ndims;
+  const size_t outer = cv.shape[0];
+  const size_t inner_total = ten->size / outer;
+  const size_t d_last = cv.shape[nd - 1];
+  const size_t mid_count = inner_total / d_last;
+#ifdef NOVA_OPENMP
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+#endif
+  for (size_t row = 0; row < outer; ++row) {
+    if (row + 1 < outer) {
+      __builtin_prefetch(dst + ((row + 1) * cv.strides[0]), 1, 1);
+    }
+    unsigned char *rowp = dst + (row * cv.strides[0]);
+    coords_t mid = {0};
+    size_t s_mid = 0;
+    for (size_t m = 0; m < mid_count; ++m) {
+      fill_strided_run(rowp + s_mid, pat, ubyte, uniform, d_last, inner_stride,
+                       item_size);
+      for (size_t dim = nd - 2; dim >= 1; --dim) {
+        mid[dim]++;
+        s_mid += cv.strides[dim];
+        if (mid[dim] < cv.shape[dim]) {
+          break;
+        }
+        mid[dim] = 0;
+        s_mid -= cv.shape[dim] * cv.strides[dim];
+        if (dim == 1) {
+          break;
+        }
+      }
+    }
   }
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -2350,8 +2737,8 @@ FILL_PICK_VARIANT(strided)
  * Implementation
  * ========================================================================= */
 
-FILL_IMPL(contiguous)
-FILL_IMPL(strided)
+FILL_IMPL(contiguous, true)
+FILL_IMPL(strided, false)
 
 novaStatus_t fill_cpu_impl(Tensor *ten, data_ptr value) {
   return is_contiguous(ten) ? fill_contiguous_impl(ten, value)

@@ -1,5 +1,5 @@
 {%- from "utils/creation/FillBodies.jinja" import emit_doxygen, emit_variant_body,
-    emit_scalar_body, emit_strided_raw -%}
+    emit_scalar_body, emit_strided_helpers, emit_strided_raw -%}
 /**
  * @file Fill.c
  * @brief CPU fill dispatch over layout, dtype and ISA tier.
@@ -207,12 +207,21 @@ typedef struct {
   }
 
 /**
- * @def FILL_IMPL(layout)
+ * @def FILL_IMPL(layout, dense)
  * @brief Defines the fill implementation for one layout.
  *
+ * @details
+ * A dense layout whose value bytes are all equal (zero in any dtype,
+ * any value in a one-byte dtype) goes straight to @c memset, whose
+ * thresholds for non-temporal stores are already tuned. The check
+ * runs on the raw bytes, so a value such as @c -0.0, whose bytes are
+ * not uniform, correctly keeps the typed path. It runs only after a
+ * variant resolved, so unsupported dtypes keep their error.
+ *
  * @param layout  Prefix of the generated implementation and picker names.
+ * @param dense   Nonzero when the layout guarantees packed elements.
  */
-#define FILL_IMPL(layout)                                                      \
+#define FILL_IMPL(layout, dense)                                               \
   static inline novaStatus_t fill_##layout##_impl(Tensor *ten,                 \
                                                   data_ptr value) {            \
     if (ten->dtype.tag == Float8E8M0fnu || ten->dtype.tag == Float4E2M1fn) {   \
@@ -232,6 +241,22 @@ typedef struct {
                                 "No fill operation for this data type.\n"};    \
     }                                                                          \
                                                                                \
+    if (dense) {                                                               \
+      const unsigned char byte = value.data[0];                                \
+      int uniform = 1;                                                         \
+      for (size_t i = 1; i < ten->item_size; ++i) {                            \
+        uniform &= (value.data[i] == byte);                                    \
+      }                                                                        \
+      if (uniform) {                                                           \
+        memset(ten->data.data + ten->offset, byte,                             \
+               ten->size * ten->item_size);                                    \
+        ten->version_ += 1;                                                    \
+        return (novaStatus_t){                                                 \
+            .err = novaSuccess,                                                \
+            .message = nova_get_error_msg(novaSuccess, nullptr)};              \
+      }                                                                        \
+    }                                                                          \
+                                                                               \
     variant->fn(ten, value, &result);                                          \
     if (result.err != novaSuccess) {                                           \
       return result;                                                           \
@@ -248,6 +273,16 @@ typedef struct {
 {%- set floats = rules.funcs.types.floats.signatures %}
 {%- set integers = rules.funcs.types.integers.signatures %}
 {%- set tiers = rules.funcs.tiers %}
+{#- Integer tiers in first-declared order, so a rules-only tier addition
+    reaches integer maps too. #}
+{%- set int_tiers = [] %}
+{%- for sig in integers %}
+{%- for tier_name in sig.variants %}
+{%- if tier_name not in int_tiers %}
+{%- set _ = int_tiers.append(tier_name) %}
+{%- endif %}
+{%- endfor %}
+{%- endfor %}
 
 
 #ifdef _GNUC_CLANG_
@@ -262,7 +297,7 @@ fill_contiguous_map_{{ sig.name }}_{{ tiers[tier_name].suffix }}(Tensor *ten, co
 {%- endfor %}
 {%- endfor %}
 
-{% for tier_name in ["sse", "avx_avx2", "avx512"] %}
+{% for tier_name in int_tiers %}
 {% for sig in integers %}
 
 {{ emit_doxygen(sig.name, tiers[tier_name], "contiguous") }}
@@ -295,9 +330,7 @@ static inline void fill_contiguous_map_{{ sig.name }}_scalar(Tensor *ten, const 
  * Strided implementations
  * ========================================================================= */
 
- {%- set floats = rules.funcs.types.floats.signatures %}
-{%- set integers = rules.funcs.types.integers.signatures %}
-
+{{ emit_strided_helpers() }}
 /**
  * @brief Fill a strided tensor with one value in raw byte order.
  *
@@ -403,8 +436,8 @@ FILL_PICK_VARIANT(strided)
  * Implementation
  * ========================================================================= */
 
-FILL_IMPL(contiguous)
-FILL_IMPL(strided)
+FILL_IMPL(contiguous, true)
+FILL_IMPL(strided, false)
 
 novaStatus_t fill_cpu_impl(Tensor *ten, data_ptr value) {
   return is_contiguous(ten) ? fill_contiguous_impl(ten, value)

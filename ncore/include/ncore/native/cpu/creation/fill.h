@@ -67,6 +67,9 @@ typedef struct {
  * @param[in,out] ten   Tensor to fill in place.
  * @param[in]     value Value to write, interpreted by @p ten's dtype.
  *
+ * @pre @p ten must not be @c nullptr and hold allocated CPU storage.
+ * @pre @p value must reference at least @p ten's item size readable bytes.
+ *
  * @return Status with @c err set to @c novaSuccess on success.
  */
 novaStatus_t fill_cpu_impl(Tensor *ten, data_ptr value);
