@@ -1,13 +1,18 @@
 ![Banner](./images/NovaNN%20Oficial%20Banner.png)
 
 ![version](https://img.shields.io/badge/version-4.0.4-blue)
-![python](https://img.shields.io/badge/python-v3.14-brightgreen)
+![python](https://img.shields.io/badge/python-3.12%2B-brightgreen)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![tests](https://img.shields.io/badge/tests-pytest-orange)
-![coverage](https://img.shields.io/badge/coverage-87%25-success)
 ![v5](https://img.shields.io/badge/v5.0.0-desarrollo%20activo-orange)
 
-> **Documentación de NovaNN v4 (estable, heredada).** La documentación siguiente describe la v4.0.4, la versión estable actual publicada en PyPI. Para la visión de la v5.0.0, las instrucciones de build y la API objetivo, consulta el nuevo [README.md](./README.md). Para una visión general a grandes rasgos de lo que traerá la v5.0.0, consulta [v5-notes.md](./v5-notes.md).
+# NovaNN v4
+
+> **Documentación de NovaNN v4 (estable, heredada).** Este documento describe
+> la v4.0.4, la versión estable actual publicada en PyPI. Para el plan de la
+> v5.0.0, consulta [README.es.md](./README.es.md), [v5-notes.md](./v5-notes.md)
+> y [v5-pipelines.md](./v5-pipelines.md) (en inglés). Para contribuir, consulta
+> [CONTRIBUTING.es.md](./CONTRIBUTING.es.md).
 
 ## Idiomas disponibles
 
@@ -18,49 +23,58 @@
 
 - [Idiomas disponibles](#idiomas-disponibles)
 - [Tabla de contenidos](#tabla-de-contenidos)
-- [¿Qué es NovaNN?](#qué-es-novann)
+- [Qué es NovaNN](#qué-es-novann)
 - [Filosofía del proyecto](#filosofía-del-proyecto)
 - [Backend numérico](#backend-numérico)
 - [Objetivo educativo y técnico](#objetivo-educativo-y-técnico)
 - [Introducción](#introducción)
-  - [Organización del proyecto](#organización-del-proyecto)
+   - [Organización del proyecto](#organización-del-proyecto)
 - [Inicio rápido](#inicio-rápido)
-  - [1. **Autograd y Grafos Computacionales**](#1-autograd-y-grafos-computacionales)
-  - [2. **Entrenamiento Completo de una Red Neuronal**](#2-entrenamiento-completo-de-una-red-neuronal)
-  - [3. **Arquitecturas CNN para Visión Computacional**](#3-arquitecturas-cnn-para-visión-computacional)
-  - [4. **Transfer Learning - Congelar Capas**](#4-transfer-learning---congelar-capas)
-  - [5. **Fine-Tuning con Learning Rates Diferenciados**](#5-fine-tuning-con-learning-rates-diferenciados)
-  - [6. **Guardado y Carga de Modelos**](#6-guardado-y-carga-de-modelos)
+   - [1. Autograd y grafos](#1-autograd-y-grafos)
+   - [2. Entrenamiento de red neuronal](#2-entrenamiento-de-red-neuronal)
+   - [3. Arquitecturas CNN](#3-arquitecturas-cnn)
+   - [4. Congelar capas](#4-congelar-capas)
+   - [5. Ajuste fino diferenciado](#5-ajuste-fino-diferenciado)
+   - [6. Guardado y carga de modelos](#6-guardado-y-carga-de-modelos)
 - [Tecnologías utilizadas](#tecnologías-utilizadas)
 - [Instalación](#instalación)
-  - [Opción 1: Instalación desde PyPI (Recomendado)](#opción-1-instalación-desde-pypi-recomendado)
-    - [Verificar la instalación](#verificar-la-instalación)
-    - [Requisitos del sistema](#requisitos-del-sistema)
-  - [Opción 2: Instalación desde el código fuente](#opción-2-instalación-desde-el-código-fuente)
-    - [1. Clonar el repositorio](#1-clonar-el-repositorio)
-    - [2. Instalar Poetry (si no lo tienes instalado)](#2-instalar-poetry-si-no-lo-tienes-instalado)
-    - [Añadir Poetry al PATH:](#añadir-poetry-al-path)
-    - [3. Instalar dependencias del proyecto](#3-instalar-dependencias-del-proyecto)
-    - [4. Activar el entorno virtual](#4-activar-el-entorno-virtual)
-  - [Ejecutar ejemplos](#ejecutar-ejemplos)
-  - [Desinstalación](#desinstalación)
-  - [Solución de problemas](#solución-de-problemas)
-    - [Error: "Python version not compatible"](#error-python-version-not-compatible)
-    - [Error: "Module nova not found"](#error-module-nova-not-found)
-    - [Problemas con NumPy o dependencias](#problemas-con-numpy-o-dependencias)
+   - [Opción 1: Instalar desde PyPI](#opción-1-instalar-desde-pypi)
+      - [Verificar la instalación](#verificar-la-instalación)
+      - [Requisitos del sistema](#requisitos-del-sistema)
+   - [Opción 2: Desde el código fuente](#opción-2-desde-el-código-fuente)
+      - [1. Clonar el repositorio](#1-clonar-el-repositorio)
+      - [2. Instalar dependencias](#2-instalar-dependencias)
+      - [3. Ejecutar ejemplos](#3-ejecutar-ejemplos)
+   - [Desinstalación](#desinstalación)
+   - [Solución de problemas](#solución-de-problemas)
+      - [Error de versión de Python](#error-de-versión-de-python)
+      - [Módulo no encontrado](#módulo-no-encontrado)
+      - [Conflictos de dependencias](#conflictos-de-dependencias)
 - [Testing](#testing)
-  - [Ejecutar todos los tests](#ejecutar-todos-los-tests)
+   - [Ejecutar todos los tests](#ejecutar-todos-los-tests)
 - [Contribución](#contribución)
 - [Licencia](#licencia)
 - [Autor y Mantenedor](#autor-y-mantenedor)
 
-## ¿Qué es NovaNN?
+## Qué es NovaNN
 
-**NovaNN** es un framework de **[Deep Learning](https://www.ibm.com/think/topics/deep-learning)** desarrollado desde cero en **Python**, diseñado para construir, entrenar y evaluar redes neuronales de forma modular, clara y extensible.
+**NovaNN** es un framework de
+**[aprendizaje profundo](https://www.ibm.com/think/topics/deep-learning)**
+desarrollado desde cero en **Python**, diseñado para construir, entrenar y
+evaluar redes neuronales de forma modular, clara y extensible.
 
-El objetivo principal de NovaNN no es competir con frameworks industriales, sino **entender, implementar y demostrar** cómo funcionan internamente frameworks modernos como **[PyTorch](https://docs.pytorch.org/docs/stable/index.html)** o **[TensorFlow](https://www.tensorflow.org/api_docs)**, poniendo especial énfasis en la arquitectura de **PyTorch**, que sirvió como inspiración principal.
+El objetivo principal de NovaNN no es competir con frameworks industriales,
+sino **entender, implementar y demostrar** cómo funcionan internamente
+frameworks modernos como
+**[PyTorch](https://docs.pytorch.org/docs/stable/index.html)** o
+**[TensorFlow](https://www.tensorflow.org/api_docs)**, poniendo especial
+énfasis en la arquitectura de **PyTorch**, que sirvió como inspiración
+principal.
 
-NovaNN permite definir modelos neuronales completos, gestionar el entrenamiento y realizar backpropagation automático mediante un **motor de autograd dinámico**, todo construido explícitamente y sin depender de motores de cómputo externos.
+NovaNN permite definir modelos neuronales completos, gestionar el
+entrenamiento y realizar backpropagation automático mediante un **motor de
+autograd dinámico**, construido explícitamente sin depender de un motor
+externo de aprendizaje profundo.
 
 ## Filosofía del proyecto
 
@@ -68,7 +82,8 @@ NovaNN nace con una idea clara:
 
 > _No usar la magia de los frameworks existentes, sino construirla._
 
-Cada componente del framework está diseñado para ser **legible, trazable y testeable**, priorizando la comprensión profunda de:
+Cada componente del framework está diseñado para ser **legible, trazable y
+testeable**, priorizando la comprensión profunda de:
 
 - Cómo se construyen los grafos computacionales
 - Cómo fluye el gradiente durante el backward
@@ -77,69 +92,65 @@ Cada componente del framework está diseñado para ser **legible, trazable y tes
 
 ## Backend numérico
 
-NovaNN utiliza **NumPy** como backend principal para el cálculo numérico, aprovechando:
+NovaNN utiliza **NumPy** como backend principal para el cálculo numérico,
+aprovechando:
 
 - Operaciones vectorizadas eficientes
 - Manipulación explícita de tensores
 - Control total sobre las operaciones matemáticas
 
-Esto permite centrarse en la **lógica del Deep Learning** (autograd, capas, optimización, entrenamiento) sin abstraer en exceso el comportamiento interno del sistema.
+Esto permite centrarse en la **lógica del aprendizaje profundo** (autograd,
+capas, optimización, entrenamiento) sin abstraer en exceso el comportamiento
+interno del sistema.
 
 ## Objetivo educativo y técnico
 
-Este framework fue creado con fines **educativos y demostrativos**, con el propósito de evidenciar conocimientos sólidos en:
+NovaNN está pensado para personas que quieran **entender cómo funcionan
+internamente los frameworks de aprendizaje profundo**, más allá de
+utilizarlos. Se centra en:
 
-- **Machine Learning y Deep Learning**
-- **Fundamentos matemáticos** (álgebra lineal, cálculo, optimización)
+- Fundamentos de **machine learning y aprendizaje profundo**
+- **Matemáticas** (álgebra lineal, cálculo, optimización)
 - **Autograd y backpropagation**
 - **Diseño de sistemas y arquitectura de software**
 - **Testing unitario y validación numérica**
 - **Diseño modular y extensible**
-- **Buenas prácticas de ingeniería de software**
 - **Preprocesamiento de datos y entrenamiento de modelos**
 
-NovaNN está pensado para personas que quieran **entender cómo funcionan realmente los frameworks de Deep Learning por dentro**, más allá de simplemente utilizarlos.
-
-> ⚠️ **Nota**
-> NovaNN no pretende reemplazar frameworks como PyTorch o TensorFlow en entornos de producción.
-> Su propósito es servir como herramienta de aprendizaje avanzada y como demostración técnica de ingeniería aplicada al Deep Learning.
+Es una herramienta de aprendizaje avanzada y una demostración técnica, no un
+sustituto de frameworks de producción como PyTorch o TensorFlow.
 
 ## Introducción
 
-**NovaNN** adopta una **organización modular** inspirada en frameworks modernos de Deep Learning, con responsabilidades claramente separadas entre datos, modelos, entrenamiento y utilidades.
-Esta estructura favorece tanto la extensibilidad como la claridad del flujo de trabajo.
+**NovaNN** adopta una **organización modular** inspirada en frameworks
+modernos de aprendizaje profundo, con responsabilidades separadas entre
+datos, modelos, entrenamiento y utilidades.
 
 ### Organización del proyecto
 
-- **`examples/`**
-  Contiene scripts funcionales que muestran el uso del framework en distintos escenarios:
-  - Clasificación binaria
-  - Clasificación multiclase
-  - Regresión
-  - Redes convolucionales
-
-- **[`nova/`](./nova/README.es.md)**
-  Contiene el **núcleo completo del framework NovaNN**.
-  Aquí se implementan los tensores, el motor de autograd, las operaciones matemáticas, los módulos de redes neuronales, optimizadores, métricas, serialización y utilidades internas.
-  Está organizado de forma modular para separar claramente los distintos niveles del sistema: bajo nivel (tensores y operaciones), autograd, APIs de alto nivel (`nn`, `optim`, `metrics`) y utilidades auxiliares.
-  Cada submódulo cuenta con su propia documentación para facilitar la navegación y el mantenimiento del código.
-
-- **[`benchmarks/`](./benchmarks/README.es.md)**
-  Incluye **benchmarks diseñados para evaluar el rendimiento de NovaNN** en distintos escenarios y compararlo con otros frameworks (principalmente PyTorch).
-   Los benchmarks se centran en:
-  - operaciones elementales y reducción
-  - coste del sistema de autograd
-  - entrenamiento en CPU en modelos pequeños
-  - uso de memoria y overhead computacional
-    Este directorio no forma parte del runtime del framework y está pensado exclusivamente para **análisis de rendimiento, validación técnica y estudios comparativos**.
+- **`examples/`**: scripts ejecutables que cubren clasificación binaria,
+  clasificación multiclase, regresión y redes convolucionales.
+- **[`nova/`](./nova/README.es.md)**: el núcleo completo del framework, con
+  tensores, motor de autograd, operaciones matemáticas, módulos de redes
+  neuronales, optimizadores, métricas, serialización y utilidades internas.
+  Cada submódulo tiene su propia documentación.
+- **[`benchmarks/`](./benchmarks/README.es.md)**: scripts para evaluar el
+  rendimiento de NovaNN y compararlo con otros frameworks, principalmente
+  PyTorch. Cubren operaciones elementales y reducciones, coste del autograd,
+  entrenamiento en CPU de modelos pequeños, uso de memoria y sobrecoste
+  computacional. El directorio no forma parte del entorno de ejecución del
+  framework y está destinado al análisis de rendimiento, la validación técnica
+  y los estudios comparativos.
 
 ## Inicio rápido
 
-Construye y entrena modelos con una sintaxis que ya conoces. NovaNN se parece a PyTorch, pero se ejecuta en tu propio motor personalizado.
+Construye y entrena modelos con una sintaxis que ya conoces. NovaNN se parece
+a PyTorch, pero se ejecuta en su propio motor.
 
-### 1. **Autograd y Grafos Computacionales**
+### 1. Autograd y grafos
 
-Experimenta con el motor de diferenciación automática de NovaNN. Crea tensores, realiza operaciones y observa cómo fluyen los gradientes.
+Experimenta con el motor de diferenciación automática de NovaNN. Crea
+tensores, realiza operaciones y observa cómo fluyen los gradientes.
 
 ```python
 import nova
@@ -157,7 +168,7 @@ loss = (y ** 2).sum()
 # Backward pass automático
 loss.backward()
 
-print(f"Loss: {loss.item()}")           # Loss: 0.25
+print(f"Loss: {loss.item()}")         # Loss: 0.25
 print(f"Gradiente de x: {x.grad}")    # Gradientes calculados automáticamente
 print(f"Gradiente de w: {w.grad}")
 print(f"Gradiente de b: {b.grad}")
@@ -168,9 +179,10 @@ output = model(x)
 output.backward()
 ```
 
-### 2. **Entrenamiento Completo de una Red Neuronal**
+### 2. Entrenamiento de red neuronal
 
-Entrena un clasificador binario simple con todas las funcionalidades del framework.
+Entrena un clasificador binario simple con todas las utilidades del
+framework.
 
 ```python
 import nova
@@ -218,9 +230,10 @@ for epoch in range(50):
         print(f"Época {epoch+1}/50, Loss: {loss.item():.4f}")
 ```
 
-### 3. **Arquitecturas CNN para Visión Computacional**
+### 3. Arquitecturas CNN
 
-NovaNN admite módulos complejos como convoluciones 2D, normalización por lotes y capas diferidas (lazy).
+NovaNN admite módulos complejos como convoluciones 2D, normalización por
+lotes y capas diferidas (lazy).
 
 ```python
 import nova
@@ -276,9 +289,12 @@ logits = model(batch_images)
 print(f"Salida: {logits.shape}")  # Shape: (8, 10)
 ```
 
-### 4. **Transfer Learning - Congelar Capas**
+### 4. Congelar capas
 
-Aprovecha modelos pre-entrenados congelando capas para usarlas como extractores de características fijos.
+Congela los parámetros de un backbone para entrenar solo una nueva cabeza de
+clasificación. El ejemplo inicializa el backbone de forma aleatoria; en un
+flujo real de transfer learning, carga pesos preentrenados en el backbone
+antes de congelarlo.
 
 ```python
 import nova
@@ -286,8 +302,8 @@ import nova.nn as nn
 import nova.optim as optim
 from nova.nn import functional as F
 
-# Supongamos que tenemos un modelo pre-entrenado
-class PretrainedFeatureExtractor(nn.Module):
+# Backbone ilustrativo; en un flujo real carga aquí pesos preentrenados
+class FeatureExtractor(nn.Module):
     def __init__(self):
         super().__init__()
         self.conv1 = nn.Conv2d(3, 64, 3, padding=1)
@@ -301,12 +317,11 @@ class PretrainedFeatureExtractor(nn.Module):
         x = self.pool(x)
         return x
 
-# Modelo completo con transfer learning
+# Modelo completo con backbone congelado
 class TransferLearningModel(nn.Module):
     def __init__(self, num_classes=5):
         super().__init__()
-        # Backbone pre-entrenado (congelado)
-        self.backbone = PretrainedFeatureExtractor()
+        self.backbone = FeatureExtractor()
 
         # Nueva cabeza de clasificación (entrenable)
         self.classifier = nn.Sequential(
@@ -341,9 +356,11 @@ total = sum(p.numel() for p in model.parameters())
 print(f"Parámetros entrenables: {trainable}/{total}")
 ```
 
-### 5. **Fine-Tuning con Learning Rates Diferenciados**
+### 5. Ajuste fino diferenciado
 
-Entrena diferentes partes de la red con velocidades de aprendizaje distintas para un ajuste fino óptimo.
+Usa tasas de aprendizaje distintas para las capas iniciales y una nueva
+cabeza de salida. Aquí las capas se inicializan desde cero por brevedad; en
+un flujo de fine-tuning partirían de pesos cargados.
 
 ```python
 import nova
@@ -354,7 +371,7 @@ from nova.nn import functional as F
 class FineTuneModel(nn.Module):
     def __init__(self):
         super().__init__()
-        # Capas base (pre-entrenadas)
+        # Capas iniciales
         self.base_layers = nn.Sequential(
             nn.Linear(100, 256),
             nn.ReLU(),
@@ -381,10 +398,10 @@ model = FineTuneModel()
 
 # Configurar learning rates diferenciados por grupo de capas
 optimizer = optim.Adam([
-    {'params': list(model.base_layers.parameters()), 'lr': 1e-5},  # Muy bajo para capas base
-    {'params': list(model.mid_layers.parameters()), 'lr': 1e-4},   # Intermedio
-    {'params': list(model.head.parameters())}
-], lr=1e-3) # Alto para nueva cabeza
+    {'params': list(model.base_layers.parameters()), 'lr': 1e-5},  # bajo
+    {'params': list(model.mid_layers.parameters()), 'lr': 1e-4},  # medio
+    {'params': list(model.head.parameters()), 'lr': 1e-3},  # alto
+])
 
 # Datos de ejemplo
 X = nova.randn(32, 100)
@@ -400,10 +417,10 @@ for epoch in range(100):
     optimizer.step()
 
     if (epoch + 1) % 20 == 0:
-        print(f"Época {epoch+1}: Loss = {loss.item().4f}")
+        print(f"Época {epoch+1}: Loss = {loss.item():.4f}")
 ```
 
-### 6. **Guardado y Carga de Modelos**
+### 6. Guardado y carga de modelos
 
 Serializa tus modelos entrenados para reutilizarlos más tarde.
 
@@ -438,43 +455,41 @@ new_model.load_state_dict(nova.load('model_weights.pt'))
 
 ## Tecnologías utilizadas
 
-El framework **NovaNN** está construido utilizando las siguientes tecnologías y librerías principales:
+El paquete v4 está construido con Python y las dependencias declaradas en
+`pyproject.toml`:
 
-- **Lenguaje**: Python >= 3.14, < 3.15
-- **Gestión de dependencias**: Poetry (para manejo de paquetes y entornos virtuales)
-- **Librerías principales**:
-  - `numpy`: Operaciones numéricas eficientes y arrays multidimensionales
-  - `pandas`: Manejo y análisis de datos tabulares (para carga de datasets)
-  - `matplotlib`: Visualización de gráficos y resultados
-  - `seaborn`: Mejora estética de visualizaciones estadísticas
-  - `scikit-learn`: Herramientas de Machine Learning clásico y utilidades
-  - `pyarrow`: Backend eficiente para DataFrames de pandas (reduce uso de memoria)
-  - `pyyaml`: Para manipular archivos YAML
-  - `requests`: Para hacer consultas web
-  - `tqdm`: Para mostar barras de progreso
-- **Herramientas de desarrollo**:
-  - `pytest`: Framework de testing unitario
-  - `pytest-cov`: Cobertura de código en tests
-  - `ipykernel`: Kernel de Jupyter para notebooks
-  - `black`: Formateador de código para mantener estilo consistente
-- **Herramientas para benchmarks**
-  - `torch`: Framework de deep learning
-  - `torchvision`: Paquete extra de torch para tareas de vision
+- **Lenguaje**: Python >= 3.12, < 4.0.0
+- **Gestión de dependencias**: `uv` con `uv.lock`
+- **Librerías de ejecución**:
+   - `numpy`: operaciones numéricas y arrays multidimensionales
+   - `pandas`: manejo y análisis de datos tabulares
+   - `matplotlib`: visualización de gráficos y resultados
+   - `scikit-learn`: utilidades de machine learning clásico
+   - `pyarrow`: backend eficiente para DataFrames
+   - `pyyaml`: manejo de archivos YAML
+   - `requests`: peticiones HTTP
+   - `openpyxl`: soporte para archivos Excel
+   - `tqdm`: barras de progreso
+   - `jinja2`: renderizado de plantillas
+   - `typer`: interfaces de línea de comandos
+- **Herramientas de desarrollo** (grupo de dependencias `dev`):
+   - `pytest`: tests unitarios
+   - `pytest-cov`: cobertura de tests
+   - `ruff`: linting y formateo
+- **Dependencias de benchmarks** (grupo de dependencias `benchmark`):
+   - `torch`
+   - `torchvision`
 
 ## Instalación
 
-NovaNN está disponible en **[PyPI](https://pypi.org/)** y puede instalarse fácilmente usando `pip` o `poetry`. También puedes instalarlo desde el código fuente si quieres contribuir o explorar el framework en profundidad.
+NovaNN v4.0.4 está disponible en [PyPI](https://pypi.org/).
 
-### Opción 1: Instalación desde PyPI (Recomendado)
+### Opción 1: Instalar desde PyPI
 
-La forma más sencilla de instalar NovaNN es mediante pip o poetry:
+Esta es la opción recomendada para la mayoría de usuarios:
 
 ```bash
-# Con pip
 pip install novann
-
-# Con poetry
-poetry add novann
 ```
 
 #### Verificar la instalación
@@ -489,160 +504,79 @@ print(nova.__version__)  # Debería mostrar: 4.0.4
 - **Python**: >= 3.12, < 4.0.0
 - **Sistema operativo**: Windows, Linux, macOS
 
-### Opción 2: Instalación desde el código fuente
+### Opción 2: Desde el código fuente
 
-Si deseas contribuir al proyecto o explorar el código fuente, puedes clonar el repositorio e instalar usando Poetry.
+Usa [uv](https://docs.astral.sh/uv/) para gestionar el entorno de Python. El
+repositorio también contiene el núcleo nativo de la v5 en desarrollo; el
+paquete Python de la v4 está en `nova/`.
 
 #### 1. Clonar el repositorio
 
 ```bash
-git clone git@github.com:JOSE-MDG/NovaNN.git
+git clone https://github.com/JOSE-MDG/NovaNN.git
 cd NovaNN
 ```
 
-#### 2. Instalar Poetry (si no lo tienes instalado)
-
-- Windows (PowerShell):
+#### 2. Instalar dependencias
 
 ```bash
-(Invoke-WebRequest -Uri https://install.python-poetry.org -UseBasicParsing).Content | python -
+uv sync --frozen
 ```
 
-- Linux/macOS:
+Esto crea `.venv` e instala las dependencias de ejecución y desarrollo desde
+`uv.lock`. Para incluir las dependencias de benchmarks, ejecuta
+`uv sync --frozen --group benchmark`.
+
+#### 3. Ejecutar ejemplos
+
+Usa `uv run` para ejecutar comandos dentro del entorno del proyecto:
 
 ```bash
-# Con curl
-curl -sSL https://install.python-poetry.org | python3 -
-
-# Con pipx
-pipx install poetry
+uv run python examples/binary_classification.py
+uv run python examples/multiclass_classification.py
+uv run python examples/conv_example.py
+uv run python examples/regression.py
 ```
 
-#### Añadir Poetry al PATH:
-
-- En Linux/macOS:
-
-```bash
-# Bash/Zsh (temporal)
-export PATH="$HOME/.local/bin:$PATH"
-
-# Bash (permanente - añadir al ~/.bashrc)
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
-source ~/.bashrc
-
-# Zsh (permanente - añadir al ~/.zshrc)
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
-source ~/.zshrc
-```
-
-- En Windows
-
-```powershell
-# PowerShell (temporal para la sesión actual)
-$env:Path += ";$env:APPDATA\Python\Scripts"
-
-# PowerShell (permanente - usuario actual)
-[System.Environment]::SetEnvironmentVariable("Path", $env:Path + ";$env:APPDATA\Python\Scripts", "User")
-
-# PowerShell (permanente - sistema)
-[System.Environment]::SetEnvironmentVariable("Path", $env:Path + ";$env:APPDATA\Python\Scripts", "Machine")
-```
-
-```cmd
-# Command Prompt (temporal)
-set PATH=%PATH%;%APPDATA%\Python\Scripts
-
-# Command Prompt (permanente)
-setx PATH "%PATH%;%APPDATA%\Python\Scripts"
-```
-
-#### 3. Instalar dependencias del proyecto
-
-```bash
-# Escribir el archivo lock
-poetry lock
-
-# Instalar todas las dependencias (incluyendo las de desarrollo)
-poetry install
-
-# Solo dependencias de producción
-poetry install --without dev,benchmark
-
-# Con herramientas de benchmarking
-poetry install --with benchmark
-```
-
-#### 4. Activar el entorno virtual
-
-```bash
-# Instalar el plugin de shell
-poetry self add poetry-plugin-shell
-
-# Activar el shell con el entorno virtual
-poetry shell
-
-# Alternativamente, ejecutar comandos directamente sin activar el shell:
-poetry run python examples/binary_classification.py
-```
-
-### Ejecutar ejemplos
-
-Una vez instalado NovaNN (desde PyPI o código fuente), puedes ejecutar los ejemplos incluidos:
-
-```bash
-# Si instalaste desde código fuente
-poetry run python examples/binary_classification.py
-poetry run python examples/multiclass_classification.py
-poetry run python examples/conv_example.py
-poetry run python examples/regresion.py
-
-# Si instalaste desde PyPI, crea tus propios scripts
-python mi_red_neuronal.py
-```
+Si instalaste NovaNN desde PyPI, crea y ejecuta tus propios scripts con
+`python mi_red_neuronal.py`.
 
 ### Desinstalación
 
 ```bash
-# Si instalaste desde PyPI con pip
+# Si se instaló desde PyPI con pip
 pip uninstall novann
 
-# Si instalaste con poetry
-poetry remove novann
-
-# Si instalaste desde código fuente
-# Simplemente elimina el entorno virtual de Poetry
-poetry env remove python
+# Si se instaló desde el código fuente con uv
+rm -rf .venv
 ```
+
+En Windows PowerShell, elimina el entorno con
+`Remove-Item -Recurse -Force .venv`.
 
 ### Solución de problemas
 
-#### Error: "Python version not compatible"
+#### Error de versión de Python
 
-NovaNN requiere Python `>=3.12, <4.0.0` Verifica tu versión:
+Si aparece "Python version not compatible", NovaNN requiere Python
+`>= 3.12, < 4.0.0`. Verifica tu versión:
 
 ```bash
 python --version
 ```
 
-Si tienes múltiples versiones de Python, usa:
+Si usas `uv`, crea el entorno con un intérprete compatible, por ejemplo
+`uv venv --python 3.12`.
 
-```bash
-poetry env use python3.14 # o python3.12/13
-```
+#### Módulo no encontrado
 
-#### Error: "Module nova not found"
+Si aparece "Module nova not found" y instalaste desde el código fuente,
+ejecuta los comandos con `uv run` o activa `.venv` primero. Si instalaste
+desde PyPI, asegúrate de usar el entorno de Python donde se instaló NovaNN.
 
-Si instalaste desde el código fuente, asegúrate de estar en el entorno virtual de Poetry:
+#### Conflictos de dependencias
 
-```bash
-poetry shell
-```
-
-O usa `poetry run` antes de tus comandos.
-
-#### Problemas con NumPy o dependencias
-
-Si tienes conflictos de dependencias, intenta:
+Si tienes conflictos con NumPy u otras dependencias, intenta:
 
 ```bash
 pip install --upgrade pip
@@ -651,50 +585,54 @@ pip install novann --no-cache-dir
 
 ## Testing
 
-El framework incluye una suite completa de tests unitarios en el directorio [`tests/`](./tests/) que verifican la correcta implementación de todos los componentes cubriendo un **87%** del modulo. Para más información vaya a [Tests unitarios](./tests/README.es.md)
+El directorio [`tests/`](./tests/) contiene la suite de pytest del paquete
+v4. Consulta [Tests unitarios](./tests/README.es.md) para más detalles.
 
 ### Ejecutar todos los tests
 
 ```bash
 # Todos los tests
-poetry run pytest
+uv run --frozen pytest -q tests
 
-# Tests verbosos
-poetry run pytest tests/ -v
+# Tests con salida detallada
+uv run --frozen pytest -q tests -v
 
 # Tests con cobertura
-poetry run pytest --cov
+uv run --frozen pytest -q tests --cov
 
-# Test con reporte html
-poetry run pytest --cov --cov-report=html
+# Tests con informe HTML de cobertura
+uv run --frozen pytest -q tests --cov --cov-report=html
 ```
 
 ## Contribución
 
-Para saber como contribuir a **NovaNN** puede a [contribuciones](./CONTRIBUTING.es.md)
+Consulta la [Guía de contribución](./CONTRIBUTING.es.md) para saber cómo
+contribuir a **NovaNN**.
 
 ## Licencia
 
-Este proyecto está bajo la **Licencia MIT**. Ver el archivo [LICENCE](./LICENCE) para más detalles.
+Este proyecto está bajo la **Licencia MIT**. Consulta el archivo
+[LICENCE](./LICENCE) para más detalles.
 
-**Resumen de la licencia MIT:**
-
-- Software libre para usar, copiar, modificar, fusionar, publicar, distribuir
-- Se puede usar para fines comerciales
-- La licencia incluye derechos de autor originales
-- No hay garantía y los autores no son responsables de daños
+La licencia permite usar, copiar, modificar, distribuir y hacer uso comercial
+del proyecto, siempre que se incluya el aviso de copyright original. El
+software se proporciona sin garantía y los autores no son responsables de
+daños.
 
 ## Autor y Mantenedor
 
-**Juan José** - Developer & Machine Learning Enthusiast (16 años)
+**Juan José**, Ingeniero de Machine Learning
 
 - GitHub: [https://github.com/JOSE-MDG](https://github.com/JOSE-MDG)
 - Email: josepemlengineer@gmail.com
 
-**Sobre mí**: Con solo 16 años, construí **NovaNN** desde cero como un proyecto educativo para demostrar mi pasión y comprensión profunda del deep learning. Este framework representa meses de estudio autodidacta, experimentación y dedicación, implementando cada algoritmo matemáticamente desde los papers originales.
+**Sobre el proyecto:** NovaNN nació como un proyecto educativo para entender
+cómo funcionan por dentro los frameworks modernos de aprendizaje profundo. La
+v4 es la versión estable basada en NumPy; la v5 continúa ese objetivo y lo
+amplía hasta un ecosistema completo para el ciclo de vida del modelo.
 
 **Agradecimientos:**
 
-- Inspirado en PyTorch y otros frameworks de deep learning
+- Inspirado en PyTorch y otros frameworks de aprendizaje profundo
 - Comunidad de open source por herramientas y conocimientos compartidos
 - Papers de investigación que fundamentan las implementaciones
