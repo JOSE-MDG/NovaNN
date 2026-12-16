@@ -12,6 +12,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -525,6 +526,11 @@ inline DeviceCaps capsFromDetected(const DetectedProps &p) noexcept {
   // per wave and SIMD, so no per-thread quantum is claimed there.
   if constexpr (!requires { p.gcnArchName; }) {
     d.regsAllocGranularity = 8U;
+    // cp.async (global<->shared async copy) is an Ampere+ CUDA feature
+    // (compute capability >= 8.0), so the device supports it from CC 8.0.
+    // HIP exposes no clean async-copy capability attribute and keeps the
+    // conservative default (false), which the router reads as "unknown".
+    d.asyncCopyEngines = (p.major >= 8);
   }
   d.maxGridX = static_cast<uint32_t>(p.maxGridSize[0]);
   d.maxGridY = static_cast<uint32_t>(p.maxGridSize[1]);
@@ -668,9 +674,7 @@ inline uint32_t minThreadsForBlockLimit(const DeviceCaps &d) noexcept {
   }
   const uint64_t raw = detail::ceilDiv(d.maxThreadsPerSM, d.maxBlocksPerSM);
   uint64_t t = detail::nextPow2(raw);
-  if (t < warp) {
-    t = warp;
-  }
+  t = std::max<uint64_t>(t, warp);
   return static_cast<uint32_t>(t);
 }
 
@@ -701,7 +705,9 @@ inline uint32_t pickBlockThreads(const DeviceCaps &d, const KernelAttrs &k,
   if (cap < warp) {
     return cap != 0 ? cap : warp;
   }
-  static constexpr uint32_t kCandidates[] = {256U, 512U, 128U, 1024U, 64U};
+  static constexpr std::array<uint32_t, 5> kCandidates = {
+      256U, 512U, 128U, 1024U, 64U,
+  };
   uint32_t bestT = 0;
   float bestFrac = -1.0F;
   bool sawKnown = false;

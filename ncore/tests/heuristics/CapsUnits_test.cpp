@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #include <gtest/gtest.h>
 
@@ -80,4 +81,32 @@ TEST(CapsUnits, CapsFromDetectedKeepsNativeUnits) {
   EXPECT_EQ(caps.regsPerSM, 65536U);
   EXPECT_EQ(caps.memBandwidthBytesPerSec, 3352320000000ULL);
   EXPECT_EQ(caps.peakFlops, 66908160000000ULL);
+  // CC 9.0 is Ampere+, so cp.async global<->shared is supported.
+  EXPECT_TRUE(caps.asyncCopyEngines);
+}
+
+/// @brief asyncCopyEngines tracks the cp.async capability: true on CUDA
+/// Ampere+ (CC >= 8.0), false below it, and false on HIP (no clean
+/// async-copy attribute, conservative default).
+TEST(CapsUnits, AsyncCopyEnginesFollowsCapability) {
+  struct PreAmpereProps : FakeProps {
+    int major = 7;
+    int minor = 5;
+  };
+  EXPECT_FALSE(hk::capsFromDetected(PreAmpereProps{}).asyncCopyEngines);
+
+  struct AmpereProps : FakeProps {
+    int major = 8;
+    int minor = 0;
+  };
+  EXPECT_TRUE(hk::capsFromDetected(AmpereProps{}).asyncCopyEngines);
+
+  // HIP stand-in: gcnArchName present selects the HIP path, which keeps the
+  // conservative default even on a high "major".
+  struct HipProps : FakeProps {
+    int major = 9;
+    int minor = 4;
+    std::string gcnArchName = "gfx942";
+  };
+  EXPECT_FALSE(hk::capsFromDetected(HipProps{}).asyncCopyEngines);
 }
