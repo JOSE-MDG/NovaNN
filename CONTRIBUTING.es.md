@@ -104,17 +104,17 @@ falta.
 ### Compilar y Testear
 
 ```bash
-scripts/build-presets.sh cpu-test-release-linux
-scripts/compile-presets.sh -j "$(nproc)" cpu-test-release-linux
-scripts/run-tests.sh cpu-test-release-linux
+bash scripts/build-presets.sh cpu-test-release-linux
+bash scripts/compile-presets.sh -j $(nproc) cpu-test-release-linux
+bash scripts/run-tests.sh cpu-test-release-linux
 ```
 
 En Windows usa los scripts de PowerShell con un preset `*-windows`:
 
 ```powershell
-.\scripts\build-presets.ps1 cpu-test-release-windows
-.\scripts\compile-presets.ps1 -j 4 cpu-test-release-windows
-.\scripts\run-tests.ps1 --force-stop-on-failure cpu-test-release-windows
+pwsh .\scripts\build-presets.ps1 cpu-test-release-windows
+pwsh .\scripts\compile-presets.ps1 -j $env:NUMBER_OF_PROCESSORS cpu-test-release-windows
+pwsh .\scripts\run-tests.ps1 --force-stop-on-failure cpu-test-release-windows
 ```
 
 `cmake --list-presets` muestra todos los presets disponibles.
@@ -263,7 +263,7 @@ entorno de `suppr.txt` a través de los scripts. No amplíes ni quites un
 `GTEST_SKIP` sin una razón ligada a la spec.
 
 ```bash
-scripts/run-tests.sh cpu-test-release-linux -- -V
+bash ./scripts/run-tests.sh cpu-test-release-linux -- -V
 ```
 
 ### Tests Python Legacy
