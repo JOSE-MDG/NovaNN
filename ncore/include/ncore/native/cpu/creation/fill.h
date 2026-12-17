@@ -57,22 +57,37 @@ typedef struct {
 } FillVariant;
 
 /**
- * @brief Fill a tensor with one value on the CPU.
+ * @struct FillParams
+ * @brief Parameters of the CPU fill.
+ *
+ * @details
+ * One struct carries every argument, so every operation entry point
+ * keeps the shape @c op(const OpParams *): the dispatch layer builds
+ * the struct and calls the operation through it.
+ */
+typedef struct {
+  Tensor *ten;    ///< Destination tensor, filled in place.
+  data_ptr value; ///< Value to write, interpreted by the tensor's dtype.
+} FillParams;
+
+/**
+ * @brief Fill @p params.ten with @p params.value on the CPU.
  *
  * @details
  * The entry point selects a variant from the tensor's dtype table and
  * runs it through the contiguous or strided path. The tensor's version
  * counter advances once on success.
  *
- * @param[in,out] ten   Tensor to fill in place.
- * @param[in]     value Value to write, interpreted by @p ten's dtype.
+ * @param[in] params Destination tensor and value to write.
  *
- * @pre @p ten must not be @c nullptr and hold allocated CPU storage.
- * @pre @p value must reference at least @p ten's item size readable bytes.
+ * @pre @p params.ten must not be @c nullptr and hold allocated CPU
+ *      storage.
+ * @pre @p params.value must reference at least the tensor's item size
+ *      readable bytes.
  *
  * @return Status with @c err set to @c novaSuccess on success.
  */
-novaStatus_t fill_cpu_impl(Tensor *ten, data_ptr value);
+novaStatus_t fill_cpu_impl(const FillParams *params);
 
 #ifdef __cplusplus
 }

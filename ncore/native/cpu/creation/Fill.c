@@ -221,8 +221,9 @@ typedef struct {
  * @param dense   Nonzero when the layout guarantees packed elements.
  */
 #define FILL_IMPL(layout, dense)                                               \
-  static inline novaStatus_t fill_##layout##_impl(Tensor *ten,                 \
-                                                  data_ptr value) {            \
+  static inline novaStatus_t fill_##layout##_impl(const FillParams *params) {  \
+    Tensor *ten = params->ten;                                                 \
+    const data_ptr value = params->value;                                      \
     if (ten->dtype.tag == Float8E8M0fnu || ten->dtype.tag == Float4E2M1fn) {   \
       return (novaStatus_t){.err = novaNotImplemented,                         \
                             .message =                                         \
@@ -2740,7 +2741,7 @@ FILL_PICK_VARIANT(strided)
 FILL_IMPL(contiguous, true)
 FILL_IMPL(strided, false)
 
-novaStatus_t fill_cpu_impl(Tensor *ten, data_ptr value) {
-  return is_contiguous(ten) ? fill_contiguous_impl(ten, value)
-                            : fill_strided_impl(ten, value);
+novaStatus_t fill_cpu_impl(const FillParams *params) {
+  return is_contiguous(params->ten) ? fill_contiguous_impl(params)
+                                    : fill_strided_impl(params);
 }
