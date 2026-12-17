@@ -43,7 +43,6 @@
 #include <ncore/core/fp_utils.h>
 #include <ncore/core/status.h>
 #include <ncore/headeronly/macros.h>
-#include <ncore/native/cpu/random/common.h>
 #include <ncore/native/cpu/random/uniform.h>
 #include <ncore/rand/generator.h>
 #include <ncore/tensor.h>
@@ -1782,7 +1781,8 @@ static const UniformVariant *uniform_pick_variant(DType_ dtype) {
 }
 
 /**
- * @brief Fill @p ten with uniform samples drawn from [low, high).
+ * @brief Fill @p params->ten with uniform samples drawn from
+ *        [@p params->low, @p params->high).
  *
  * @details
  * The tensor is filled in place: the storage is neither replaced nor
@@ -1795,16 +1795,16 @@ static const UniformVariant *uniform_pick_variant(DType_ dtype) {
  * A data type without a variant is reported as
  * @c novaDtypeNotSupported.
  *
- * @param[in,out] ten       Destination tensor, filled in place.
- * @param[in]     low       Lower bound of the sampling interval.
- * @param[in]     high      Exclusive upper bound of the sampling interval.
- * @param[in]     generator Private generator, or null for the process
- *                          default.
+ * @param[in] params Destination tensor, sampling interval, and
+ *                   generator handle.
  *
  * @return Status with @c err set to @c novaSuccess on success.
  */
-novaStatus_t uniform_cpu_impl(Tensor *ten, float low, float high,
-                              Generator_ *generator) {
+novaStatus_t uniform_cpu_impl(const UniformParams *params) {
+  Tensor *ten = params->ten;
+  const float low = params->low;
+  const float high = params->high;
+  Generator_ *generator = params->generator;
   if (ten->dtype.tag == Float4E2M1fn || ten->dtype.tag == Float8E8M0fnu) {
     return (novaStatus_t){.err = novaNotImplemented,
                           .message =
