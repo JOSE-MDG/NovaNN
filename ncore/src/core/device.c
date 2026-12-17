@@ -492,19 +492,19 @@ bool is_hip_available() { return is_device_available(HIP_DEVICE, false); }
  */
 novaStatus_t transfer_to(Device_ src, Device_ dst, const void *src_buf,
                          void *dst_buf, size_t bytes, bool non_blocking) {
-  if (device_tag_equal(src, kDeviceCPU) && device_tag_equal(dst, kDeviceCPU)) {
-    novaStatus_t status;
-    status.err = novaInvalidTransfDirection;
-    status.message = "Cannot transfer data between host and host; use "
-                     "memcpy() instead\n";
-    return status;
+  if (src.tag == DeviceCPU && dst.tag == DeviceCPU) {
+    return (novaStatus_t){
+        .err = novaInvalidTransfDirection,
+        .message = "Cannot transfer data between host and host; use "
+                   "memcpy() instead\n",
+    };
   }
   if (src.tag > DeviceMeta || dst.tag > DeviceMeta) {
-    novaStatus_t status;
-    status.err = novaInvalidTransfDirection;
-    status.message = "Cannot transfer data from/to an unknown device; only "
-                     "DeviceCPU/DeviceGPU are supported here.\n";
-    return status;
+    return (novaStatus_t){
+        .err = novaInvalidTransfDirection,
+        .message = "Cannot transfer data from/to an unknown device; only "
+                   "DeviceCPU/DeviceGPU are supported here.\n",
+    };
   }
   if (src.tag != DeviceCPU && src.tag != DeviceGPU) {
     return (novaStatus_t){
