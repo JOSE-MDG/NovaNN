@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include "ncore/repr/repr_options.h"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -308,11 +309,15 @@ public:
    * @see tensor_repr_debug()  Debug representation.
    * @see tensor_repr()        Plain representation.
    */
-  novaStatus_t print(bool debug = true) {
-
+  novaStatus_t print(bool debug = true, const ReprOptions *ops = nullptr) {
+    novaStatus_t st{};
     char *repr = nullptr;
-    const novaStatus_t st = debug ? tensor_repr_debug(&c_tensor, &repr)
-                                  : tensor_repr(&c_tensor, &repr);
+    if (ops != nullptr) {
+      st = tensor_repr_with_options(&c_tensor, ops, &repr);
+    } else {
+      st = debug ? tensor_repr_debug(&c_tensor, &repr)
+                 : tensor_repr(&c_tensor, &repr);
+    }
     if (st.err != novaSuccess || repr == nullptr) {
       std::cout << NCORE_LOG_RED
           "Error" NCORE_LOG_RESET
