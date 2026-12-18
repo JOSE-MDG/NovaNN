@@ -270,8 +270,10 @@ inline double gemmWaveEfficiency(uint64_t n, uint64_t waveSize) noexcept {
  * the SMs switch to a persistent work queue sized to one resident wave
  * when occupancy is known. A forced StreamK schedule takes the same
  * fixed grid with fractional K assignment left to the kernel. A
- * tuning-table hit overrides tiles and splits and takes the persistent
- * schedule. Pipeline stages consume shared memory, warp roles cap the
+ * tuning-table hit overrides tiles and stages and takes the persistent
+ * schedule, but caller requests win: an explicit NoSplit keeps a single K
+ * pass and BlockPerTile keeps the block-per-tile grid. Pipeline stages
+ * consume shared memory, warp roles cap the
  * thread budget, and the matrix layouts orient the output tile. Traversal
  * and the selected tiles travel with the plan for kernel selection.
  */
@@ -303,8 +305,10 @@ inline GemmPlan resolveGemmFullPlan(const GemmParams &p) noexcept {
     tileN = hit->tileN;
     tileK = hit->tileK != 0 ? hit->tileK : tileK;
     stages = hit->stages != 0 ? hit->stages : stages;
-    splits = hit->numSplits != 0 ? hit->numSplits : splits;
-    persistent = true;
+    if (p.splitK != SplitK::NoSplit) {
+      splits = hit->numSplits != 0 ? hit->numSplits : splits;
+    }
+    persistent = p.schedule != CtaSchedule::BlockPerTile;
   }
   if (!p.aRowMajor) {
     std::swap(tileM, tileN);
@@ -351,15 +355,18 @@ inline GemmPlan resolveGemmFullPlan(const GemmParams &p) noexcept {
         }
         splits = bestS;
       }
-      if (p.splitK == SplitK::SplitK && splits < 2) {
-        splits = 2;
-      }
     }
     if ((p.schedule == CtaSchedule::Persistent ||
          (p.schedule == CtaSchedule::Auto && sm != 0 && tiles > sm * 8U)) &&
         p.schedule != CtaSchedule::BlockPerTile) {
       persistent = true;
     }
+  }
+  // An explicit SplitK request wins on every path, table hit included: the
+  // force used to live only in the analytic branch, so a tuning-table hit
+  // with numSplits = 0 silently ignored it. NoSplit keeps a single pass.
+  if (p.splitK == SplitK::SplitK && splits < 2) {
+    splits = 2;
   }
   const bool fixedGrid = persistent || p.schedule == CtaSchedule::StreamK;
   const uint64_t fixedBlocks =

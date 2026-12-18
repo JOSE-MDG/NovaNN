@@ -55,7 +55,6 @@ if(TEST_SOURCES)
             PRIVATE ${CMAKE_SOURCE_DIR}/ncore
             PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native
             PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native/cuda
-            PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native/cuda/memory
         )
         nova_configure_cuda_kernels_target(ncore_engine_stream_cuda_kernels_obj)
         target_link_libraries(ncore_engine_stream_tests
@@ -78,7 +77,6 @@ if(TEST_SOURCES)
             PRIVATE ${CMAKE_SOURCE_DIR}/ncore
             PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native
             PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native/hip
-            PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native/hip/memory
         )
         nova_configure_hip_kernels_target(ncore_engine_stream_hip_kernels_obj)
         target_link_libraries(ncore_engine_stream_tests

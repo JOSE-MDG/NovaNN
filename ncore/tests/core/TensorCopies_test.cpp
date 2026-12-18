@@ -223,7 +223,7 @@ TEST(TensorCopies, LargeHostPayloadCopiesAllBytes) {
   TensorCXX src({kCount}, kUnSigned8, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor sv = src.getCTensor();
-  const LayoutWork work = make_layout_work(&sv, true);
+  const LayoutWork work = make_layout_work(&sv);
   EXPECT_TRUE(decide_layout(&work, kThreads).go)
       << "the parallel copy branch must be taken";
   EXPECT_EQ(fillTensor(sv).err, novaSuccess);

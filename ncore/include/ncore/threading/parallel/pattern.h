@@ -91,7 +91,6 @@ typedef struct {
   size_t item_size;    ///< Bytes per storage unit.
   size_t packing;      ///< Unpacked elements per unit, 1 when N/A.
   bool heavy;          ///< True when unpack or dequant inflates cost.
-  bool is_dense;       ///< True when the move is a plain copy.
   bool valid;          ///< Structural checks passed (see helpers.h).
 } LayoutWork;
 

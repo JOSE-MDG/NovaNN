@@ -100,8 +100,8 @@ Engine stream (non-negotiable):
   launch, hides the null-stream drop, and makes the gates meaningless.
 
 Memory:
-- Buffers come from the Rust-managed allocator (`ncore_memory` via the
-  `memorycsrc` bridge: reserve/release/resize/empty_cache). Kernels never
+- Buffers come from the Rust-managed allocator (`ncore_memory` device
+  backend: reserve/release/resize/empty_cache). Kernels never
   call `cudaMalloc`/`hipMalloc` directly. Every buffer remembers the
   stream its allocation ran on; releasing or resizing it on a different
   stream is rejected (crossing streams requires an explicit event

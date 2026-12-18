@@ -29,8 +29,7 @@
  *
  * The reduced-precision formats snap the interval to the values they
  * can hold before the sampling starts, so rounding a sample into the
- * format cannot escape the requested range. Packed formats draw two raw
- * words per storage byte and write one byte per pair.
+ * format cannot escape the requested range.
  */
 
 #include <math.h>
@@ -44,7 +43,6 @@
 #include <ncore/core/fp_utils.h>
 #include <ncore/core/status.h>
 #include <ncore/headeronly/macros.h>
-#include <ncore/native/cpu/random/common.h>
 #include <ncore/native/cpu/random/uniform.h>
 #include <ncore/rand/generator.h>
 #include <ncore/tensor.h>
@@ -66,12 +64,6 @@
  * @brief Magnitude mask of the 8-bit floating point formats.
  */
 #define UNIFORM_GRID_MASK_8 0x7FU
-
-/**
- * @def UNIFORM_GRID_MASK_4
- * @brief Magnitude mask of the 4-bit floating point format.
- */
-#define UNIFORM_GRID_MASK_4 0x07U
 
 /**
  * @def UNIFORM_FP16_MAX_FINITE
@@ -96,12 +88,6 @@
  * @brief Largest finite float8_e5m2 magnitude pattern.
  */
 #define UNIFORM_FP8E5M2_MAX_FINITE 0x7BU
-
-/**
- * @def UNIFORM_FP4E2M1_MAX_FINITE
- * @brief Largest finite float4_e2m1fn_x2 magnitude pattern.
- */
-#define UNIFORM_FP4E2M1_MAX_FINITE 0x07U
 
 /**
  * @def UNIFORM_CHUNK_U32
@@ -150,18 +136,9 @@
 #define UNIFORM_PARALLEL_FLOOR_FP8 (1U << 17)
 
 /**
- * @def UNIFORM_PARALLEL_FLOOR_FP4
- * @brief Storage units below which a packed-nibble fill stays serial.
- *
- * @details
- * The fp4 map is the costliest scalar map in the file. Measured on
- * Zen 4, the split breaks even at the floor and wins 1.9x at twice
- * the floor.
- */
-#define UNIFORM_PARALLEL_FLOOR_FP4 (1U << 15)
-
-/**
  * @brief Unit-interval sample built from a raw 32-bit draw.
+ *
+ * @param[in] raw Drawn word to map into the unit interval.
  *
  * @return A value strictly inside (0, 1) at mantissa resolution.
  */
@@ -172,13 +149,19 @@ static inline float uniform_unit_f32(uint32_t raw) {
 /**
  * @brief Unit-interval sample built from a raw 64-bit draw.
  *
+ * @param[in] raw Drawn word to map into the unit interval.
+ *
  * @return A value strictly inside (0, 1) at mantissa resolution.
  */
 static inline double uniform_unit_f64(uint64_t raw) {
   return (double)((raw >> 11) | 1ULL) * 0x1p-53;
 }
 
-/// @brief Status describing a successful call.
+/**
+ * @brief Status describing a successful call.
+ *
+ * @return Status with @c err set to @c novaSuccess.
+ */
 static inline novaStatus_t uniform_ok() {
   return (novaStatus_t){.err = novaSuccess,
                         .message = nova_get_error_msg(novaSuccess, nullptr)};
@@ -261,6 +244,8 @@ static uint16_t uniform_grid_next_down(uint16_t bits, uint16_t mask,
  * so it is read back as one. The format does not share its layout
  * with float32, so no shift is involved.
  *
+ * @param[in] bits Raw pattern to decode.
+ *
  * @return The value the pattern encodes.
  */
 static float uniform_fp16_value(uint16_t bits) {
@@ -271,6 +256,8 @@ static float uniform_fp16_value(uint16_t bits) {
 
 /**
  * @brief Raw pattern a value takes in float16.
+ *
+ * @param[in] value Value to encode.
  *
  * @return The raw pattern, rounded to nearest even.
  */
@@ -285,6 +272,8 @@ static uint16_t uniform_fp16_pattern(float value) {
  * The raw pattern is the object representation of the bfloat16 value,
  * so it is read back as one.
  *
+ * @param[in] bits Raw pattern to decode.
+ *
  * @return The value the pattern encodes.
  */
 static float uniform_bf16_value(uint16_t bits) {
@@ -296,6 +285,8 @@ static float uniform_bf16_value(uint16_t bits) {
 /**
  * @brief Raw pattern a value takes in bfloat16.
  *
+ * @param[in] value Value to encode.
+ *
  * @return The raw pattern, rounded to nearest even.
  */
 static uint16_t uniform_bf16_pattern(float value) {
@@ -304,6 +295,8 @@ static uint16_t uniform_bf16_pattern(float value) {
 
 /**
  * @brief Value carried by a float8_e4m3fn raw pattern.
+ *
+ * @param[in] bits Raw pattern to decode.
  *
  * @return The value the pattern encodes.
  */
@@ -317,6 +310,8 @@ static float uniform_fp8e4m3_value(uint16_t bits) {
 /**
  * @brief Raw pattern a value takes in float8_e4m3fn.
  *
+ * @param[in] value Value to encode.
+ *
  * @return The raw pattern, rounded to nearest even.
  */
 static uint16_t uniform_fp8e4m3_pattern(float value) {
@@ -325,6 +320,8 @@ static uint16_t uniform_fp8e4m3_pattern(float value) {
 
 /**
  * @brief Value carried by a float8_e5m2 raw pattern.
+ *
+ * @param[in] bits Raw pattern to decode.
  *
  * @return The value the pattern encodes.
  */
@@ -338,37 +335,12 @@ static float uniform_fp8e5m2_value(uint16_t bits) {
 /**
  * @brief Raw pattern a value takes in float8_e5m2.
  *
+ * @param[in] value Value to encode.
+ *
  * @return The raw pattern, rounded to nearest even.
  */
 static uint16_t uniform_fp8e5m2_pattern(float value) {
   return fp8e5m2_from_float(value);
-}
-
-/**
- * @brief Value carried by a float4_e2m1fn_x2 raw pattern.
- *
- * @details
- * The format has a single nibble per value, so the pattern is duplicated
- * into both lanes of a pair byte and the low lane is decoded.
- *
- * @return The value the pattern encodes.
- */
-static float uniform_fp4e2m1_value(uint16_t bits) {
-  const uint8_t nibble = (uint8_t)(bits & 0x0FU);
-  const float4_e2m1fn_x2 pair = (float4_e2m1fn_x2)((nibble << 4) | nibble);
-  float lo = 0.0f;
-  float hi = 0.0f;
-  fp4e2m1x2_to_floats(pair, &lo, &hi);
-  return lo;
-}
-
-/**
- * @brief Raw pattern a value takes in float4_e2m1fn_x2.
- *
- * @return The raw pattern, rounded to nearest even.
- */
-static uint16_t uniform_fp4e2m1_pattern(float value) {
-  return (uint16_t)(fp4e2m1x2_from_floats(value, value) & 0x0FU);
 }
 
 /**
@@ -891,6 +863,114 @@ static void uniform_run_u64(void *out, size_t units, const UniformPlanU64 *plan,
   }
 }
 
+/**
+ * @def UNIFORM_MAP_U32(name, dst_type, convert_expr)
+ * @brief Define one scalar 32-bit uniform map.
+ *
+ * @details
+ * The loop is the portable shape shared by every 32-bit scalar map:
+ * draw the unit sample, fuse the span in, convert, store. Only the
+ * destination type and the conversion expression differ per format.
+ *
+ * @param name          Map function name.
+ * @param dst_type      Destination element type.
+ * @param convert_expr  Sample expression for element @c i.
+ */
+#define UNIFORM_MAP_U32(name, dst_type, convert_expr)                          \
+  static void *name(const uint32_t *raw, void *out, size_t units, float base,  \
+                    float span) {                                              \
+    dst_type *dst = out;                                                       \
+    for (size_t i = 0; i < units; ++i) {                                       \
+      dst[i] = convert_expr;                                                   \
+    }                                                                          \
+    return dst + units;                                                        \
+  }
+
+/**
+ * @def UNIFORM_IMPL_U32(name, target, member, range_call, range_msg, \
+ *                       map_fn, raw_words, out_type, floor)
+ * @brief Define one 32-bit-sourced uniform variant.
+ *
+ * @details
+ * Every variant shares one skeleton: succeed on an empty fill, resolve
+ * the sampling interval or fail with the format message, then run the
+ * chunked draw with its static plan. @p target is empty for portable
+ * variants and carries the @c [[gnu::target(... )]] attribute for SIMD
+ * ones.
+ *
+ * @param name          Entrypoint name matching its declaration.
+ * @param target        Target attribute text, empty when portable.
+ * @param member        Destination member of the tensor data union.
+ * @param range_call    Interval resolver call yielding @c bool.
+ * @param range_msg     Error message when the interval cannot be held.
+ * @param map_fn        Chunk map of the variant.
+ * @param raw_words     Raw words consumed by one destination unit.
+ * @param out_type      Destination unit type, for its byte size.
+ * @param floor         Xoshiro units below which the fill stays serial.
+ */
+#define UNIFORM_IMPL_U32(name, target, member, range_call, range_msg, map_fn,  \
+                         raw_words, out_type, floor)                           \
+  target void name(Tensor *ten, float low, float high, Generator_ *generator,  \
+                   novaStatus_t *st) {                                         \
+    const size_t n = ten->size;                                                \
+    if (n == 0U) {                                                             \
+      *st = uniform_ok();                                                      \
+      return;                                                                  \
+    }                                                                          \
+    float base = 0.0f;                                                         \
+    float span = 0.0f;                                                         \
+    if (!(range_call)) {                                                       \
+      *st = (novaStatus_t){.err = novaInvalidValue, .message = (range_msg)};   \
+      return;                                                                  \
+    }                                                                          \
+    static const UniformPlanU32 plan = {                                       \
+        .map = (map_fn),                                                       \
+        .raw_per_unit = (raw_words),                                           \
+        .out_bytes = sizeof(out_type),                                         \
+        .parallel_floor = (floor),                                             \
+    };                                                                         \
+    uniform_run_u32(ten->data.member, n, &plan, base, span, generator, st);    \
+  }
+
+/**
+ * @def UNIFORM_IMPL_U64(name, target, member, range_call, range_msg, \
+ *                       map_fn, out_type, floor)
+ * @brief Define one 64-bit-sourced uniform variant.
+ *
+ * @copydetails UNIFORM_IMPL_U32()
+ *
+ * @param name       Entrypoint name matching its declaration.
+ * @param target     Target attribute text, empty when portable.
+ * @param member     Destination member of the tensor data union.
+ * @param range_call Interval resolver call yielding @c bool.
+ * @param range_msg  Error message when the interval cannot be held.
+ * @param map_fn     Chunk map of the variant.
+ * @param out_type   Destination sample type, for its byte size.
+ * @param floor      Xoshiro units below which the fill stays serial.
+ */
+#define UNIFORM_IMPL_U64(name, target, member, range_call, range_msg, map_fn,  \
+                         out_type, floor)                                      \
+  target void name(Tensor *ten, float low, float high, Generator_ *generator,  \
+                   novaStatus_t *st) {                                         \
+    const size_t n = ten->size;                                                \
+    if (n == 0U) {                                                             \
+      *st = uniform_ok();                                                      \
+      return;                                                                  \
+    }                                                                          \
+    double base = 0.0;                                                         \
+    double span = 0.0;                                                         \
+    if (!(range_call)) {                                                       \
+      *st = (novaStatus_t){.err = novaInvalidValue, .message = (range_msg)};   \
+      return;                                                                  \
+    }                                                                          \
+    static const UniformPlanU64 plan = {                                       \
+        .map = (map_fn),                                                       \
+        .out_bytes = sizeof(out_type),                                         \
+        .parallel_floor = (floor),                                             \
+    };                                                                         \
+    uniform_run_u64(ten->data.member, n, &plan, base, span, generator, st);    \
+  }
+
 /* =========================================================================
  * Scalar maps
  * ========================================================================= */
@@ -898,19 +978,25 @@ static void uniform_run_u64(void *out, size_t units, const UniformPlanU64 *plan,
 /**
  * @brief Map raw words into float32 samples using portable code.
  *
+ * @param[in]  raw   Drawn words to map.
+ * @param[out] out   Destination storage.
+ * @param[in]  units Destination samples to produce.
+ * @param[in]  base  Lower end of the sampling interval.
+ * @param[in]  span  Width of the sampling interval.
+ *
  * @return The destination pointer advanced past @p units samples.
  */
-static void *uniform_map_f32_scalar(const uint32_t *raw, void *out,
-                                    size_t units, float base, float span) {
-  float *dst = out;
-  for (size_t i = 0; i < units; ++i) {
-    dst[i] = fmaf(uniform_unit_f32(raw[i]), span, base);
-  }
-  return dst + units;
-}
+UNIFORM_MAP_U32(uniform_map_f32_scalar, float,
+                fmaf(uniform_unit_f32(raw[i]), span, base))
 
 /**
  * @brief Map raw words into float64 samples using portable code.
+ *
+ * @param[in]  raw   Drawn words to map.
+ * @param[out] out   Destination storage.
+ * @param[in]  units Destination samples to produce.
+ * @param[in]  base  Lower end of the sampling interval.
+ * @param[in]  span  Width of the sampling interval.
  *
  * @return The destination pointer advanced past @p units samples.
  */
@@ -926,78 +1012,59 @@ static void *uniform_map_f64_scalar(const uint64_t *raw, void *out,
 /**
  * @brief Map raw words into float16 samples using portable code.
  *
+ * @param[in]  raw   Drawn words to map.
+ * @param[out] out   Destination storage.
+ * @param[in]  units Destination samples to produce.
+ * @param[in]  base  Lower end of the sampling interval.
+ * @param[in]  span  Width of the sampling interval.
+ *
  * @return The destination pointer advanced past @p units samples.
  */
-static void *uniform_map_fp16_scalar(const uint32_t *raw, void *out,
-                                     size_t units, float base, float span) {
-  float16 *dst = out;
-  for (size_t i = 0; i < units; ++i) {
-    dst[i] = fp16_from_float(fmaf(uniform_unit_f32(raw[i]), span, base));
-  }
-  return dst + units;
-}
+UNIFORM_MAP_U32(uniform_map_fp16_scalar, float16,
+                fp16_from_float(fmaf(uniform_unit_f32(raw[i]), span, base)))
 
 /**
  * @brief Map raw words into bfloat16 samples using portable code.
  *
+ * @param[in]  raw   Drawn words to map.
+ * @param[out] out   Destination storage.
+ * @param[in]  units Destination samples to produce.
+ * @param[in]  base  Lower end of the sampling interval.
+ * @param[in]  span  Width of the sampling interval.
+ *
  * @return The destination pointer advanced past @p units samples.
  */
-static void *uniform_map_bf16_scalar(const uint32_t *raw, void *out,
-                                     size_t units, float base, float span) {
-  bfloat16 *dst = out;
-  for (size_t i = 0; i < units; ++i) {
-    dst[i] = bf16_from_float(fmaf(uniform_unit_f32(raw[i]), span, base));
-  }
-  return dst + units;
-}
+UNIFORM_MAP_U32(uniform_map_bf16_scalar, bfloat16,
+                bf16_from_float(fmaf(uniform_unit_f32(raw[i]), span, base)))
 
 /**
  * @brief Map raw words into float8_e4m3fn samples using portable code.
  *
+ * @param[in]  raw   Drawn words to map.
+ * @param[out] out   Destination storage.
+ * @param[in]  units Destination samples to produce.
+ * @param[in]  base  Lower end of the sampling interval.
+ * @param[in]  span  Width of the sampling interval.
+ *
  * @return The destination pointer advanced past @p units samples.
  */
-static void *uniform_map_fp8e4m3_scalar(const uint32_t *raw, void *out,
-                                        size_t units, float base, float span) {
-  float8_e4m3fn *dst = out;
-  for (size_t i = 0; i < units; ++i) {
-    dst[i] = fp8e4m3fn_from_float(fmaf(uniform_unit_f32(raw[i]), span, base));
-  }
-  return dst + units;
-}
+UNIFORM_MAP_U32(uniform_map_fp8e4m3_scalar, float8_e4m3fn,
+                fp8e4m3fn_from_float(fmaf(uniform_unit_f32(raw[i]), span,
+                                          base)))
 
 /**
  * @brief Map raw words into float8_e5m2 samples using portable code.
  *
+ * @param[in]  raw   Drawn words to map.
+ * @param[out] out   Destination storage.
+ * @param[in]  units Destination samples to produce.
+ * @param[in]  base  Lower end of the sampling interval.
+ * @param[in]  span  Width of the sampling interval.
+ *
  * @return The destination pointer advanced past @p units samples.
  */
-static void *uniform_map_fp8e5m2_scalar(const uint32_t *raw, void *out,
-                                        size_t units, float base, float span) {
-  float8_e5m2 *dst = out;
-  for (size_t i = 0; i < units; ++i) {
-    dst[i] = fp8e5m2_from_float(fmaf(uniform_unit_f32(raw[i]), span, base));
-  }
-  return dst + units;
-}
-
-/**
- * @brief Map raw word pairs into float4_e2m1fn_x2 storage bytes.
- *
- * @details
- * One destination unit is one storage byte holding two samples, so the
- * map consumes two raw words per unit.
- *
- * @return The destination pointer advanced past @p units bytes.
- */
-static void *uniform_map_fp4e2m1_scalar(const uint32_t *raw, void *out,
-                                        size_t units, float base, float span) {
-  float4_e2m1fn_x2 *dst = out;
-  for (size_t i = 0; i < units; ++i) {
-    const float lo = fmaf(uniform_unit_f32(raw[2U * i]), span, base);
-    const float hi = fmaf(uniform_unit_f32(raw[(2U * i) + 1U]), span, base);
-    dst[i] = fp4e2m1x2_from_floats(lo, hi);
-  }
-  return dst + units;
-}
+UNIFORM_MAP_U32(uniform_map_fp8e5m2_scalar, float8_e5m2,
+                fp8e5m2_from_float(fmaf(uniform_unit_f32(raw[i]), span, base)))
 
 /* =========================================================================
  * Scalar variants
@@ -1010,210 +1077,117 @@ static void *uniform_map_fp4e2m1_scalar(const uint32_t *raw, void *out,
  * @param[in]  low        Lower bound of the sampling interval.
  * @param[in]  high       Exclusive upper bound of the sampling interval.
  * @param[in]  generator  Private generator, or null for the default.
- * @param[out] st         Caller-owned status. Must not be @c nullptr.
+ * @param[out] st         Caller-owned status.
+ *
+ * @pre @p st must not be @c nullptr.
  */
-void uniform_cpu_impl_f32_scalar(Tensor *ten, float low, float high,
-                                 Generator_ *generator, novaStatus_t *st) {
-  const size_t n = ten->size;
-  if (n == 0U) {
-    *st = uniform_ok();
-    return;
-  }
-
-  float base = 0.0f;
-  float span = 0.0f;
-  if (!uniform_range_f32(low, high, &base, &span)) {
-    *st = (novaStatus_t){.err = novaInvalidValue,
-                         .message = "The interval does not fit float32. Use "
-                                    "bounds float32 can hold.\n"};
-    return;
-  }
-  static const UniformPlanU32 plan = {
-      .map = uniform_map_f32_scalar,
-      .raw_per_unit = 1U,
-      .out_bytes = sizeof(float),
-      .parallel_floor = UNIFORM_PARALLEL_FLOOR_CHEAP_MAP,
-  };
-  uniform_run_u32(ten->data.f32, n, &plan, base, span, generator, st);
-}
-
-/// @brief Fill @p ten with uniform float64 samples using portable code.
-void uniform_cpu_impl_f64_scalar(Tensor *ten, float low, float high,
-                                 Generator_ *generator, novaStatus_t *st) {
-  const size_t n = ten->size;
-  if (n == 0U) {
-    *st = uniform_ok();
-    return;
-  }
-
-  double base = 0.0;
-  double span = 0.0;
-  if (!uniform_range_f64(low, high, &base, &span)) {
-    *st = (novaStatus_t){.err = novaInvalidValue,
-                         .message = "The interval does not fit float64. Use "
-                                    "bounds float64 can hold.\n"};
-    return;
-  }
-  static const UniformPlanU64 plan = {
-      .map = uniform_map_f64_scalar,
-      .out_bytes = sizeof(double),
-      .parallel_floor = UNIFORM_PARALLEL_FLOOR_F64,
-  };
-  uniform_run_u64(ten->data.f64, n, &plan, base, span, generator, st);
-}
-
-/// @brief Fill @p ten with uniform float16 samples using portable code.
-void uniform_cpu_impl_fp16_scalar(Tensor *ten, float low, float high,
-                                  Generator_ *generator, novaStatus_t *st) {
-  const size_t n = ten->size;
-  if (n == 0U) {
-    *st = uniform_ok();
-    return;
-  }
-
-  float base = 0.0f;
-  float span = 0.0f;
-  if (!uniform_range_narrow(low, high, uniform_fp16_value, uniform_fp16_pattern,
-                            UNIFORM_GRID_MASK_16, UNIFORM_FP16_MAX_FINITE,
-                            &base, &span)) {
-    *st =
-        (novaStatus_t){.err = novaInvalidValue,
-                       .message = "The interval does not fit the float16 "
-                                  "format. Use bounds the format can hold.\n"};
-    return;
-  }
-  static const UniformPlanU32 plan = {
-      .map = uniform_map_fp16_scalar,
-      .raw_per_unit = 1U,
-      .out_bytes = sizeof(float16),
-      .parallel_floor = UNIFORM_PARALLEL_FLOOR_CHEAP_MAP,
-  };
-  uniform_run_u32(ten->data.half, n, &plan, base, span, generator, st);
-}
-
-/// @brief Fill @p ten with uniform bfloat16 samples using portable code.
-void uniform_cpu_impl_bf16_scalar(Tensor *ten, float low, float high,
-                                  Generator_ *generator, novaStatus_t *st) {
-  const size_t n = ten->size;
-  if (n == 0U) {
-    *st = uniform_ok();
-    return;
-  }
-
-  float base = 0.0f;
-  float span = 0.0f;
-  if (!uniform_range_narrow(low, high, uniform_bf16_value, uniform_bf16_pattern,
-                            UNIFORM_GRID_MASK_16, UNIFORM_BF16_MAX_FINITE,
-                            &base, &span)) {
-    *st =
-        (novaStatus_t){.err = novaInvalidValue,
-                       .message = "The interval does not fit the bfloat16 "
-                                  "format. Use bounds the format can hold.\n"};
-    return;
-  }
-  static const UniformPlanU32 plan = {
-      .map = uniform_map_bf16_scalar,
-      .raw_per_unit = 1U,
-      .out_bytes = sizeof(bfloat16),
-      .parallel_floor = UNIFORM_PARALLEL_FLOOR_CHEAP_MAP,
-  };
-  uniform_run_u32(ten->data.bf16, n, &plan, base, span, generator, st);
-}
-
-/// @brief Fill @p ten with uniform float8_e4m3fn samples using portable code.
-void uniform_cpu_impl_fp8e4m3_scalar(Tensor *ten, float low, float high,
-                                     Generator_ *generator, novaStatus_t *st) {
-  const size_t n = ten->size;
-  if (n == 0U) {
-    *st = uniform_ok();
-    return;
-  }
-
-  float base = 0.0f;
-  float span = 0.0f;
-  if (!uniform_range_narrow(low, high, uniform_fp8e4m3_value,
-                            uniform_fp8e4m3_pattern, UNIFORM_GRID_MASK_8,
-                            UNIFORM_FP8E4M3_MAX_FINITE, &base, &span)) {
-    *st = (novaStatus_t){.err = novaInvalidValue,
-                         .message = "The interval does not fit the "
-                                    "float8_e4m3fn format. Use bounds the "
-                                    "format can hold.\n"};
-    return;
-  }
-  static const UniformPlanU32 plan = {
-      .map = uniform_map_fp8e4m3_scalar,
-      .raw_per_unit = 1U,
-      .out_bytes = sizeof(float8_e4m3fn),
-      .parallel_floor = UNIFORM_PARALLEL_FLOOR_FP8,
-  };
-  uniform_run_u32(ten->data.fp8e4m3fn, n, &plan, base, span, generator, st);
-}
-
-/// @brief Fill @p ten with uniform float8_e5m2 samples using portable code.
-void uniform_cpu_impl_fp8e5m2_scalar(Tensor *ten, float low, float high,
-                                     Generator_ *generator, novaStatus_t *st) {
-  const size_t n = ten->size;
-  if (n == 0U) {
-    *st = uniform_ok();
-    return;
-  }
-
-  float base = 0.0f;
-  float span = 0.0f;
-  if (!uniform_range_narrow(low, high, uniform_fp8e5m2_value,
-                            uniform_fp8e5m2_pattern, UNIFORM_GRID_MASK_8,
-                            UNIFORM_FP8E5M2_MAX_FINITE, &base, &span)) {
-    *st = (novaStatus_t){.err = novaInvalidValue,
-                         .message = "The interval does not fit the "
-                                    "float8_e5m2 format. Use bounds the "
-                                    "format can hold.\n"};
-    return;
-  }
-  static const UniformPlanU32 plan = {
-      .map = uniform_map_fp8e5m2_scalar,
-      .raw_per_unit = 1U,
-      .out_bytes = sizeof(float8_e5m2),
-      .parallel_floor = UNIFORM_PARALLEL_FLOOR_FP8,
-  };
-  uniform_run_u32(ten->data.fp8e5m2, n, &plan, base, span, generator, st);
-}
+UNIFORM_IMPL_U32(uniform_cpu_impl_f32_scalar, , f32,
+                 (uniform_range_f32(low, high, &base, &span)),
+                 "The interval does not fit float32. Use "
+                 "bounds float32 can hold.\n",
+                 uniform_map_f32_scalar, 1U, float,
+                 UNIFORM_PARALLEL_FLOOR_CHEAP_MAP)
 
 /**
- * @brief Fill @p ten with uniform float4_e2m1fn_x2 samples using portable
- *        code.
+ * @brief Fill @p ten with uniform float64 samples using portable code.
  *
- * @details
- * Two logical samples share each storage byte, so one destination unit is
- * one byte and consumes two raw words.
+ * @param[in]  ten        Destination tensor, filled in place.
+ * @param[in]  low        Lower bound of the sampling interval.
+ * @param[in]  high       Exclusive upper bound of the sampling interval.
+ * @param[in]  generator  Private generator, or null for the default.
+ * @param[out] st         Caller-owned status.
+ *
+ * @pre @p st must not be @c nullptr.
  */
-void uniform_cpu_impl_fp4e2m1_scalar(Tensor *ten, float low, float high,
-                                     Generator_ *generator, novaStatus_t *st) {
-  const size_t units = ten->size;
-  if (units == 0U) {
-    *st = uniform_ok();
-    return;
-  }
+UNIFORM_IMPL_U64(uniform_cpu_impl_f64_scalar, , f64,
+                 (uniform_range_f64(low, high, &base, &span)),
+                 "The interval does not fit float64. Use "
+                 "bounds float64 can hold.\n",
+                 uniform_map_f64_scalar, double, UNIFORM_PARALLEL_FLOOR_F64)
 
-  float base = 0.0f;
-  float span = 0.0f;
-  if (!uniform_range_narrow(low, high, uniform_fp4e2m1_value,
-                            uniform_fp4e2m1_pattern, UNIFORM_GRID_MASK_4,
-                            UNIFORM_FP4E2M1_MAX_FINITE, &base, &span)) {
-    *st = (novaStatus_t){.err = novaInvalidValue,
-                         .message = "The interval does not fit the "
-                                    "float4_e2m1fn_x2 format. Use bounds the "
-                                    "format can hold.\n"};
-    return;
-  }
-  static const UniformPlanU32 plan = {
-      .map = uniform_map_fp4e2m1_scalar,
-      .raw_per_unit = 2U,
-      .out_bytes = sizeof(float4_e2m1fn_x2),
-      .parallel_floor = UNIFORM_PARALLEL_FLOOR_FP4,
-  };
-  uniform_run_u32(ten->data.fp4e2m1fn_x2, units, &plan, base, span, generator,
-                  st);
-}
+/**
+ * @brief Fill @p ten with uniform float16 samples using portable code.
+ *
+ * @param[in]  ten        Destination tensor, filled in place.
+ * @param[in]  low        Lower bound of the sampling interval.
+ * @param[in]  high       Exclusive upper bound of the sampling interval.
+ * @param[in]  generator  Private generator, or null for the default.
+ * @param[out] st         Caller-owned status.
+ *
+ * @pre @p st must not be @c nullptr.
+ */
+UNIFORM_IMPL_U32(uniform_cpu_impl_fp16_scalar, , half,
+                 (uniform_range_narrow(low, high, uniform_fp16_value,
+                                       uniform_fp16_pattern,
+                                       UNIFORM_GRID_MASK_16,
+                                       UNIFORM_FP16_MAX_FINITE, &base, &span)),
+                 "The interval does not fit the float16 "
+                 "format. Use bounds the format can hold.\n",
+                 uniform_map_fp16_scalar, 1U, float16,
+                 UNIFORM_PARALLEL_FLOOR_CHEAP_MAP)
+
+/**
+ * @brief Fill @p ten with uniform bfloat16 samples using portable code.
+ *
+ * @param[in]  ten        Destination tensor, filled in place.
+ * @param[in]  low        Lower bound of the sampling interval.
+ * @param[in]  high       Exclusive upper bound of the sampling interval.
+ * @param[in]  generator  Private generator, or null for the default.
+ * @param[out] st         Caller-owned status.
+ *
+ * @pre @p st must not be @c nullptr.
+ */
+UNIFORM_IMPL_U32(uniform_cpu_impl_bf16_scalar, , bf16,
+                 (uniform_range_narrow(low, high, uniform_bf16_value,
+                                       uniform_bf16_pattern,
+                                       UNIFORM_GRID_MASK_16,
+                                       UNIFORM_BF16_MAX_FINITE, &base, &span)),
+                 "The interval does not fit the bfloat16 "
+                 "format. Use bounds the format can hold.\n",
+                 uniform_map_bf16_scalar, 1U, bfloat16,
+                 UNIFORM_PARALLEL_FLOOR_CHEAP_MAP)
+
+/**
+ * @brief Fill @p ten with uniform float8_e4m3fn samples using portable code.
+ *
+ * @param[in]  ten        Destination tensor, filled in place.
+ * @param[in]  low        Lower bound of the sampling interval.
+ * @param[in]  high       Exclusive upper bound of the sampling interval.
+ * @param[in]  generator  Private generator, or null for the default.
+ * @param[out] st         Caller-owned status.
+ *
+ * @pre @p st must not be @c nullptr.
+ */
+UNIFORM_IMPL_U32(
+    uniform_cpu_impl_fp8e4m3_scalar, , fp8e4m3fn,
+    (uniform_range_narrow(low, high, uniform_fp8e4m3_value,
+                          uniform_fp8e4m3_pattern, UNIFORM_GRID_MASK_8,
+                          UNIFORM_FP8E4M3_MAX_FINITE, &base, &span)),
+    "The interval does not fit the "
+    "float8_e4m3fn format. Use bounds the "
+    "format can hold.\n",
+    uniform_map_fp8e4m3_scalar, 1U, float8_e4m3fn, UNIFORM_PARALLEL_FLOOR_FP8)
+
+/**
+ * @brief Fill @p ten with uniform float8_e5m2 samples using portable code.
+ *
+ * @param[in]  ten        Destination tensor, filled in place.
+ * @param[in]  low        Lower bound of the sampling interval.
+ * @param[in]  high       Exclusive upper bound of the sampling interval.
+ * @param[in]  generator  Private generator, or null for the default.
+ * @param[out] st         Caller-owned status.
+ *
+ * @pre @p st must not be @c nullptr.
+ */
+UNIFORM_IMPL_U32(
+    uniform_cpu_impl_fp8e5m2_scalar, , fp8e5m2,
+    (uniform_range_narrow(low, high, uniform_fp8e5m2_value,
+                          uniform_fp8e5m2_pattern, UNIFORM_GRID_MASK_8,
+                          UNIFORM_FP8E5M2_MAX_FINITE, &base, &span)),
+    "The interval does not fit the "
+    "float8_e5m2 format. Use bounds the "
+    "format can hold.\n",
+    uniform_map_fp8e5m2_scalar, 1U, float8_e5m2, UNIFORM_PARALLEL_FLOOR_FP8)
 
 /* =========================================================================
  * SIMD maps and variants
@@ -1519,252 +1493,178 @@ uniform_map_bf16_avx_avx2_fma(const uint32_t *raw, void *out, size_t units,
  * @brief Fill @p ten with uniform float32 samples using AVX-512.
  *
  * Requires: AVX512F
+ *
+ * @param[in]  ten        Destination tensor, filled in place.
+ * @param[in]  low        Lower bound of the sampling interval.
+ * @param[in]  high       Exclusive upper bound of the sampling interval.
+ * @param[in]  generator  Private generator, or null for the default.
+ * @param[out] st         Caller-owned status.
+ *
+ * @pre @p st must not be @c nullptr.
  */
-[[gnu::target("avx512f")]] void
-uniform_cpu_impl_f32_avx512(Tensor *ten, float low, float high,
-                            Generator_ *generator, novaStatus_t *st) {
-  const size_t n = ten->size;
-  if (n == 0U) {
-    *st = uniform_ok();
-    return;
-  }
-  float base = 0.0f;
-  float span = 0.0f;
-  if (!uniform_range_f32(low, high, &base, &span)) {
-    *st = (novaStatus_t){.err = novaInvalidValue,
-                         .message = "The interval does not fit float32. Use "
-                                    "bounds float32 can hold.\n"};
-    return;
-  }
-  static const UniformPlanU32 plan = {
-      .map = uniform_map_f32_avx512,
-      .raw_per_unit = 1U,
-      .out_bytes = sizeof(float),
-      .parallel_floor = UNIFORM_PARALLEL_FLOOR_CHEAP_MAP,
-  };
-  uniform_run_u32(ten->data.f32, n, &plan, base, span, generator, st);
-}
+UNIFORM_IMPL_U32(uniform_cpu_impl_f32_avx512, [[gnu::target("avx512f")]], f32,
+                 (uniform_range_f32(low, high, &base, &span)),
+                 "The interval does not fit float32. Use "
+                 "bounds float32 can hold.\n",
+                 uniform_map_f32_avx512, 1U, float,
+                 UNIFORM_PARALLEL_FLOOR_CHEAP_MAP)
 
 /**
  * @brief Fill @p ten with uniform float32 samples using AVX/AVX2.
  *
  * Requires: AVX/AVX2, FMA
+ *
+ * @param[in]  ten        Destination tensor, filled in place.
+ * @param[in]  low        Lower bound of the sampling interval.
+ * @param[in]  high       Exclusive upper bound of the sampling interval.
+ * @param[in]  generator  Private generator, or null for the default.
+ * @param[out] st         Caller-owned status.
+ *
+ * @pre @p st must not be @c nullptr.
  */
-[[gnu::target("avx,avx2,fma")]] void
-uniform_cpu_impl_f32_avx_avx2_fma(Tensor *ten, float low, float high,
-                                  Generator_ *generator, novaStatus_t *st) {
-  const size_t n = ten->size;
-  if (n == 0U) {
-    *st = uniform_ok();
-    return;
-  }
-  float base = 0.0f;
-  float span = 0.0f;
-  if (!uniform_range_f32(low, high, &base, &span)) {
-    *st = (novaStatus_t){.err = novaInvalidValue,
-                         .message = "The interval does not fit float32. Use "
-                                    "bounds float32 can hold.\n"};
-    return;
-  }
-  static const UniformPlanU32 plan = {
-      .map = uniform_map_f32_avx_avx2_fma,
-      .raw_per_unit = 1U,
-      .out_bytes = sizeof(float),
-      .parallel_floor = UNIFORM_PARALLEL_FLOOR_CHEAP_MAP,
-  };
-  uniform_run_u32(ten->data.f32, n, &plan, base, span, generator, st);
-}
+UNIFORM_IMPL_U32(uniform_cpu_impl_f32_avx_avx2_fma,
+                 [[gnu::target("avx,avx2,fma")]], f32,
+                 (uniform_range_f32(low, high, &base, &span)),
+                 "The interval does not fit float32. Use "
+                 "bounds float32 can hold.\n",
+                 uniform_map_f32_avx_avx2_fma, 1U, float,
+                 UNIFORM_PARALLEL_FLOOR_CHEAP_MAP)
 
 /**
  * @brief Fill @p ten with uniform float64 samples using AVX-512.
  *
  * Requires: AVX512F, AVX512DQ
+ *
+ * @param[in]  ten        Destination tensor, filled in place.
+ * @param[in]  low        Lower bound of the sampling interval.
+ * @param[in]  high       Exclusive upper bound of the sampling interval.
+ * @param[in]  generator  Private generator, or null for the default.
+ * @param[out] st         Caller-owned status.
+ *
+ * @pre @p st must not be @c nullptr.
  */
-[[gnu::target("avx512f,avx512dq")]] void
-uniform_cpu_impl_f64_avx512dq(Tensor *ten, float low, float high,
-                              Generator_ *generator, novaStatus_t *st) {
-  const size_t n = ten->size;
-  if (n == 0U) {
-    *st = uniform_ok();
-    return;
-  }
-  double base = 0.0;
-  double span = 0.0;
-  if (!uniform_range_f64(low, high, &base, &span)) {
-    *st = (novaStatus_t){.err = novaInvalidValue,
-                         .message = "The interval does not fit float64. Use "
-                                    "bounds float64 can hold.\n"};
-    return;
-  }
-  static const UniformPlanU64 plan = {
-      .map = uniform_map_f64_avx512dq,
-      .out_bytes = sizeof(double),
-      .parallel_floor = UNIFORM_PARALLEL_FLOOR_F64,
-  };
-  uniform_run_u64(ten->data.f64, n, &plan, base, span, generator, st);
-}
+UNIFORM_IMPL_U64(uniform_cpu_impl_f64_avx512dq,
+                 [[gnu::target("avx512f,avx512dq")]], f64,
+                 (uniform_range_f64(low, high, &base, &span)),
+                 "The interval does not fit float64. Use "
+                 "bounds float64 can hold.\n",
+                 uniform_map_f64_avx512dq, double, UNIFORM_PARALLEL_FLOOR_F64)
 
 /**
  * @brief Fill @p ten with uniform float64 samples using AVX/AVX2.
  *
  * Requires: AVX/AVX2, FMA
+ *
+ * @param[in]  ten        Destination tensor, filled in place.
+ * @param[in]  low        Lower bound of the sampling interval.
+ * @param[in]  high       Exclusive upper bound of the sampling interval.
+ * @param[in]  generator  Private generator, or null for the default.
+ * @param[out] st         Caller-owned status.
+ *
+ * @pre @p st must not be @c nullptr.
  */
-[[gnu::target("avx,avx2,fma")]] void
-uniform_cpu_impl_f64_avx_avx2_fma(Tensor *ten, float low, float high,
-                                  Generator_ *generator, novaStatus_t *st) {
-  const size_t n = ten->size;
-  if (n == 0U) {
-    *st = uniform_ok();
-    return;
-  }
-  double base = 0.0;
-  double span = 0.0;
-  if (!uniform_range_f64(low, high, &base, &span)) {
-    *st = (novaStatus_t){.err = novaInvalidValue,
-                         .message = "The interval does not fit float64. Use "
-                                    "bounds float64 can hold.\n"};
-    return;
-  }
-  static const UniformPlanU64 plan = {
-      .map = uniform_map_f64_avx_avx2_fma,
-      .out_bytes = sizeof(double),
-      .parallel_floor = UNIFORM_PARALLEL_FLOOR_F64,
-  };
-  uniform_run_u64(ten->data.f64, n, &plan, base, span, generator, st);
-}
+UNIFORM_IMPL_U64(uniform_cpu_impl_f64_avx_avx2_fma,
+                 [[gnu::target("avx,avx2,fma")]], f64,
+                 (uniform_range_f64(low, high, &base, &span)),
+                 "The interval does not fit float64. Use "
+                 "bounds float64 can hold.\n",
+                 uniform_map_f64_avx_avx2_fma, double,
+                 UNIFORM_PARALLEL_FLOOR_F64)
 
 /**
  * @brief Fill @p ten with uniform float16 samples using AVX-512.
  *
  * Requires: AVX512F
+ *
+ * @param[in]  ten        Destination tensor, filled in place.
+ * @param[in]  low        Lower bound of the sampling interval.
+ * @param[in]  high       Exclusive upper bound of the sampling interval.
+ * @param[in]  generator  Private generator, or null for the default.
+ * @param[out] st         Caller-owned status.
+ *
+ * @pre @p st must not be @c nullptr.
  */
-[[gnu::target("avx512f")]] void
-uniform_cpu_impl_fp16_avx512(Tensor *ten, float low, float high,
-                             Generator_ *generator, novaStatus_t *st) {
-  const size_t n = ten->size;
-  if (n == 0U) {
-    *st = uniform_ok();
-    return;
-  }
-  float base = 0.0f;
-  float span = 0.0f;
-  if (!uniform_range_narrow(low, high, uniform_fp16_value, uniform_fp16_pattern,
-                            UNIFORM_GRID_MASK_16, UNIFORM_FP16_MAX_FINITE,
-                            &base, &span)) {
-    *st =
-        (novaStatus_t){.err = novaInvalidValue,
-                       .message = "The interval does not fit the float16 "
-                                  "format. Use bounds the format can hold.\n"};
-    return;
-  }
-  static const UniformPlanU32 plan = {
-      .map = uniform_map_fp16_avx512,
-      .raw_per_unit = 1U,
-      .out_bytes = sizeof(float16),
-      .parallel_floor = UNIFORM_PARALLEL_FLOOR_CHEAP_MAP,
-  };
-  uniform_run_u32(ten->data.half, n, &plan, base, span, generator, st);
-}
+UNIFORM_IMPL_U32(uniform_cpu_impl_fp16_avx512, [[gnu::target("avx512f")]], half,
+                 (uniform_range_narrow(low, high, uniform_fp16_value,
+                                       uniform_fp16_pattern,
+                                       UNIFORM_GRID_MASK_16,
+                                       UNIFORM_FP16_MAX_FINITE, &base, &span)),
+                 "The interval does not fit the float16 "
+                 "format. Use bounds the format can hold.\n",
+                 uniform_map_fp16_avx512, 1U, float16,
+                 UNIFORM_PARALLEL_FLOOR_CHEAP_MAP)
 
 /**
  * @brief Fill @p ten with uniform float16 samples using AVX/AVX2 and F16C.
  *
  * Requires: AVX/AVX2, FMA, F16C
+ *
+ * @param[in]  ten        Destination tensor, filled in place.
+ * @param[in]  low        Lower bound of the sampling interval.
+ * @param[in]  high       Exclusive upper bound of the sampling interval.
+ * @param[in]  generator  Private generator, or null for the default.
+ * @param[out] st         Caller-owned status.
+ *
+ * @pre @p st must not be @c nullptr.
  */
-[[gnu::target("avx,avx2,fma,f16c")]] void
-uniform_cpu_impl_fp16_avx_avx2_fma_f16c(Tensor *ten, float low, float high,
-                                        Generator_ *generator,
-                                        novaStatus_t *st) {
-  const size_t n = ten->size;
-  if (n == 0U) {
-    *st = uniform_ok();
-    return;
-  }
-  float base = 0.0f;
-  float span = 0.0f;
-  if (!uniform_range_narrow(low, high, uniform_fp16_value, uniform_fp16_pattern,
-                            UNIFORM_GRID_MASK_16, UNIFORM_FP16_MAX_FINITE,
-                            &base, &span)) {
-    *st =
-        (novaStatus_t){.err = novaInvalidValue,
-                       .message = "The interval does not fit the float16 "
-                                  "format. Use bounds the format can hold.\n"};
-    return;
-  }
-  static const UniformPlanU32 plan = {
-      .map = uniform_map_fp16_avx_avx2_fma_f16c,
-      .raw_per_unit = 1U,
-      .out_bytes = sizeof(float16),
-      .parallel_floor = UNIFORM_PARALLEL_FLOOR_CHEAP_MAP,
-  };
-  uniform_run_u32(ten->data.half, n, &plan, base, span, generator, st);
-}
+UNIFORM_IMPL_U32(uniform_cpu_impl_fp16_avx_avx2_fma_f16c,
+                 [[gnu::target("avx,avx2,fma,f16c")]], half,
+                 (uniform_range_narrow(low, high, uniform_fp16_value,
+                                       uniform_fp16_pattern,
+                                       UNIFORM_GRID_MASK_16,
+                                       UNIFORM_FP16_MAX_FINITE, &base, &span)),
+                 "The interval does not fit the float16 "
+                 "format. Use bounds the format can hold.\n",
+                 uniform_map_fp16_avx_avx2_fma_f16c, 1U, float16,
+                 UNIFORM_PARALLEL_FLOOR_CHEAP_MAP)
 
 /**
  * @brief Fill @p ten with uniform bfloat16 samples using AVX-512.
  *
  * Requires: AVX512F, AVX512BF16, AVX512BW, AVX512VL
+ *
+ * @param[in]  ten        Destination tensor, filled in place.
+ * @param[in]  low        Lower bound of the sampling interval.
+ * @param[in]  high       Exclusive upper bound of the sampling interval.
+ * @param[in]  generator  Private generator, or null for the default.
+ * @param[out] st         Caller-owned status.
+ *
+ * @pre @p st must not be @c nullptr.
  */
-[[gnu::target("avx512f,avx512bw,avx512vl,avx512bf16")]] void
-uniform_cpu_impl_bf16_avx512bf16(Tensor *ten, float low, float high,
-                                 Generator_ *generator, novaStatus_t *st) {
-  const size_t n = ten->size;
-  if (n == 0U) {
-    *st = uniform_ok();
-    return;
-  }
-  float base = 0.0f;
-  float span = 0.0f;
-  if (!uniform_range_narrow(low, high, uniform_bf16_value, uniform_bf16_pattern,
-                            UNIFORM_GRID_MASK_16, UNIFORM_BF16_MAX_FINITE,
-                            &base, &span)) {
-    *st =
-        (novaStatus_t){.err = novaInvalidValue,
-                       .message = "The interval does not fit the bfloat16 "
-                                  "format. Use bounds the format can hold.\n"};
-    return;
-  }
-  static const UniformPlanU32 plan = {
-      .map = uniform_map_bf16_avx512bf16,
-      .raw_per_unit = 1U,
-      .out_bytes = sizeof(bfloat16),
-      .parallel_floor = UNIFORM_PARALLEL_FLOOR_CHEAP_MAP,
-  };
-  uniform_run_u32(ten->data.bf16, n, &plan, base, span, generator, st);
-}
+UNIFORM_IMPL_U32(uniform_cpu_impl_bf16_avx512bf16,
+                 [[gnu::target("avx512f,avx512bw,avx512vl,avx512bf16")]], bf16,
+                 (uniform_range_narrow(low, high, uniform_bf16_value,
+                                       uniform_bf16_pattern,
+                                       UNIFORM_GRID_MASK_16,
+                                       UNIFORM_BF16_MAX_FINITE, &base, &span)),
+                 "The interval does not fit the bfloat16 "
+                 "format. Use bounds the format can hold.\n",
+                 uniform_map_bf16_avx512bf16, 1U, bfloat16,
+                 UNIFORM_PARALLEL_FLOOR_CHEAP_MAP)
 
 /**
  * @brief Fill @p ten with uniform bfloat16 samples using AVX/AVX2.
  *
  * Requires: AVX/AVX2, FMA
+ *
+ * @param[in]  ten        Destination tensor, filled in place.
+ * @param[in]  low        Lower bound of the sampling interval.
+ * @param[in]  high       Exclusive upper bound of the sampling interval.
+ * @param[in]  generator  Private generator, or null for the default.
+ * @param[out] st         Caller-owned status.
+ *
+ * @pre @p st must not be @c nullptr.
  */
-[[gnu::target("avx,avx2,fma")]] void
-uniform_cpu_impl_bf16_avx_avx2_fma(Tensor *ten, float low, float high,
-                                   Generator_ *generator, novaStatus_t *st) {
-  const size_t n = ten->size;
-  if (n == 0U) {
-    *st = uniform_ok();
-    return;
-  }
-  float base = 0.0f;
-  float span = 0.0f;
-  if (!uniform_range_narrow(low, high, uniform_bf16_value, uniform_bf16_pattern,
-                            UNIFORM_GRID_MASK_16, UNIFORM_BF16_MAX_FINITE,
-                            &base, &span)) {
-    *st =
-        (novaStatus_t){.err = novaInvalidValue,
-                       .message = "The interval does not fit the bfloat16 "
-                                  "format. Use bounds the format can hold.\n"};
-    return;
-  }
-  static const UniformPlanU32 plan = {
-      .map = uniform_map_bf16_avx_avx2_fma,
-      .raw_per_unit = 1U,
-      .out_bytes = sizeof(bfloat16),
-      .parallel_floor = UNIFORM_PARALLEL_FLOOR_CHEAP_MAP,
-  };
-  uniform_run_u32(ten->data.bf16, n, &plan, base, span, generator, st);
-}
+UNIFORM_IMPL_U32(uniform_cpu_impl_bf16_avx_avx2_fma,
+                 [[gnu::target("avx,avx2,fma")]], bf16,
+                 (uniform_range_narrow(low, high, uniform_bf16_value,
+                                       uniform_bf16_pattern,
+                                       UNIFORM_GRID_MASK_16,
+                                       UNIFORM_BF16_MAX_FINITE, &base, &span)),
+                 "The interval does not fit the bfloat16 "
+                 "format. Use bounds the format can hold.\n",
+                 uniform_map_bf16_avx_avx2_fma, 1U, bfloat16,
+                 UNIFORM_PARALLEL_FLOOR_CHEAP_MAP)
 
 #endif
 
@@ -1828,10 +1728,6 @@ static const UniformVariant uniform_variants_fp8e5m2[] = {
     {.base = {.isa = SimdIsaNone}, .fn = uniform_cpu_impl_fp8e5m2_scalar},
 };
 
-static const UniformVariant uniform_variants_fp4e2m1[] = {
-    {.base = {.isa = SimdIsaNone}, .fn = uniform_cpu_impl_fp4e2m1_scalar},
-};
-
 /**
  * @struct UniformVariantTable
  * @brief One variant table with its entry count.
@@ -1862,8 +1758,6 @@ static const UniformVariantTable uniform_variant_tables[NUM_DTYPES] = {
                       .count = SIMD_VARIANT_COUNT(uniform_variants_fp8e4m3)},
     [Float8E5M2] = {.variants = uniform_variants_fp8e5m2,
                     .count = SIMD_VARIANT_COUNT(uniform_variants_fp8e5m2)},
-    [Float4E2M1fn] = {.variants = uniform_variants_fp4e2m1,
-                      .count = SIMD_VARIANT_COUNT(uniform_variants_fp4e2m1)},
 };
 
 /**
@@ -1887,7 +1781,8 @@ static const UniformVariant *uniform_pick_variant(DType_ dtype) {
 }
 
 /**
- * @brief Fill @p ten with uniform samples drawn from [low, high).
+ * @brief Fill @p params->ten with uniform samples drawn from
+ *        [@p params->low, @p params->high).
  *
  * @details
  * The tensor is filled in place: the storage is neither replaced nor
@@ -1896,22 +1791,25 @@ static const UniformVariant *uniform_pick_variant(DType_ dtype) {
  *
  * The caller provides a live CPU tensor of a floating point type, with
  * its elements contiguous, and a generator that lives on the same
- * device. A data type without a variant is reported as
+ * device. Packed storage-only formats are rejected as not implemented.
+ * A data type without a variant is reported as
  * @c novaDtypeNotSupported.
  *
- * @param[in,out] ten       Destination tensor, filled in place.
- * @param[in]     low       Lower bound of the sampling interval.
- * @param[in]     high      Exclusive upper bound of the sampling interval.
- * @param[in]     generator Private generator, or null for the process
- *                          default.
+ * @param[in] params Destination tensor, sampling interval, and
+ *                   generator handle.
  *
  * @return Status with @c err set to @c novaSuccess on success.
  */
-novaStatus_t uniform_cpu_impl(Tensor *ten, float low, float high,
-                              Generator_ *generator) {
-  if (ten->dtype.tag >= NUM_DTYPES) {
-    return (novaStatus_t){.err = novaInvalidDtype,
-                          .message = "Unknown data type for a uniform fill.\n"};
+novaStatus_t uniform_cpu_impl(const UniformParams *params) {
+  Tensor *ten = params->ten;
+  const float low = params->low;
+  const float high = params->high;
+  Generator_ *generator = params->generator;
+  if (ten->dtype.tag == Float4E2M1fn || ten->dtype.tag == Float8E8M0fnu) {
+    return (novaStatus_t){.err = novaNotImplemented,
+                          .message =
+                              "Uniform fills need a sampleable floating "
+                              "point type, not a storage-only format.\n"};
   }
   if (!is_floating(ten)) {
     return (novaStatus_t){.err = novaInvalidDtype,

@@ -50,13 +50,12 @@ ElementwiseWork heavyElementwise(size_t logical, size_t bytes, size_t packing) {
           .valid = true};
 }
 
-LayoutWork plainLayout(size_t elements, size_t bytes, bool dense = true) {
+LayoutWork plainLayout(size_t elements, size_t bytes) {
   return {.num_elements = elements,
           .total_bytes = bytes,
           .item_size = 4,
           .packing = 1,
           .heavy = false,
-          .is_dense = dense,
           .valid = true};
 }
 
@@ -137,7 +136,7 @@ class HelperDtypeSweep : public ::testing::TestWithParam<DtypeExpectation> {};
 
 /**
  * @brief One grain short of two full grains refuses; two grains clear.
- * @test REQ-002: 2*8192-1 refuses, 2*8192 clears with 2 threads.
+ * @test 2*8192-1 refuses, 2*8192 clears with 2 threads.
  */
 TEST(ElementwiseDecision, RefusesBelowGrain) {
   const ElementwiseWork below =
@@ -153,7 +152,7 @@ TEST(ElementwiseDecision, RefusesBelowGrain) {
 /**
  * @brief Four grains clear with all four threads; one element short
  * clears with three (partial counts still fork).
- * @test REQ-002: 4*8192 gives {go, 4}, 4*8192-1 gives {go, 3}.
+ * @test 4*8192 gives {go, 4}, 4*8192-1 gives {go, 3}.
  */
 TEST(ElementwiseDecision, ClearsAtGrain) {
   const ElementwiseWork at = plainElementwise(4 * PARALLEL_GRAIN_ELEMENTWISE);
@@ -170,7 +169,7 @@ TEST(ElementwiseDecision, ClearsAtGrain) {
 
 /**
  * @brief Below two byte-grains refuses; two byte-grains clear.
- * @test REQ-003: 2*32768-1 bytes refuse, 2*32768 bytes give {go, 2}.
+ * @test 2*32768-1 bytes refuse, 2*32768 bytes give {go, 2}.
  */
 TEST(LayoutDecision, RefusesBelowByteGrain) {
   constexpr size_t kHalf = (2 * PARALLEL_GRAIN_LAYOUT_BYTES) - 1;
@@ -187,7 +186,7 @@ TEST(LayoutDecision, RefusesBelowByteGrain) {
 /**
  * @brief Four byte-grains clear with all threads; one byte short
  * clears with three.
- * @test REQ-003: 4*32768 bytes give {go, 4}, minus one gives {go, 3}.
+ * @test 4*32768 bytes give {go, 4}, minus one gives {go, 3}.
  */
 TEST(LayoutDecision, ClearsAtByteGrain) {
   constexpr size_t kFull = 4 * PARALLEL_GRAIN_LAYOUT_BYTES;
@@ -204,23 +203,8 @@ TEST(LayoutDecision, ClearsAtByteGrain) {
 }
 
 /**
- * @brief The dense flag does not change the grain verdict.
- * @test Same fields with is_dense true/false give identical verdicts.
- */
-TEST(LayoutDecision, DenseFlagPassesThrough) {
-  constexpr size_t kFull = 4 * PARALLEL_GRAIN_LAYOUT_BYTES;
-  const LayoutWork dense = plainLayout(kFull / 4, kFull, true);
-  const LayoutWork strided = plainLayout(kFull / 4, kFull, false);
-  const ParallelDecision denseDecision = decide_layout(&dense, kThreads);
-  const ParallelDecision stridedDecision = decide_layout(&strided, kThreads);
-  EXPECT_EQ(denseDecision.go, stridedDecision.go);
-  EXPECT_EQ(denseDecision.num_threads, stridedDecision.num_threads);
-  EXPECT_TRUE(denseDecision.go);
-}
-
-/**
  * @brief A thin extent with a narrow batch refuses despite huge total.
- * @test REQ-004: extent 16, batch 2, total 1M refuses (floor rule first).
+ * @test extent 16, batch 2, total 1M refuses (floor rule first).
  */
 TEST(ReductionDecision, ThinExtentRefuses) {
   const ReductionWork thin = plainReduction(1 << 20, 16, 2);
@@ -229,7 +213,7 @@ TEST(ReductionDecision, ThinExtentRefuses) {
 
 /**
  * @brief A deep batch over a wide extent clears.
- * @test REQ-004: extent 1024, batch 32, total 32768 gives {go, 2}.
+ * @test extent 1024, batch 32, total 32768 gives {go, 2}.
  */
 TEST(ReductionDecision, DeepBatchedClears) {
   const ReductionWork deep = plainReduction(32768, 1024, 32);
@@ -240,7 +224,7 @@ TEST(ReductionDecision, DeepBatchedClears) {
 
 /**
  * @brief A 16-cubed product refuses (zero grain quotients).
- * @test REQ-005: arith 4096, outer 16 refuses.
+ * @test arith 4096, outer 16 refuses.
  */
 TEST(GemmDecision, TinyRefuses) {
   const GemmWork tiny = plainGemm(16 * 16 * 16, 16);
@@ -249,7 +233,7 @@ TEST(GemmDecision, TinyRefuses) {
 
 /**
  * @brief A 512-cubed product over 512 tiles clears with all threads.
- * @test REQ-005: arith 512^3, outer 512 gives {go, 4}.
+ * @test arith 512^3, outer 512 gives {go, 4}.
  */
 TEST(GemmDecision, TiledClears) {
   const GemmWork tiled = plainGemm(512 * 512 * 512, 512);
@@ -260,7 +244,7 @@ TEST(GemmDecision, TiledClears) {
 
 /**
  * @brief One point short of two grains refuses; two grains clear.
- * @test REQ-006: 2*4096-1 refuses, 2*4096 gives {go, 2}.
+ * @test 2*4096-1 refuses, 2*4096 gives {go, 2}.
  */
 TEST(StencilDecision, RefusesBelowGrain) {
   const StencilWork below = plainStencil((2 * PARALLEL_GRAIN_STENCIL) - 1);
@@ -275,7 +259,7 @@ TEST(StencilDecision, RefusesBelowGrain) {
 /**
  * @brief Four grains clear with all threads; one point short clears
  * with three.
- * @test REQ-006: 4*4096 gives {go, 4}, 4*4096-1 gives {go, 3}.
+ * @test 4*4096 gives {go, 4}, 4*4096-1 gives {go, 3}.
  */
 TEST(StencilDecision, ClearsAtGrain) {
   const StencilWork at = plainStencil(4 * PARALLEL_GRAIN_STENCIL);
@@ -291,7 +275,7 @@ TEST(StencilDecision, ClearsAtGrain) {
 
 /**
  * @brief A single scan never parallelizes regardless of extent.
- * @test REQ-007: batch 1 with a 1M extent refuses (axis dependency).
+ * @test batch 1 with a 1M extent refuses (axis dependency).
  */
 TEST(ScanDecision, SingleScanRefuses) {
   const ScanWork single = plainScan(1 << 20, 1 << 20, 1);
@@ -300,7 +284,7 @@ TEST(ScanDecision, SingleScanRefuses) {
 
 /**
  * @brief Eight scans of 8K elements clear with all threads.
- * @test REQ-007: batch 8, extent 8192 gives {go, 4}.
+ * @test batch 8, extent 8192 gives {go, 4}.
  */
 TEST(ScanDecision, BatchedClears) {
   const ScanWork batched = plainScan(8 * 8192, 8192, 8);
@@ -311,7 +295,7 @@ TEST(ScanDecision, BatchedClears) {
 
 /**
  * @brief An 8-byte segment refuses despite 1M indices.
- * @test REQ-008: segment 8 is below the 16-byte floor.
+ * @test segment 8 is below the 16-byte floor.
  */
 TEST(GatherDecision, SmallSegmentRefuses) {
   const GatherWork small = plainGather(1 << 20, 8);
@@ -320,7 +304,7 @@ TEST(GatherDecision, SmallSegmentRefuses) {
 
 /**
  * @brief A 64-byte segment with four index grains clears.
- * @test REQ-008: segment 64, 4*8192 indices give {go, 4}.
+ * @test segment 64, 4*8192 indices give {go, 4}.
  */
 TEST(GatherDecision, LargeClears) {
   const GatherWork large = plainGather(4 * PARALLEL_GRAIN_GATHER, 64);
@@ -331,7 +315,7 @@ TEST(GatherDecision, LargeClears) {
 
 /**
  * @brief One element below the ordering floor refuses.
- * @test REQ-009: 65535 refuses.
+ * @test 65535 refuses.
  */
 TEST(SortDecision, BelowFloorRefuses) {
   const SortWork below = plainSort(PARALLEL_GRAIN_SORT_FLOOR - 1);
@@ -340,7 +324,7 @@ TEST(SortDecision, BelowFloorRefuses) {
 
 /**
  * @brief Floor plus one grain clears with all threads.
- * @test REQ-009: 65536+16384 gives quotient 5, capped to {go, 4}.
+ * @test 65536+16384 gives quotient 5, capped to {go, 4}.
  */
 TEST(SortDecision, FloorPlusGrainClears) {
   const SortWork above =
@@ -352,7 +336,7 @@ TEST(SortDecision, FloorPlusGrainClears) {
 
 /**
  * @brief The serial family refuses at every thread count.
- * @test REQ-010: threads 0, 1, 2, 4, 16 all refuse.
+ * @test threads 0, 1, 2, 4, 16 all refuse.
  */
 TEST(SerialDecision, AlwaysRefuses) {
   for (uint32 threads : {0u, 1u, 2u, 4u, 16u}) {
@@ -362,7 +346,7 @@ TEST(SerialDecision, AlwaysRefuses) {
 
 /**
  * @brief All-clear stages combine to the smallest stage count.
- * @test REQ-011: {go, 4} and {go, 2} combine to {go, 2}.
+ * @test {go, 4} and {go, 2} combine to {go, 2}.
  */
 TEST(FusedDecision, AllClearGivesMinCount) {
   const ParallelDecision stages[2] = {{.go = true, .num_threads = 4},
@@ -374,7 +358,7 @@ TEST(FusedDecision, AllClearGivesMinCount) {
 
 /**
  * @brief Any refusing stage vetoes the fused region.
- * @test REQ-011: refusal first or last both propagate.
+ * @test refusal first or last both propagate.
  */
 TEST(FusedDecision, OneRefusalPropagates) {
   // const std::array<ParallelDecision, 2> tailRefuses = {
@@ -394,7 +378,7 @@ TEST(FusedDecision, OneRefusalPropagates) {
 
 /**
  * @brief A single stage passes its verdict through unchanged.
- * @test REQ-011: one {go, 3} stage gives {go, 3}.
+ * @test one {go, 3} stage gives {go, 3}.
  */
 TEST(FusedDecision, SingleStagePassesThrough) {
   const ParallelDecision stages[1] = {{.go = true, .num_threads = 3}};
@@ -405,7 +389,7 @@ TEST(FusedDecision, SingleStagePassesThrough) {
 
 /**
  * @brief Thread counts below 2 refuse every work-bearing pattern.
- * @test REQ-021: all 8 decide_* with threads 0 and 1 refuse.
+ * @test all 8 decide_* with threads 0 and 1 refuse.
  */
 TEST(ThreadsBelowTwo, RefusesAllPatterns) {
   const ElementwiseWork elementwise = plainElementwise(1 << 20);
@@ -587,8 +571,7 @@ TEST(NullWork, FusedNullStagesRefuse) {
 /// @brief Null tensors build invalid facts in both builders.
 TEST(Helpers, NullTensorInvalid) {
   EXPECT_FALSE(make_elementwise_work(nullptr).valid);
-  EXPECT_FALSE(make_layout_work(nullptr, true).valid);
-  EXPECT_FALSE(make_layout_work(nullptr, false).valid);
+  EXPECT_FALSE(make_layout_work(nullptr).valid);
 }
 
 /// @brief Unallocated tensors build invalid facts in both builders.
@@ -601,7 +584,7 @@ TEST(Helpers, UnallocatedTensorInvalid) {
   ten.logical_size = 8;
   ten.item_size = 4;
   EXPECT_FALSE(make_elementwise_work(&ten).valid);
-  EXPECT_FALSE(make_layout_work(&ten, true).valid);
+  EXPECT_FALSE(make_layout_work(&ten).valid);
 }
 
 /// @brief Meta tensors (no backing storage) build invalid facts.
@@ -610,28 +593,28 @@ TEST(Helpers, MetaTensorInvalid) {
   ten.dtype = kFloat32;
   ten.device = kDeviceMeta;
   EXPECT_FALSE(make_elementwise_work(&ten).valid);
-  EXPECT_FALSE(make_layout_work(&ten, true).valid);
+  EXPECT_FALSE(make_layout_work(&ten).valid);
 }
 
 /// @brief Empty tensors build invalid facts in both builders.
 TEST(Helpers, EmptyTensorInvalid) {
   FakeTensor empty(kFloat32, kDeviceCPU, 1, 0, 0, 4, 0);
   EXPECT_FALSE(make_elementwise_work(&empty.ten).valid);
-  EXPECT_FALSE(make_layout_work(&empty.ten, true).valid);
+  EXPECT_FALSE(make_layout_work(&empty.ten).valid);
 }
 
 /// @brief Scalar tensors (ndims 0) build invalid facts.
 TEST(Helpers, ScalarTensorInvalid) {
   FakeTensor scalar(kFloat32, kDeviceCPU, 0, 1, 1, 4, 4);
   EXPECT_FALSE(make_elementwise_work(&scalar.ten).valid);
-  EXPECT_FALSE(make_layout_work(&scalar.ten, true).valid);
+  EXPECT_FALSE(make_layout_work(&scalar.ten).valid);
 }
 
 /// @brief GPU-tagged tensors are rejected by both builders.
 TEST(Helpers, NonCpuPlacementInvalid) {
   FakeTensor gpu(kFloat32, kDeviceGPU, 1, 64, 64, 4, 256);
   EXPECT_FALSE(make_elementwise_work(&gpu.ten).valid);
-  EXPECT_FALSE(make_layout_work(&gpu.ten, true).valid);
+  EXPECT_FALSE(make_layout_work(&gpu.ten).valid);
 }
 
 /**
@@ -673,7 +656,7 @@ TEST(Helpers, InvalidDtypeInvalid) {
   FakeTensor bad(DType_{static_cast<DTypeTag>(NUM_DTYPES), nullptr, nullptr},
                  kDeviceCPU, 1, 64, 64, 4, 256);
   EXPECT_FALSE(make_elementwise_work(&bad.ten).valid);
-  EXPECT_FALSE(make_layout_work(&bad.ten, true).valid);
+  EXPECT_FALSE(make_layout_work(&bad.ten).valid);
 }
 
 /// @brief FP4 tensors map to packing 2 with the heavy flag set.
@@ -796,21 +779,9 @@ INSTANTIATE_TEST_SUITE_P(
                       DtypeExpectation{kFloat4E2M1fn, 2, true},
                       DtypeExpectation{kQSigned8, 1, true}));
 
-/// @brief The dense flag survives the layout builder unchanged.
-TEST(Helpers, LayoutDenseFlagMapping) {
-  FakeTensor ten(kFloat32, kDeviceCPU, 1, 64, 64, 4, 256);
-  const LayoutWork dense = make_layout_work(&ten.ten, true);
-  ASSERT_TRUE(dense.valid);
-  EXPECT_TRUE(dense.is_dense);
-
-  const LayoutWork strided = make_layout_work(&ten.ten, false);
-  ASSERT_TRUE(strided.valid);
-  EXPECT_FALSE(strided.is_dense);
-}
-
 /**
  * @brief A striped copy over four threads is bit-identical to serial.
- * @test REQ-013: real Float32 CPU tensor, deterministic fill, go-case
+ * @test real Float32 CPU tensor, deterministic fill, go-case
  * layout verdict at threads 4, serial and striped bodies, memcmp equal.
  */
 TEST(ContiguousCopy, SerialVsParallelBitIdentical) {
@@ -838,7 +809,7 @@ TEST(ContiguousCopy, SerialVsParallelBitIdentical) {
     src.data.f32[i] = static_cast<float32>(i);
   }
 
-  const LayoutWork work = make_layout_work(&src, true);
+  const LayoutWork work = make_layout_work(&src);
   ASSERT_TRUE(work.valid);
   const ParallelDecision decision = decide_layout(&work, kThreads);
   ASSERT_TRUE(decision.go);

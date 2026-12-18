@@ -4,7 +4,7 @@ NovaNNRuntime
 
 Top-level orchestrator: includes all detection and configuration
 modules and prints a capabilities summary (SIMD flags, threading
-backends, GPU backends, GTest, LTO, sanitizer status).
+backends, GPU backends, GTest, LTO, ccache, sanitizer status).
 
 When ``USE_CUDA`` or ``USE_HIP`` is ``OFF`` the module defines empty
 stub functions for the corresponding ``nova_configure_*`` API so that
@@ -22,6 +22,7 @@ without generating anything.
 #]=======================================================================]
 
 include(Detect/simd/DetectSIMD)
+include(Detect/ccache/DetectCcache)
 include(Modules/NovaNNCPU)
 include(Modules/NovaNNBuildFlags)
 include(Modules/NovaNNHandleCompilerRT)
@@ -120,6 +121,12 @@ if(NOVA_HAS_LTO)
     message(STATUS "  LTO             : Enabled")
 else()
     message(STATUS "  LTO             : Disabled")
+endif()
+
+if(NOVA_HAS_CCACHE)
+    message(STATUS "  ccache          : Enabled (${NOVA_CCACHE_EXECUTABLE})")
+else()
+    message(STATUS "  ccache          : Disabled")
 endif()
 
 if(NOVA_HAS_ASAN)

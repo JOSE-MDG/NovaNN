@@ -1,0 +1,181 @@
+{
+  "funcs": {
+    "tiers": {
+      "sse": {
+        "target": "sse4.2",
+        "step": "SSE",
+        "bits": 128,
+        "requires": "SSE4.2",
+        "suffix": "sse"
+      },
+      "avx_avx2": {
+        "target": "avx,avx2",
+        "step": "AVX_AVX2",
+        "bits": 256,
+        "requires": "AVX/AVX2",
+        "suffix": "avx_avx2"
+      },
+      "avx512": {
+        "target": "avx512f",
+        "step": "AVX512F",
+        "bits": 512,
+        "requires": "AVX512F",
+        "suffix": "avx512"
+      },
+      "fp16_512": {
+        "target": "avx512f,avx512fp16",
+        "step": "AVX512F",
+        "bits": 512,
+        "requires": "AVX512F + AVX512FP16",
+        "suffix": "avx512fp16"
+      },
+      "bf16_10": {
+        "target": "avx512f,avx10.2",
+        "step": "AVX512F",
+        "bits": 512,
+        "requires": "AVX10.2 + AVX512F",
+        "suffix": "avx10_2"
+      }
+    },
+    "types": {
+      "floats": {
+        "signatures": [
+          {
+            "name": "f64",
+            "variants": {
+              "sse": "broadcast_f64",
+              "avx_avx2": "broadcast_f64",
+              "avx512": "broadcast_f64"
+            },
+            "scalar": "broadcast_f64"
+          },
+          {
+            "name": "f32",
+            "variants": {
+              "sse": "broadcast_f32",
+              "avx_avx2": "broadcast_f32",
+              "avx512": "broadcast_f32"
+            },
+            "scalar": "broadcast_f32"
+          },
+          {
+            "name": "fp16",
+            "variants": {
+              "fp16_512": "broadcast_fp16"
+            },
+            "scalar": "broadcast_fp16"
+          },
+          {
+            "name": "bf16",
+            "variants": {
+              "bf16_10": "broadcast_bf16"
+            },
+            "scalar": "broadcast_bf16"
+          },
+          {
+            "name": "fp8e4m3",
+            "offset_div": false,
+            "variants": {
+              "sse": "broadcast_byte",
+              "avx_avx2": "broadcast_byte",
+              "avx512": "broadcast_byte"
+            },
+            "scalar": "broadcast_byte"
+          },
+          {
+            "name": "fp8e5m2",
+            "offset_div": false,
+            "variants": {
+              "sse": "broadcast_byte",
+              "avx_avx2": "broadcast_byte",
+              "avx512": "broadcast_byte"
+            },
+            "scalar": "broadcast_byte"
+          }
+        ]
+      },
+      "integers": {
+        "signatures": [
+          {
+            "name": "s8",
+            "variants": {
+              "sse": "broadcast_s8",
+              "avx_avx2": "broadcast_s8",
+              "avx512": "broadcast_s8"
+            },
+            "scalar": "broadcast_s8",
+            "offset_div": false
+          },
+          {
+            "name": "u8",
+            "variants": {
+              "sse": "delegate",
+              "avx_avx2": "delegate",
+              "avx512": "delegate"
+            },
+            "scalar": "delegate",
+            "delegate_to": "s8",
+            "offset_div": false
+          },
+          {
+            "name": "s16",
+            "variants": {
+              "sse": "broadcast_s16",
+              "avx_avx2": "broadcast_s16",
+              "avx512": "broadcast_s16"
+            },
+            "scalar": "broadcast_s16"
+          },
+          {
+            "name": "u16",
+            "variants": {
+              "sse": "delegate",
+              "avx_avx2": "delegate",
+              "avx512": "delegate"
+            },
+            "scalar": "delegate",
+            "delegate_to": "s16"
+          },
+          {
+            "name": "s32",
+            "variants": {
+              "sse": "broadcast_s32",
+              "avx_avx2": "broadcast_s32",
+              "avx512": "broadcast_s32"
+            },
+            "scalar": "broadcast_s32"
+          },
+          {
+            "name": "u32",
+            "variants": {
+              "sse": "delegate",
+              "avx_avx2": "delegate",
+              "avx512": "delegate"
+            },
+            "scalar": "delegate",
+            "delegate_to": "s32"
+          },
+          {
+            "name": "s64",
+            "variants": {
+              "sse": "broadcast_s64",
+              "avx_avx2": "broadcast_s64",
+              "avx512": "broadcast_s64"
+            },
+            "scalar": "broadcast_s64"
+          },
+          {
+            "name": "u64",
+            "variants": {
+              "sse": "delegate",
+              "avx_avx2": "delegate",
+              "avx512": "delegate"
+            },
+            "scalar": "delegate",
+            "delegate_to": "s64"
+          }
+        ]
+      }
+    }
+  }
+}

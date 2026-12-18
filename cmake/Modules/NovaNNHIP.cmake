@@ -23,6 +23,11 @@ This module defines the following cache variables:
   gfx1150 gfx1151 gfx1152 gfx1153
   gfx1200 gfx1201.
 
+``NOVA_HIPIFY_PERL_EXECUTABLE``
+  Path to the ``hipify-perl`` translator shipped with ROCm.  The HIP
+  kernels are generated from the CUDA sources at build time, so the
+  tool is required: a HIP configure without it fails.
+
 This module defines the following functions:
 
 .. command:: nova_configure_hip_target
@@ -276,6 +281,41 @@ elseif(DEFINED HIP_ROOT_DIR)
 endif()
 
 find_package(hip QUIET CONFIG)
+
+# The HIP kernels are generated from the CUDA sources at build time,
+# so hipify-perl is a hard requirement of every HIP configure.  This
+# runs before the idempotent guard below so build directories created
+# before the translator was required also resolve it.
+if(hip_FOUND)
+    set(_nova_hipify_hints "")
+    if(NOVA_ROCM_PATH)
+        list(APPEND _nova_hipify_hints "${NOVA_ROCM_PATH}/bin")
+    endif()
+    if(HIP_ROOT_DIR)
+        list(APPEND _nova_hipify_hints "${HIP_ROOT_DIR}/bin")
+    endif()
+    if(DEFINED hip_DIR)
+        get_filename_component(_nova_hip_pkg_root
+            "${hip_DIR}/../../../" ABSOLUTE)
+        list(APPEND _nova_hipify_hints "${_nova_hip_pkg_root}/bin")
+        unset(_nova_hip_pkg_root)
+    endif()
+    find_program(NOVA_HIPIFY_PERL_EXECUTABLE
+        NAMES hipify-perl
+        HINTS ${_nova_hipify_hints}
+    )
+    unset(_nova_hipify_hints)
+
+    if(NOT NOVA_HIPIFY_PERL_EXECUTABLE OR
+       NOT EXISTS "${NOVA_HIPIFY_PERL_EXECUTABLE}")
+        message(FATAL_ERROR
+            "hipify-perl not found. NovaNN generates its HIP kernels "
+            "from the CUDA sources at build time and requires the "
+            "hipify-perl translator shipped with ROCm (usually "
+            "<ROCm>/bin/hipify-perl). Install ROCm or disable HIP."
+        )
+    endif()
+endif()
 
 if(NOVA_HAS_HIP)
     return()

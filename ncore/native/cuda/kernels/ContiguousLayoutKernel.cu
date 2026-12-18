@@ -48,7 +48,6 @@
 
 #include "ContiguousLayoutKernel.h"
 #include "DetectCudaDeviceInfo.hpp"
-#include "memory/CudaIO.hpp"
 
 namespace hk = ncore::heuristics::kernels;
 namespace nm = ncore::magic;
@@ -117,9 +116,9 @@ inline bool tile2DApplicable(const CollapsedView &cv, size_t itemSize,
 void contiguousKernelOneDimTensor(const Tensor *restrict src,
                                   Tensor *restrict dst, novaStatus_t *st,
                                   cudaStream_t stream) {
-  *st = cudaTransfer(
-      src->size * src->item_size, DeviceMemcpyKind::deviceMemcpyDeviceToDevice,
-      src->data.data + src->offset, dst->data.data, stream, true);
+  *st = deviceTransfer(src->data.data + src->offset, dst->data.data,
+                       deviceMemcpyDeviceToDevice, src->size * src->item_size,
+                       stream, true);
   if (st->err != novaSuccess) {
     return;
   }
@@ -923,9 +922,8 @@ novaStatus_t launchCudaContiguousKernel(const Tensor *restrict src,
 
   const size_t viewBytes = src->size * src->item_size;
   if (cv.ndims == 1 && cv.strides[0] == src->item_size) {
-    return cudaTransfer(viewBytes, DeviceMemcpyKind::deviceMemcpyDeviceToDevice,
-                        src->data.data + src->offset, dst->data.data, stream,
-                        true);
+    return deviceTransfer(src->data.data + src->offset, dst->data.data,
+                          deviceMemcpyDeviceToDevice, viewBytes, stream, true);
   }
   const size_t vecBytes = elementTxnBytes(src->item_size, src->data.v,
                                           dst->data.v, src->offset, cv);

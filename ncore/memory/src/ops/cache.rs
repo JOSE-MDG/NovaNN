@@ -5,10 +5,8 @@
 //! live allocations hold stays reserved, so the operation never
 //! invalidates a buffer.
 
+use crate::backend;
 use crate::error::StorageError;
-use crate::ffi::cpp::{deviceEmptyCache, getDeviceBackend};
-use crate::status::NovaError;
-use std::ffi::CStr;
 
 /// Releases the reclaimable backing of the device memory pool.
 ///
@@ -20,24 +18,12 @@ use std::ffi::CStr;
 /// Returns [`StorageError::DeviceError`] when the backend rejects the
 /// trim.
 pub fn empty_cache_op(device_id: i32, min_bytes_to_keep: usize) -> Result<(), StorageError> {
-    // SAFETY: both entry points take no pointers and the bridge owns
-    // every buffer they touch.
-    let kind = unsafe { getDeviceBackend() };
-    let status = unsafe { deviceEmptyCache(kind, device_id, min_bytes_to_keep) };
-    if status.err == NovaError::Success {
-        return Ok(());
-    }
-
-    let message = if status.message.is_null() {
-        "Device operation failed with no error message".to_string()
-    } else {
-        // SAFETY: message points to a valid C string owned by the bridge.
-        unsafe { CStr::from_ptr(status.message) }
-            .to_string_lossy()
-            .into_owned()
-    };
-    Err(StorageError::DeviceError {
-        code: status.err,
-        message: format!("Device cache trim failed: {message}"),
+    let kind = backend::get_device_backend();
+    backend::empty_cache_op(kind, device_id, min_bytes_to_keep).map_err(|error| match error {
+        StorageError::DeviceError { code, message } => StorageError::DeviceError {
+            code,
+            message: format!("Device cache trim failed: {message}"),
+        },
+        other => other,
     })
 }

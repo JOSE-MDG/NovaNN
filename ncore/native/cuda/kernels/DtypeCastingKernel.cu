@@ -44,7 +44,7 @@
 namespace hk = ncore::heuristics::kernels;
 
 #include "DtypeCastingKernel.h"
-#include "memory/CudaEngineStream.hpp"
+#include <ncore/memory/ffi.hpp>
 
 #ifndef __CUDA_ARCH__
 #include <unordered_map>
@@ -2322,7 +2322,8 @@ novaStatus_t launchCudaDtypeCastingKernel(const Tensor *restrict src,
     return OK;
   }
   cudaStream_t stream = nullptr;
-  const novaStatus_t status = CudaEngineStream::current(&stream);
+  const novaStatus_t status =
+      deviceEngineStream(-1, reinterpret_cast<void **>(&stream));
   if (status.err != novaSuccess) {
     return status;
   }
