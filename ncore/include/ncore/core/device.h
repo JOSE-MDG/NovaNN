@@ -128,12 +128,16 @@ typedef enum DeviceKind : uint8_t {
  * @brief Device-agnostic memory transfer direction.
  *
  * Mirrors the copy directions of CUDA and HIP without exposing their
- * runtime-local enums. Values match @c cudaMemcpyKind and
- * @c hipMemcpyKind, so dispatching needs no translation. The table
- * @ref transf_dispatch (in @ref device.c) maps @c (src, dst) pairs to
- * a value here.
+ * runtime-local enums. Values 1-3 match @c cudaMemcpyKind and
+ * @c hipMemcpyKind, so dispatching needs no translation. @c deviceMemcpyNone
+ * is the zero sentinel for (src, dst) pairs that carry no transfer; the
+ * @ref transf_dispatch table (in @ref device.c) maps each pair to a value
+ * here and leaves the meaningless pairs at this sentinel. The sentinel is
+ * never dispatched: the guards in @ref transfer_to reject those pairs
+ * before the lookup, and the backend rejects an out-of-range direction.
  */
 typedef enum TransferKind : uint8_t {
+  deviceMemcpyNone = 0,          ///< No transfer; the (src, dst) pair is meaningless.
   deviceMemcpyHostToDevice = 1,  ///< Copy from host memory into device memory.
   deviceMemcpyDeviceToHost = 2,  ///< Copy from device memory into host memory.
   deviceMemcpyDeviceToDevice = 3 ///< Copy between two device-memory buffers.
@@ -195,8 +199,8 @@ bool is_hip_available();
  *
  * Resolves the @ref TransferKind from @ref transf_dispatch for the
  * @c (src, dst) pair and forwards to @c deviceTransfer() (declared in
- * @ref ffi.hpp). The dispatch table is initialized at program startup
- * by an @c INITIALIZE(init_transf_dispatch) in @ref device.c.
+ * @ref ffi.hpp). The dispatch table is statically initialized in
+ * @ref device.c.
  *
  * @param[in]  src       Source device placement.
  * @param[in]  dst       Target device placement.

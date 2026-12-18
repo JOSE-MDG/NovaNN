@@ -8,7 +8,7 @@
  * Detection is delegated to backend-specific modules
  * (@c DetectCudaDevice.cpp, @c DetectHipDevice.cpp); transfers are
  * routed through @ref transfer_to(), which resolves the copy
- * direction from the startup-initialized @ref transf_dispatch table
+ * direction from the statically initialized @ref transf_dispatch table
  * and forwards to the C-callable @c deviceTransfer() wrapper.  This
  * indirection means application code never needs to @c #include CUDA
  * or HIP headers directly.
@@ -41,7 +41,7 @@
  *        backend.
  *
  * @details
- * Defined in @c ncore/memory/csrc/ffi.cpp; dispatches to CUDA or HIP
+ * Defined in @c ncore/memory/src/backend.rs; dispatches to CUDA or HIP
  * based on the runtime-detected GPU kind.
  *
  * @param[in]  src   Pointer to the source buffer.
@@ -307,38 +307,26 @@ static BOOL CALLBACK init_runtime_flags_lock(PINIT_ONCE once, PVOID param,
  *
  * @details
  * 3x3 matrix indexed by @ref DeviceTag (@c DeviceCPU=0,
- * @c DeviceGPU=1, @c DeviceMeta=2).  Initialized by
- * @ref init_transf_dispatch() at program startup and read-only
- * afterwards, so it is safe to access from any thread.
+ * @c DeviceGPU=1, @c DeviceMeta=2), statically initialized at load
+ * time and read-only afterwards, so it is safe to access from any
+ * thread.  Every index and value is an enum constant, so no runtime
+ * initializer is needed.
  *
  * Only three entries are populated: CPU to GPU, GPU to CPU and GPU
  * to GPU.  Every other entry stays zero and is reported as
- * @ref novaInvalidTransfDirection by @ref transfer_to().
+ * @ref novaInvalidTransfDirection by @ref transfer_to().  Entries
+ * involving @c DeviceMeta and host-to-host stay zero because those
+ * pairs are meaningless here (host-to-host copies belong to
+ * @c memcpy(), META has no backing storage).
  *
- * @see init_transf_dispatch()
  * @see transfer_to()
  * @see TransferKind
  */
-static TransferKind transf_dispatch[3][3] = {};
-
-/**
- * @brief Populate the transfer dispatch table at program startup.
- *
- * @details
- * Runs once through @c INITIALIZE before any thread can call
- * @ref transfer_to(), so no locking is needed.  Entries involving
- * @c DeviceMeta and host-to-host stay zero: those pairs are
- * meaningless here (host-to-host copies belong to @c memcpy(), META
- * has no backing storage).
- *
- * @see transf_dispatch
- * @see transfer_to()
- */
-INITIALIZE(init_transf_dispatch) {
-  transf_dispatch[DeviceGPU][DeviceCPU] = deviceMemcpyDeviceToHost;
-  transf_dispatch[DeviceCPU][DeviceGPU] = deviceMemcpyHostToDevice;
-  transf_dispatch[DeviceGPU][DeviceGPU] = deviceMemcpyDeviceToDevice;
-}
+static const TransferKind transf_dispatch[3][3] = {
+    [DeviceGPU][DeviceCPU] = deviceMemcpyDeviceToHost,
+    [DeviceCPU][DeviceGPU] = deviceMemcpyHostToDevice,
+    [DeviceGPU][DeviceGPU] = deviceMemcpyDeviceToDevice,
+};
 
 /**
  * @brief Force the one successful backend probe for this process.
