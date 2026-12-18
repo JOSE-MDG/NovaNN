@@ -117,6 +117,11 @@ jobs:
       - name: Install the HSA runtime and comgr
         run: sudo apt-get install -y hsa-rocr comgr rocm-cmake
 
+      # The HIP kernels are generated from the CUDA sources at build time;
+      # the translator lives in hipify-clang, which the simulator leaves out.
+      - name: Install hipify-perl
+        run: scripts/ci/install-hipify-perl.sh
+
       - name: Configure
         run: |
           export ROCM_PATH=/opt/rocm
