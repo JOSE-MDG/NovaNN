@@ -23,13 +23,12 @@
 
 #if defined(NOVA_HAS_CUDA) || defined(NOVA_HAS_HIP)
 
+#include <ncore/headeronly/stream_types.h>
+#include <ncore/memory/ffi.hpp>
+
 #if defined(NOVA_HAS_CUDA)
-#include "cuda/memory/CudaEngineStream.hpp"
-using EngineStream = CudaEngineStream;
 using StreamType = cudaStream_t;
 #elifdef NOVA_HAS_HIP
-#include "hip/memory/HipEngineStream.hpp"
-using EngineStream = HipEngineStream;
 using StreamType = hipStream_t;
 #endif
 
@@ -58,7 +57,8 @@ TEST(MultiGpuEngineStream, DistinctStreamPerDevice) {
 
   std::vector<StreamType> streams(deviceCount);
   for (int32_t id = 0; id < deviceCount; ++id) {
-    const novaStatus_t status = EngineStream::get(id, &streams[id]);
+    const novaStatus_t status =
+        deviceEngineStream(id, reinterpret_cast<void **>(&streams[id]));
     ASSERT_EQ(status.err, novaSuccess) << status.message;
     ASSERT_NE(streams[id], nullptr) << "engine stream null for device " << id;
   }
@@ -78,9 +78,12 @@ TEST(MultiGpuEngineStream, StreamIsPersistentPerDevice) {
   CurrentDeviceRestorer restore;
 
   StreamType stream0a, stream0b, stream1a;
-  ASSERT_EQ(EngineStream::get(0, &stream0a).err, novaSuccess);
-  ASSERT_EQ(EngineStream::get(0, &stream0b).err, novaSuccess);
-  ASSERT_EQ(EngineStream::get(1, &stream1a).err, novaSuccess);
+  ASSERT_EQ(deviceEngineStream(0, reinterpret_cast<void **>(&stream0a)).err,
+            novaSuccess);
+  ASSERT_EQ(deviceEngineStream(0, reinterpret_cast<void **>(&stream0b)).err,
+            novaSuccess);
+  ASSERT_EQ(deviceEngineStream(1, reinterpret_cast<void **>(&stream1a)).err,
+            novaSuccess);
 
   EXPECT_EQ(stream0a, stream0b)
       << "engine stream for device 0 is not persistent across calls";
@@ -100,10 +103,14 @@ TEST(MultiGpuEngineStream, CurrentMatchesActiveDevice) {
         << "set_device(" << id << ") failed";
 
     StreamType currentStream;
-    ASSERT_EQ(EngineStream::current(&currentStream).err, novaSuccess);
+    ASSERT_EQ(
+        deviceEngineStream(-1, reinterpret_cast<void **>(&currentStream)).err,
+        novaSuccess);
 
     StreamType expectedStream;
-    ASSERT_EQ(EngineStream::get(id, &expectedStream).err, novaSuccess);
+    ASSERT_EQ(
+        deviceEngineStream(id, reinterpret_cast<void **>(&expectedStream)).err,
+        novaSuccess);
 
     EXPECT_EQ(currentStream, expectedStream)
         << "current() did not return the engine stream of device " << id;
@@ -118,7 +125,7 @@ TEST(MultiGpuEngineStream, DrainPerDeviceSucceeds) {
 
   const int32_t deviceCount = get_device_count();
   for (int32_t id = 0; id < deviceCount; ++id) {
-    EXPECT_EQ(EngineStream::drain(id).err, novaSuccess)
+    EXPECT_EQ(deviceEngineStreamDrain(id).err, novaSuccess)
         << "drain failed for device " << id;
   }
 }

@@ -50,7 +50,7 @@ pub fn get_align_op(handle: &RustHandle) -> Result<usize, StorageError> {
 
 /// Returns `true` when the handle points to device-backed storage.
 ///
-/// This is `true` for GPU allocations managed through the C++ device FFI,
+/// This is `true` for GPU allocations managed through the Rust device backend,
 /// including pinned host allocations, and `false` for storage allocated with
 /// the CPU system allocator.
 ///

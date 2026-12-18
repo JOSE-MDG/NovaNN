@@ -76,7 +76,7 @@ flowchart TB
     │           ├── calculates size in bytes
     │           ├── allocates memory
     │           │     ├── CPU  → Rust allocates via the system
-    │           │     └── GPU  → Rust → C++ bridge →
+    │           │     └── GPU  → Rust backend →
     │           │                cudaMalloc()/hipMalloc()
     │           │                (or Async variants if supported)
     │           ├── creates structure (shape, dtype, strides)
@@ -264,8 +264,8 @@ flowchart TB
     HANDLE["RustHandle<br/>id · size · align · repr(C)"]
     STORAGE["storage<br/>allocate() / deallocate()"]
     CPU["CPU heap<br/>std::alloc"]
-    BUF["memorycsrc<br/>deviceReserve() / deviceRelease() / deviceResize()"]
-    COPY["memorycsrc<br/>deviceTransfer()<br/>src → dst · stream/non_blocking"]
+    BUF["backend<br/>deviceReserve() / deviceRelease() / deviceResize()"]
+    COPY["backend<br/>deviceTransfer()<br/>src → dst · stream/non_blocking"]
     API["Backend runtime API<br/>CUDA / HIP · detected at runtime"]
     GPU["GPU pool<br/>CUDA / HIP"]
 
@@ -282,15 +282,15 @@ flowchart TB
 
 `empty_cache(device_id, min_bytes_to_keep)` returns the reclaimable backing of
 the device pool to the runtime. The memory that live allocations hold stays
-reserved, so the trim never invalidates a buffer. The Rust layer reaches the
-backend through the same bridge, and the backend drains the device engine
-stream first: a free still queued there keeps its block counted as used.
+reserved, so the trim never invalidates a buffer. The backend drains the
+device engine stream first: a free still queued there keeps its block
+counted as used.
 
-Backend primitives (`cudaReserve/Release/Resize/Transfer` and HIP mirrors) are
-the only place where a stream handle crosses the native border, as a trailing
-nullable argument. Null selects the device engine stream; a given stream
-enqueues without synchronizing so allocations, copies, and kernels chain in
-stream order. The caller owns ordering across streams. Every buffer remembers
+The Rust backend primitives are the only place where an opaque stream handle
+crosses the C ABI, as a trailing nullable argument. Null selects the device
+engine stream; a given stream enqueues without synchronizing so allocations,
+copies, and kernels chain in stream order. The caller owns ordering across
+streams. Every buffer remembers
 the stream its allocation ran on, and releasing or resizing it on a different
 stream is rejected: crossing streams requires an explicit event dependency.
 `deviceEventRecord`, `deviceEventWait`, and `deviceEventDestroy` expose
@@ -305,7 +305,7 @@ moving data.
 The Rust-facing allocator ABI takes no stream: `reserve`, `release`, and
 `resize` are Rust exports with no stream argument, and
 `launchContiguousKernel(src, dst)` resolves the engine stream of the active
-device before dispatching. The C++ FFI in `ffi.hpp` does accept an opaque
+device before dispatching. The device ABI in `ffi.hpp` does accept an opaque
 stream on `deviceReserve`, `deviceRelease`, `deviceResize`, and
 `deviceTransfer`; null selects the device engine stream. `deviceTransfer` also
 takes `non_blocking`: host-involving copies wait on the stream when false and
@@ -344,8 +344,7 @@ options are mutually exclusive.
 | `autograd_obj` (`ncore::obj::autograd`) | OBJECT | C++ autograd |
 | `dtypes_obj` (`ncore::obj::dtypes`) | OBJECT | C++ reduced types |
 | `native` (`ncore::native`) | STATIC | Aggregates CPU/CUDA/HIP + kernels |
-| `ncore_memory` (`ncore::memory`) | IMPORTED STATIC | Rust crate |
-| `memorycsrc` (`ncore::memory::csrc`) | STATIC | C++ bridge for GPU memory |
+| `ncore_memory` (`ncore::memory`) | IMPORTED STATIC | Rust crate (owns CPU/GPU memory and the device backend) |
 
 ### Building the Project
 

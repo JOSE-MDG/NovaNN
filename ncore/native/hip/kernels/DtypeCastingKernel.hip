@@ -45,7 +45,7 @@
 namespace hk = ncore::heuristics::kernels;
 
 #include "DtypeCastingKernel.h"
-#include "memory/HipEngineStream.hpp"
+#include <ncore/memory/ffi.hpp>
 
 #ifndef __HIP_DEVICE_COMPILE__
 #include <unordered_map>
@@ -2331,7 +2331,8 @@ novaStatus_t launchHipDtypeCastingKernel(const Tensor *restrict src,
     return OK;
   }
   hipStream_t stream = nullptr;
-  const novaStatus_t status = HipEngineStream::current(&stream);
+  const novaStatus_t status =
+      deviceEngineStream(-1, reinterpret_cast<void **>(&stream));
   if (status.err != novaSuccess) {
     return status;
   }

@@ -31,9 +31,9 @@ pub enum StorageError {
     PinnedMemoryOnDevice,
     /// The storage reference count would overflow on increment.
     ReferenceCountOverflow,
-    /// The C++ device-memory FFI layer returned a failure status.
+    /// The device backend returned a failure status.
     DeviceError {
-        /// Error code returned by the C++ device backend.
+        /// Error code returned by the device backend.
         code: NovaError,
         /// Human-readable diagnostic returned by the backend.
         message: String,

@@ -6,7 +6,7 @@
  * every allocation to the Rust storage layer (ncore/memory): CPU
  * allocations go through `RustStorage::allocate`, while device and
  * pinned-host allocations go through `RustStorage::allocate_device`
- * and the C++ bridge. Status codes follow the `StorageError` -> `NovaError`
+ * and the Rust device backend. Status codes follow the `StorageError` -> `NovaError`
  * mapping in `ncore/memory/src/error.rs`.
  *
  * @note Tests that interact with the GPU (device allocations and
@@ -122,7 +122,7 @@ TEST(MemoryAllocator, HostAllocationAndDeallocation) {
  * @brief Allocates and releases a device buffer.
  * @test reserve(512, 512, "device", -1, false, 0) routes to
  *       RustStorage::allocate_device() (storage.rs), which asks the
- *       C++ bridge (deviceReserve) to reserve 512 bytes on the active
+ *       Rust device backend (deviceReserve) to reserve 512 bytes on the active
  *       CUDA/HIP backend. `align` is ignored on this path. The handle
  *       must be flagged as device memory and release must free the
  *       buffer.
@@ -265,7 +265,7 @@ TEST(MemoryAllocator, HostBufferResizing) {
 #if defined(NOVA_HAS_CUDA) or defined(NOVA_HAS_HIP)
 /**
  * @brief Resizes a device buffer.
- * @test resize() forwards to the C++ bridge (deviceResize), which
+ * @test resize() forwards to the Rust device backend (deviceResize), which
  *       allocates a new device buffer, copies the old contents, and
  *       frees the old one. The handle stays flagged as device memory
  *       and its requested_bytes cache is updated.
@@ -326,8 +326,8 @@ TEST(MemoryAllocator, HostAllocationLimit) {
 #if defined(NOVA_HAS_CUDA) or defined(NOVA_HAS_HIP)
 /**
  * @brief Rejects an oversized device allocation.
- * @test reserve(SIZE_MAX, SIZE_MAX, "device", -1, false, 0) fails in the C++ GPU
- *       backend (cudaReserve/hipReserve), which reports
+ * @test reserve(SIZE_MAX, SIZE_MAX, "device", -1, false, 0) fails in the GPU
+ *       backend, which reports
  *       novaOutOfMemory; the Rust layer propagates that code as-is
  *       (see the @note below).
  */

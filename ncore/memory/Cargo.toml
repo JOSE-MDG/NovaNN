@@ -7,3 +7,11 @@ build = "build.rs"
 [lib]
 name = "ncore_memory"
 crate-type = ["staticlib"]
+
+[dependencies]
+cudarc = { version = "0.19", default-features = false, optional = true }
+rocmrc = { version = "0.5", default-features = false, optional = true }
+
+[features]
+cuda = ["dep:cudarc", "cudarc/std", "cudarc/runtime", "cudarc/dynamic-loading"]
+hip = ["dep:rocmrc", "rocmrc/dynamic-loading"]

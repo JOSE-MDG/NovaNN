@@ -6,8 +6,10 @@
 //!
 //! # Components
 //!
+//! * [`backend`] owns the device-memory operations and exports the device
+//!   ABI (`deviceReserve`, `deviceTransfer`, pool queries) the C core links.
 //! * [`storage`] owns CPU allocations and device-buffer descriptors returned
-//!   by the C++ backend.
+//!   by [`backend`].
 //! * [`counter`] provides atomic reference-count storage for live owners.
 //! * [`manager`] stores active allocations in a process-wide registry.
 //! * [`ops`] implements fallible storage operations over the registry.
@@ -23,7 +25,7 @@
 //! entry remain available for recovery.
 //!
 //! CPU allocations use the system allocator. GPU and pinned-host allocations
-//! use the C++ device-memory backend. The allocation backend is retained with
+//! use the Rust device backend ([`backend`]). The allocation backend is retained with
 //! each [`storage::RustStorage`] so resize and release use the corresponding
 //! backend operations.
 //!
@@ -43,6 +45,7 @@
 
 #![warn(missing_docs)]
 
+pub mod backend;
 pub mod counter;
 pub mod error;
 pub mod ffi;

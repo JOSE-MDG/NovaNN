@@ -28,16 +28,15 @@
 
 #include <ncore/core/status.h>
 #include <ncore/headeronly/macros.h>
+#include <ncore/memory/ffi.hpp>
 #include <ncore/native/kernels/contiguous.h>
 #include <ncore/tensor.h>
 
 #ifdef NOVA_HAS_CUDA
 #include "cuda/kernels/ContiguousLayoutKernel.h"
-#include "cuda/memory/CudaEngineStream.hpp"
 #endif
 #ifdef NOVA_HAS_HIP
 #include "hip/kernels/ContiguousLayoutKernel.h"
-#include "hip/memory/HipEngineStream.hpp"
 #endif
 
 #include "utils/KernelDispatcher.hpp"
@@ -52,7 +51,8 @@ novaStatus_t
 launchCudaContiguousKernelOnEngineStream(const Tensor *restrict src,
                                          Tensor *restrict dst) {
   cudaStream_t stream = nullptr;
-  const novaStatus_t status = CudaEngineStream::current(&stream);
+  const novaStatus_t status =
+      deviceEngineStream(-1, reinterpret_cast<void **>(&stream));
   if (status.err != novaSuccess) {
     return status;
   }
@@ -64,7 +64,8 @@ launchCudaContiguousKernelOnEngineStream(const Tensor *restrict src,
 novaStatus_t launchHipContiguousKernelOnEngineStream(const Tensor *restrict src,
                                                      Tensor *restrict dst) {
   hipStream_t stream = nullptr;
-  const novaStatus_t status = HipEngineStream::current(&stream);
+  const novaStatus_t status =
+      deviceEngineStream(-1, reinterpret_cast<void **>(&stream));
   if (status.err != novaSuccess) {
     return status;
   }

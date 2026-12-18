@@ -5,8 +5,8 @@
  * Exercises `transf_tensor_from_host()` / `transf_tensor_from_device()`
  * (ncore/src/core/tensor.c): direction validators, rejection of tensors
  * without backing storage, and real host↔device round trips on GPU builds.
- * The bridge-level `deviceTransfer()` unknown-kind guard
- * (ncore/memory/csrc/ffi.cpp) gets direct coverage too.
+ * The backend-level `deviceTransfer()` unknown-kind guard
+ * (ncore/memory/src/backend.rs) gets direct coverage too.
  */
 
 #include <gtest/gtest.h>

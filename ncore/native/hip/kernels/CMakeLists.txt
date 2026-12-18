@@ -73,7 +73,6 @@ target_include_directories(hip_kernels_obj
     PRIVATE ${CMAKE_BINARY_DIR}
     PRIVATE ${CMAKE_SOURCE_DIR}/ncore
     PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native
-    PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native/hip/memory
     PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native/hip
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/random
