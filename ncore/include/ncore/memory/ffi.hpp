@@ -3,8 +3,8 @@
  * @brief Device-agnostic FFI layer for GPU memory management.
  *
  * @details
- * Defines the top-level C API that the Rust FFI layer
- * (@c ffi/cpp/bindings.rs) calls into for GPU memory operations.
+ * Defines the top-level C API provided by the Rust device backend
+ * (@c ncore/memory/src/backend.rs) for GPU memory operations.
  * All functions are @c extern "C" to be callable from both Rust
  * and pure-C translation units.
  *
@@ -12,9 +12,9 @@
  * HIP) based on the @ref deviceKind_t tag passed by the caller
  * or detected at runtime.
  *
- * @see ffi.cpp              Implementation of the dispatch layer.
+ * @see backend.rs           Rust implementation of the dispatch layer.
  * @see admin.hpp            deviceKind_t enum and runtime probe.
- * @see deviceTransfer()     C-callable memcpy wrapper (defined in ffi.cpp).
+ * @see deviceTransfer()     C-callable memcpy wrapper (defined in backend.rs).
  */
 
 #pragma once
@@ -33,9 +33,9 @@
  *
  * @details
  * The currency type passed between the Rust FFI
- * layer and the C++ backend.  The @ref deviceBufPtr member
+ * layer and the Rust backend.  The @ref deviceBufPtr member
  * holds a pointer to a backend-specific descriptor
- * (@c cudaBuffer_t* or @c hipBuffer_t*) that is allocated by
+ * that is allocated by
  * @ref deviceReserve and freed by @ref deviceRelease.
  *
  * The @ref deviceKind member defaults to @ref deviceKind_t::DeviceNull.
@@ -43,7 +43,9 @@
  * allocation; callers must not assume a backend before that point.
  *
  * Callers must not interpret @ref deviceBufPtr directly; it is
- * an opaque handle managed exclusively by the backend.
+ * an opaque handle managed exclusively by the backend. The descriptor
+ * must not be copied: ownership of the boxed backend state moves with
+ * the struct, and releasing two copies would double-free it.
  */
 struct deviceBuffer_t {
   void *ptr = nullptr;   ///< Pointer to device or pinned-host memory.
@@ -122,8 +124,6 @@ extern "C" {
  *
  * @see deviceRelease()  Frees the buffer allocated here.
  * @see deviceResize()   Resizes an existing buffer.
- * @see cudaReserve()    CUDA backend entry point.
- * @see hipReserve()     HIP backend entry point.
  */
 novaStatus_t deviceReserve(std::size_t bytes, deviceBuffer_t *out_buf,
                            bool pinned, deviceKind_t kind,
@@ -154,8 +154,6 @@ novaStatus_t deviceReserve(std::size_t bytes, deviceBuffer_t *out_buf,
  *       its pointer and the caller decides whether to retry or abandon it.
  *
  * @see deviceReserve()  Allocates the buffer freed here.
- * @see cudaRelease()    CUDA backend entry point.
- * @see hipRelease()     HIP backend entry point.
  */
 novaStatus_t deviceRelease(deviceBuffer_t *buf, std::int32_t device_id,
                            void *stream = nullptr);
@@ -189,8 +187,6 @@ novaStatus_t deviceRelease(deviceBuffer_t *buf, std::int32_t device_id,
  *
  * @see deviceReserve()  Initial allocation.
  * @see deviceRelease()  Explicit deallocation.
- * @see cudaResize()     CUDA backend entry point.
- * @see hipResize()      HIP backend entry point.
  */
 novaStatus_t deviceResize(deviceBuffer_t *buf, std::size_t new_bytes,
                           std::int32_t device_id, void *stream = nullptr);
@@ -226,8 +222,6 @@ novaStatus_t deviceResize(deviceBuffer_t *buf, std::size_t new_bytes,
  *
  * @see deviceReserve()  Allocates a GPU buffer.
  * @see deviceRelease()  Frees a GPU buffer.
- * @see cudaTransfer()  CUDA backend entry point.
- * @see hipTransfer()   HIP backend entry point.
  */
 novaStatus_t deviceTransfer(const void *src, void *dst, TransferKind kind,
                             size_t bytes, void *stream = nullptr,
@@ -266,8 +260,6 @@ novaStatus_t devicePeerTransfer(const void *src, void *dst, size_t bytes,
  *
  * @return @ref novaStatus_t with @c err = novaSuccess on success.
  *
- * @see cudaEmptyCache()  CUDA backend entry point.
- * @see hipEmptyCache()   HIP backend entry point.
  */
 novaStatus_t deviceEmptyCache(deviceKind_t kind, std::int32_t device_id,
                               std::size_t min_bytes_to_keep = 0);
@@ -289,8 +281,6 @@ novaStatus_t deviceEmptyCache(deviceKind_t kind, std::int32_t device_id,
  *         @c novaMemoryPoolsNotNativelySupported when pools are unsupported.
  *
  * @see DeviceMemoryPoolStats  Output counter structure.
- * @see cudaPoolStats()        CUDA backend entry point.
- * @see hipPoolStats()         HIP backend entry point.
  */
 novaStatus_t devicePoolStats(deviceKind_t kind, std::int32_t device_id,
                              DeviceMemoryPoolStats *out);
@@ -311,8 +301,6 @@ novaStatus_t devicePoolStats(deviceKind_t kind, std::int32_t device_id,
  * @return @ref novaStatus_t with @c err = novaSuccess on success;
  *         @c novaMemoryPoolsNotNativelySupported when pools are unsupported.
  *
- * @see cudaPoolSetReleaseThreshold()  CUDA backend entry point.
- * @see hipPoolSetReleaseThreshold()   HIP backend entry point.
  */
 novaStatus_t devicePoolSetReleaseThreshold(deviceKind_t kind,
                                            std::int32_t device_id,
@@ -335,10 +323,40 @@ novaStatus_t devicePoolSetReleaseThreshold(deviceKind_t kind,
  * @return @ref novaStatus_t with @c err = novaSuccess on success;
  *         @c novaResourceBusy when the pool still holds memory.
  *
- * @see cudaPoolDestroy()  CUDA backend entry point.
- * @see hipPoolDestroy()   HIP backend entry point.
  */
 novaStatus_t devicePoolDestroy(deviceKind_t kind, std::int32_t device_id);
+
+/**
+ * @brief Resolves the engine stream of one device.
+ *
+ * The engine stream is the per-device non-blocking stream the Rust backend
+ * owns and reuses for every allocation, transfer, and kernel launch. It is
+ * created lazily on first use and never destroyed. A negative @p device_id
+ * resolves the stream of the calling thread's active device, so launchers
+ * never assume device zero. The resolved stream is never synchronized
+ * here: callers enqueue and ordering comes from the stream itself.
+ *
+ * @param[in]  device_id Runtime device ordinal, or negative for the active
+ *                       device.
+ * @param[out] out       Receives the opaque stream handle. Must not be null.
+ *
+ * @return @ref novaStatus_t with @c err = novaSuccess on success;
+ *         @c novaBackendNotCompiled when this build compiles no GPU backend.
+ */
+novaStatus_t deviceEngineStream(std::int32_t device_id, void **out);
+
+/**
+ * @brief Waits for the engine stream of one device to drain.
+ *
+ * A stream that was never created drains trivially. Pool operations drain
+ * internally before trimming or destroying a pool; this entry point exists
+ * for callers that need the same explicit wait.
+ *
+ * @param[in] device_id Runtime device ordinal.
+ *
+ * @return @ref novaStatus_t with @c err = novaSuccess on success.
+ */
+novaStatus_t deviceEngineStreamDrain(std::int32_t device_id);
 }
 
 #ifdef __clang__

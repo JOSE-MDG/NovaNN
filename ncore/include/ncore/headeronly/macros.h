@@ -355,6 +355,8 @@ inline void nova_internal_assert_deprecated_marker() {}
 #define NOVA_SIMD_BF16_WITH_SSE 8 ///< bfloat16:  128 / 16 = 8
 #define NOVA_SIMD_S8_WITH_SSE 16  ///< int8:      128 / 8  = 16
 #define NOVA_SIMD_U8_WITH_SSE 16  ///< uint8:     128 / 8  = 16
+#define NOVA_SIMD_S16_WITH_SSE 8  ///< int16:     128 / 16 = 8
+#define NOVA_SIMD_U16_WITH_SSE 8  ///< uint16:    128 / 16 = 8
 #define NOVA_SIMD_S32_WITH_SSE 4  ///< int32:     128 / 32 = 4
 #define NOVA_SIMD_U32_WITH_SSE 4  ///< uint32:    128 / 32 = 4
 #define NOVA_SIMD_S64_WITH_SSE 2  ///< int64:     128 / 64 = 2
@@ -373,6 +375,8 @@ inline void nova_internal_assert_deprecated_marker() {}
 #define NOVA_SIMD_BF16_WITH_AVX_AVX2 16 ///< bfloat16: 256 / 16 = 16
 #define NOVA_SIMD_S8_WITH_AVX_AVX2 32   ///< int8:      256 / 8  = 32
 #define NOVA_SIMD_U8_WITH_AVX_AVX2 32   ///< uint8:     256 / 8  = 32
+#define NOVA_SIMD_S16_WITH_AVX_AVX2 16  ///< int16:     256 / 16 = 16
+#define NOVA_SIMD_U16_WITH_AVX_AVX2 16  ///< uint16:    256 / 16 = 16
 #define NOVA_SIMD_S32_WITH_AVX_AVX2 8   ///< int32:     256 / 32 = 8
 #define NOVA_SIMD_U32_WITH_AVX_AVX2 8   ///< uint32:    256 / 32 = 8
 #define NOVA_SIMD_S64_WITH_AVX_AVX2 4   ///< int64:     256 / 64 = 4
@@ -391,6 +395,8 @@ inline void nova_internal_assert_deprecated_marker() {}
 #define NOVA_SIMD_BF16_WITH_AVX512F 32 ///< bfloat16:  512 / 16 = 32
 #define NOVA_SIMD_S8_WITH_AVX512F 64   ///< int8:      512 / 8  = 64
 #define NOVA_SIMD_U8_WITH_AVX512F 64   ///< uint8:     512 / 8  = 64
+#define NOVA_SIMD_S16_WITH_AVX512F 32  ///< int16:     512 / 16 = 32
+#define NOVA_SIMD_U16_WITH_AVX512F 32  ///< uint16:    512 / 16 = 32
 #define NOVA_SIMD_S32_WITH_AVX512F 16  ///< int32:     512 / 32 = 16
 #define NOVA_SIMD_U32_WITH_AVX512F 16  ///< uint32:    512 / 32 = 16
 #define NOVA_SIMD_S64_WITH_AVX512F 8   ///< int64:     512 / 64 = 8

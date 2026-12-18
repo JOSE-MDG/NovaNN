@@ -103,17 +103,17 @@ counterpart) initializes and bootstraps the pinned vcpkg submodule on demand.
 ### Build and Test
 
 ```bash
-scripts/build-presets.sh cpu-test-release-linux
-scripts/compile-presets.sh -j $(nproc) cpu-test-release-linux
-scripts/run-tests.sh cpu-test-release-linux
+bash scripts/build-presets.sh cpu-test-release-linux
+bash scripts/compile-presets.sh -j $(nproc) cpu-test-release-linux
+bash scripts/run-tests.sh cpu-test-release-linux
 ```
 
 On Windows use the PowerShell scripts with a `*-windows` preset:
 
 ```powershell
-.\scripts\build-presets.ps1 cpu-test-release-windows
-.\scripts\compile-presets.ps1 -j $env:NUMBER_OF_PROCESSORS cpu-test-release-windows
-.\scripts\run-tests.ps1 --force-stop-on-failure cpu-test-release-windows
+pwsh .\scripts\build-presets.ps1 cpu-test-release-windows
+pwsh .\scripts\compile-presets.ps1 -j $env:NUMBER_OF_PROCESSORS cpu-test-release-windows
+pwsh .\scripts\run-tests.ps1 --force-stop-on-failure cpu-test-release-windows
 ```
 
 `cmake --list-presets` lists every available preset. `cmake --workflow --preset <preset>` chains configure, build and test in one command. Preset names follow
@@ -256,7 +256,7 @@ scripts. Do not widen or remove a `GTEST_SKIP` without a reason tied to the
 specification.
 
 ```bash
-scripts/run-tests.sh cpu-test-release-linux -- -V
+bash scripts/run-tests.sh cpu-test-release-linux -- -V
 ```
 
 ### Legacy Python Tests

@@ -72,6 +72,9 @@ inline uint32_t elementWiseWidth(const ElementWiseParams &p) noexcept {
   if (width == 0) {
     return 1;
   }
+  if (p.inputAlignBytes == 0 || p.outputAlignBytes == 0) {
+    return 1;
+  }
   while (width > 1) {
     const uint32_t bytes = width * item;
     const bool fitsTxn = bytes == 8 || bytes == 16;

@@ -27,7 +27,6 @@ target_include_directories(cuda_kernels_obj
     PRIVATE ${CMAKE_BINARY_DIR}
     PRIVATE ${CMAKE_SOURCE_DIR}/ncore
     PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native
-    PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native/cuda/memory
     PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native/cuda
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 )

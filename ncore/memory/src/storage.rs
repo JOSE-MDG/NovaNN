@@ -1,6 +1,6 @@
 //! Low-level memory allocation and management.
 //!
-//! Supports both CPU (system allocator) and GPU (C++ FFI) memory backends.
+//! Supports both CPU (system allocator) and GPU (Rust device backend) memory backends.
 //! GPU allocations are tracked through an internal `Allocation` enum so that
 //! explicit deallocation and [`Drop`] dispatch to the correct backend path.
 //!
@@ -10,14 +10,22 @@
 //! failures can be returned to the caller; [`Drop`] is retained as a final
 //! cleanup path for unwinding and registry teardown.
 //!
+use crate::backend::types::{DeviceBuffer, DeviceKind};
 use crate::counter::AtomicRefCounter;
 use crate::error::StorageError;
-use crate::ffi::cpp::{
-    DeviceBuffer, DeviceKind, NovaError, deviceRelease, deviceReserve, deviceResize,
-    getDeviceBackend,
-};
 use std::alloc::{Layout, alloc, dealloc, realloc};
-use std::ffi::CStr;
+
+/// Prefixes a backend failure message with the storage operation that
+/// surfaced it, preserving the error code.
+fn with_device_prefix(error: StorageError, prefix: &str) -> StorageError {
+    match error {
+        StorageError::DeviceError { code, message } => StorageError::DeviceError {
+            code,
+            message: format!("{prefix}: {message}"),
+        },
+        other => other,
+    }
+}
 
 /// Describes the allocator responsible for a storage block.
 ///
@@ -31,10 +39,10 @@ enum Allocation {
         layout: Layout,
     },
     /// Memory allocated on a GPU device or as pinned host memory through the
-    /// C++ FFI bridge.
+    /// Rust device backend.
     Gpu {
         /// Backend-specific buffer descriptor that must be passed to
-        /// [`deviceRelease`] when the storage is freed.
+        /// [`crate::backend::release_op`] when the storage is freed.
         device_buf: DeviceBuffer,
     },
 }
@@ -127,7 +135,7 @@ impl RustStorage {
     }
 
     /// Allocates GPU device memory (or pinned host memory) through the
-    /// C++ FFI layer.
+    /// Rust device backend.
     ///
     /// When `pin_memory` is `true` the memory is allocated as page-locked
     /// host memory via the active GPU backend; otherwise it is allocated
@@ -144,14 +152,14 @@ impl RustStorage {
     /// # Ownership
     ///
     /// The returned storage starts with a reference count of one. Device
-    /// buffers remain owned by the C++ backend until [`Self::deallocate`]
+    /// buffers remain owned by the Rust backend until [`Self::deallocate`]
     /// succeeds.
     ///
     /// # Errors
     ///
     /// Returns [`StorageError::InvalidSize`] when `size` or `requested` is
     /// zero or when `requested` exceeds `size`, or [`StorageError::DeviceError`]
-    /// with the C++ status message when the backend operation fails. A backend
+    /// with the backend status message when the backend operation fails. A backend
     /// that succeeds with an unusable size is released; a failed release is
     /// reported as [`StorageError::DeviceError`] instead of being discarded.
     pub fn allocate_device(
@@ -172,69 +180,35 @@ impl RustStorage {
             device_buf_ptr: std::ptr::null_mut(),
         };
 
-        let kind = unsafe { getDeviceBackend() };
+        let kind = crate::backend::get_device_backend();
 
-        // SAFETY: device_buf is a valid, writable stack allocation.
-        let mut device_id = -1;
-        let status: crate::NovaStatus = unsafe {
-            deviceReserve(
-                size,
-                &mut device_buf,
-                pin_memory,
-                kind,
-                requested_device_id,
-                &mut device_id,
-                std::ptr::null_mut(),
-            )
+        let device_id = match crate::backend::reserve_op(
+            size,
+            &mut device_buf,
+            pin_memory,
+            kind,
+            requested_device_id,
+            None,
+        ) {
+            Ok(selected) => selected,
+            Err(error) => {
+                return Err(with_device_prefix(error, "Device allocation failed"));
+            }
         };
-
-        if status.err != NovaError::Success {
-            let msg = if status.message.is_null() {
-                "Device operation failed with no error message".into()
-            } else {
-                // SAFETY: message points to a valid C string owned by the bridge.
-                unsafe { CStr::from_ptr(status.message) }
-                    .to_string_lossy()
-                    .into_owned()
-            };
-            return Err(StorageError::DeviceError {
-                code: status.err,
-                message: format!("Device allocation failed: {msg}"),
-            });
-        }
 
         // Get bytes before device_buf move
         let bytes = device_buf.bytes;
 
         if bytes == 0 || bytes < requested {
-            // The backend reported success with an unusable size: release
-            // the buffer instead of registering a reservation that violates
-            // the requested <= bytes contract. A failed release must be
-            // reported, or no registry entry owns the C++ descriptor.
-            let release = unsafe {
-                deviceRelease(
-                    &mut device_buf as *mut DeviceBuffer,
-                    device_id,
-                    std::ptr::null_mut(),
-                )
-            };
-            return Err(if release.err == NovaError::Success {
-                StorageError::InvalidSize
-            } else {
-                let msg = if release.message.is_null() {
-                    "Device release failed with no error message".into()
-                } else {
-                    // SAFETY: message points to a valid C string owned by the bridge.
-                    unsafe { CStr::from_ptr(release.message) }
-                        .to_string_lossy()
-                        .into_owned()
-                };
-                StorageError::DeviceError {
-                    code: release.err,
-                    message: format!(
-                        "Device allocation returned an unusable size ({bytes} < {requested}) and release failed: {msg}"
+            let release = crate::backend::release_op(&mut device_buf, device_id, None);
+            return Err(match release {
+                Ok(()) => StorageError::InvalidSize,
+                Err(error) => with_device_prefix(
+                    error,
+                    &format!(
+                        "Device allocation returned an unusable size ({bytes} < {requested}) and release failed"
                     ),
-                }
+                ),
             });
         }
 
@@ -293,46 +267,23 @@ impl RustStorage {
                 let pinned = device_buf.is_pinned;
                 let rounded = crate::rounding::resolve(requested, true, pinned)
                     .ok_or(StorageError::InvalidSize)?;
-                // SAFETY: device_buf was returned by a previous
-                // deviceReserve call and has not been freed yet.
                 let device_id = self.device_id.unwrap_or(-1);
                 let previous_ptr = self.ptr;
                 // A null stream selects the device engine stream, which owns
                 // the buffer: the backend rejects a resize submitted on a
                 // different stream.
-                let status: crate::NovaStatus = unsafe {
-                    deviceResize(
-                        device_buf as *mut DeviceBuffer,
-                        rounded,
-                        device_id,
-                        std::ptr::null_mut(),
-                    )
-                };
+                let result = crate::backend::resize_op(device_buf, rounded, device_id, None);
 
                 if device_buf.ptr != previous_ptr.cast() {
                     self.ptr = device_buf.ptr.cast();
                     self.size_bytes = device_buf.bytes;
                 }
 
-                if status.err != NovaError::Success {
-                    let msg = if status.message.is_null() {
-                        "Device operation failed with no error message".into()
-                    } else {
-                        // SAFETY: message points to a valid C string owned by the bridge.
-                        unsafe { CStr::from_ptr(status.message) }
-                            .to_string_lossy()
-                            .into_owned()
-                    };
-                    return Err(StorageError::DeviceError {
-                        code: status.err,
-                        message: format!("Device resize failed: {msg}"),
-                    });
+                if let Err(error) = result {
+                    return Err(with_device_prefix(error, "Device resize failed"));
                 }
 
                 if device_buf.bytes == 0 || device_buf.bytes < requested {
-                    // The backend reported success with an unusable size.
-                    // The previous buffer is already gone; keep the new
-                    // pointer so the storage is not left dangling.
                     self.ptr = device_buf.ptr as *mut u8;
                     self.size_bytes = device_buf.bytes;
                     return Err(StorageError::InvalidSize);
@@ -397,35 +348,16 @@ impl RustStorage {
                 Ok(())
             }
             Allocation::Gpu { device_buf } => {
-                // SAFETY: device_buf was returned by a previous
-                // deviceReserve call and has not been freed yet.
                 let device_id = self.device_id.unwrap_or(-1);
                 // A null stream selects the device engine stream, which owns
                 // the buffer: the backend rejects a release submitted on a
                 // different stream.
-                let status = unsafe {
-                    deviceRelease(
-                        device_buf as *mut DeviceBuffer,
-                        device_id,
-                        std::ptr::null_mut(),
-                    )
-                };
+                let result = crate::backend::release_op(device_buf, device_id, None);
                 if device_buf.ptr.is_null() {
                     self.ptr = std::ptr::null_mut();
                 }
-                if status.err != NovaError::Success {
-                    let msg = if status.message.is_null() {
-                        "The device backend did not provide a failure description".to_string()
-                    } else {
-                        // SAFETY: the C++ bridge returns a valid NUL-terminated message.
-                        unsafe { CStr::from_ptr(status.message) }
-                            .to_string_lossy()
-                            .into_owned()
-                    };
-                    return Err(StorageError::DeviceError {
-                        code: status.err,
-                        message: format!("Device release failed: {msg}"),
-                    });
+                if let Err(error) = result {
+                    return Err(with_device_prefix(error, "Device release failed"));
                 }
                 self.ptr = std::ptr::null_mut();
                 Ok(())
@@ -462,7 +394,7 @@ impl RustStorage {
         }
     }
 
-    /// Returns `true` if the storage uses the C++ device-memory backend.
+    /// Returns `true` if the storage uses the Rust device backend.
     ///
     /// This is also `true` for pinned host allocations because they are
     /// allocated and released by the active GPU backend.

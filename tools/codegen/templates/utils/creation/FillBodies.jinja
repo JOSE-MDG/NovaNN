@@ -1,0 +1,469 @@
+{#-
+  Body emitters for the fill maps. One macro per body kind, so the JSON
+  rules only name the kind and the ISA tier.
+-#}
+{%- from "utils/creation/FillTypes.jinja" import fill_type, fill_ptr_member, fill_offset -%}
+
+{%- set ops = {
+  "broadcast_f64": {
+    "128": {"reg": "__m128d", "set1": "_mm_set1_pd", "store": "_mm_storeu_pd", "cast": ""},
+    "256": {"reg": "__m256d", "set1": "_mm256_set1_pd", "store": "_mm256_storeu_pd", "cast": ""},
+    "512": {"reg": "__m512d", "set1": "_mm512_set1_pd", "store": "_mm512_storeu_pd", "cast": ""}
+  },
+  "broadcast_f32": {
+    "128": {"reg": "__m128", "set1": "_mm_set1_ps", "store": "_mm_storeu_ps", "cast": ""},
+    "256": {"reg": "__m256", "set1": "_mm256_set1_ps", "store": "_mm256_storeu_ps", "cast": ""},
+    "512": {"reg": "__m512", "set1": "_mm512_set1_ps", "store": "_mm512_storeu_ps", "cast": ""}
+  },
+  "broadcast_fp16": {
+    "512": {"reg": "__m512h", "set1": "_mm512_set1_ph", "store": "_mm512_storeu_ph", "cast": ""}
+  },
+  "broadcast_byte": {
+    "128": {"reg": "__m128i", "set1": "_mm_set1_epi8", "store": "_mm_storeu_si128", "cast": "(__m128i_u *)"},
+    "256": {"reg": "__m256i", "set1": "_mm256_set1_epi8", "store": "_mm256_storeu_si256", "cast": "(__m256i_u *)"},
+    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi8", "store": "_mm512_storeu_si512", "cast": ""}
+  },
+  "broadcast_s8": {
+    "128": {"reg": "__m128i", "set1": "_mm_set1_epi8", "store": "_mm_storeu_si128", "cast": "(__m128i_u *)"},
+    "256": {"reg": "__m256i", "set1": "_mm256_set1_epi8", "store": "_mm256_storeu_si256", "cast": "(__m256i_u *)"},
+    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi8", "store": "_mm512_storeu_si512", "cast": ""}
+  },
+  "broadcast_s16": {
+    "128": {"reg": "__m128i", "set1": "_mm_set1_epi16", "store": "_mm_storeu_si128", "cast": "(__m128i_u *)"},
+    "256": {"reg": "__m256i", "set1": "_mm256_set1_epi16", "store": "_mm256_storeu_si256", "cast": "(__m256i_u *)"},
+    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi16", "store": "_mm512_storeu_si512", "cast": ""}
+  },
+  "broadcast_s32": {
+    "128": {"reg": "__m128i", "set1": "_mm_set1_epi32", "store": "_mm_storeu_si128", "cast": "(__m128i_u *)"},
+    "256": {"reg": "__m256i", "set1": "_mm256_set1_epi32", "store": "_mm256_storeu_si256", "cast": "(__m256i_u *)"},
+    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi32", "store": "_mm512_storeu_si512", "cast": ""}
+  },
+  "broadcast_s64": {
+    "128": {"reg": "__m128i", "set1": "_mm_set1_epi64x", "store": "_mm_storeu_si128", "cast": "(__m128i_u *)"},
+    "256": {"reg": "__m256i", "set1": "_mm256_set1_epi64x", "store": "_mm256_storeu_si256", "cast": "(__m256i_u *)"},
+    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi64", "store": "_mm512_storeu_si512", "cast": ""}
+  },
+  "broadcast_bf16": {
+    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi16", "store": "_mm512_storeu_si512", "cast": ""}
+  }
+} -%}
+
+{%- macro step_type(abbr) -%}
+  {%- if abbr == "f64" %}F64
+  {%- elif abbr == "f32" %}F32
+  {%- elif abbr == "fp16" %}FP16
+  {%- elif abbr == "bf16" %}BF16
+  {%- elif abbr == "fp8e4m3" or abbr == "fp8e5m2" %}S8
+  {%- else %}{{ abbr | upper }}
+  {%- endif -%}
+{%- endmacro -%}
+
+{%- macro emit_doxygen(abbr, tier, layout) -%}
+/**
+ * @brief Fill a {{ layout }} {{ abbr }} tensor with one value.
+{%- if tier %}
+ *
+ * Requires: {{ tier.requires }}
+{%- endif %}
+ *
+ * @param[in,out]  ten    Tensor to fill in place.
+ * @param[in]      value  Value to write, interpreted as {{ fill_type(abbr) }}.
+ * @param[in,out]  status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */{%- endmacro %}
+
+{%- macro emit_omp_loop(store_expr) -%}
+#ifdef NOVA_OPENMP
+  auto threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const LayoutWork work = make_layout_work(ten);
+  const ParallelDecision decision = decide_layout(&work, threads);
+
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+  for (i = 0; i < n; i += step) {
+    {{ store_expr }}
+  }
+#else
+  for (i = 0; i < n; i += step) {
+    {{ store_expr }}
+  }
+#endif
+{%- endmacro -%}
+
+{%- macro emit_broadcast(kind, abbr, tier, sig) -%}
+{%- set op = ops[kind][tier.bits|string] -%}
+  const size_t step = NOVA_SIMD_{{ step_type(abbr) }}_WITH_{{ tier.step }};
+  const size_t n = ten->size - (ten->size % step);
+  size_t i = 0;
+  {{ fill_type(abbr) }} *d = ten->data.{{ fill_ptr_member(abbr) }} + {{ fill_offset(sig) }};
+{%- if kind == "broadcast_byte" %}
+  char bits;
+  memcpy(&bits, value.{{ fill_ptr_member(abbr) }}, sizeof(bits));
+{% endif -%}
+  {{ op.reg }} r = {{ op.set1 }}({{ "bits" if kind == "broadcast_byte" else "*value." + fill_ptr_member(abbr) }});
+{{ emit_omp_loop(op.store + "(" + op.cast + "&d[i], r);") }}
+  if (ten->size >= step) {
+    {{ op.store }}({{ op.cast }}&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.{{ fill_ptr_member(abbr) }};
+    }
+  }
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+{% endmacro -%}
+
+{%- macro emit_bf16_broadcast(abbr, tier, sig) -%}
+#if defined(__clang__) && __clang_major__ >= 23
+  // When clang >= 23 -> _mm512_set1_pbh()/_mm512_storeu_pbh() is available
+  const size_t step = NOVA_SIMD_BF16_WITH_{{ tier.step }};
+  const size_t n = ten->size - (ten->size % step);
+  size_t i = 0;
+  bfloat16 *d = ten->data.bf16 + {{ fill_offset(sig) }};
+  __m512bh r = _mm512_set1_pbh(*value.bf16);
+
+{{ emit_omp_loop("_mm512_storeu_pbh(&d[i], r);") }}
+  if (ten->size >= step) {
+    _mm512_storeu_pbh(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.bf16;
+    }
+  }
+#else
+  const size_t step = NOVA_SIMD_BF16_WITH_{{ tier.step }};
+  const size_t n = ten->size - (ten->size % step);
+  size_t i = 0;
+  bfloat16 *d = ten->data.bf16 + {{ fill_offset(sig) }};
+  short bits;
+  memcpy(&bits, value.bf16, sizeof(bits));
+  __m512i r = _mm512_set1_epi16(bits);
+
+{{ emit_omp_loop("_mm512_storeu_si512(&d[i], r);") }}
+  if (ten->size >= step) {
+    _mm512_storeu_si512(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.bf16;
+    }
+  }
+#endif
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+{% endmacro -%}
+
+{%- macro emit_variant_body(kind, abbr, tier_name, tier, sig) -%}
+{%- if kind == "stub" -%}
+{%- elif kind == "delegate" -%}
+  fill_contiguous_map_{{ sig.delegate_to }}_{{ tier_name }}(ten, value, status);
+{%- elif kind == "broadcast_bf16" -%}
+{{ emit_bf16_broadcast(abbr, tier, sig) }}
+{%- elif kind.startswith("broadcast_") -%}
+{{ emit_broadcast(kind, abbr, tier, sig) }}
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro emit_scalar_body(kind, abbr, sig) -%}
+{%- if kind == "stub" -%}
+{%- elif kind == "delegate" -%}
+  fill_contiguous_map_{{ sig.delegate_to }}_scalar(ten, value, status);
+{%- elif kind.startswith("broadcast_") -%}
+  const size_t n = ten->size;
+  const {{ fill_type(abbr) }} val = *value.{{ fill_ptr_member(abbr) }};
+  {{ fill_type(abbr) }} *d = ten->data.{{ fill_ptr_member(abbr) }} + {{ fill_offset(sig) }};
+#ifdef NOVA_OPENMP
+  auto threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const LayoutWork work = make_layout_work(ten);
+  const ParallelDecision decision = decide_layout(&work, threads);
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+  for (size_t i = 0; i < n; ++i) {
+    d[i] = val;
+  }
+#else
+  for (size_t i = 0; i < n; ++i) {
+    d[i] = val;
+  }
+#endif
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro emit_strided_helpers() -%}
+/**
+ * @def FILL_STRIDED_SPAN(width)
+ * @brief Defines a strided run filler for one storage-unit width.
+ *
+ * @details
+ * Baking the width into the loop keeps the width dispatch out of the
+ * inner loop, exactly as in the contiguous layout copy. Elements at
+ * least one cache line apart miss on every store and the hardware
+ * streamer cannot track them, so those stores prefetch ahead by
+ * roughly 1 KiB of stride distance; dense spans stay below one line
+ * per element, where the streamer already runs ahead.
+ */
+#define FILL_STRIDED_SPAN(width)                                               \
+  static inline void fill_strided_span_##width(                                \
+      unsigned char *restrict dst, const unsigned char *restrict pat,          \
+      size_t count, size_t stride) {                                           \
+    const size_t dist =                                                        \
+        stride >= 64 ? (1024 / stride != 0 ? 1024 / stride : 1) : 0;           \
+    for (size_t i = 0; i < count; ++i) {                                       \
+      if (dist != 0 && i + dist < count) {                                     \
+        __builtin_prefetch(dst + (dist * stride), 1, 1);                       \
+      }                                                                        \
+      memcpy(dst, pat, (width));                                               \
+      dst += stride;                                                           \
+    }                                                                          \
+  }
+
+FILL_STRIDED_SPAN(1)
+FILL_STRIDED_SPAN(2)
+FILL_STRIDED_SPAN(4)
+FILL_STRIDED_SPAN(8)
+
+#undef FILL_STRIDED_SPAN
+
+/**
+ * @brief Fill one strided run of storage units with a byte pattern.
+ *
+ * @param[out] dst       First unit of the run.
+ * @param[in]  pat       Byte pattern of one unit.
+ * @param[in]  count     Units in the run.
+ * @param[in]  stride    Byte distance between consecutive units.
+ * @param[in]  item_size Bytes per unit.
+ */
+static inline void fill_strided_span(unsigned char *restrict dst,
+                                     const unsigned char *restrict pat,
+                                     size_t count, size_t stride,
+                                     size_t item_size) {
+  switch (item_size) {
+  case 1:
+    fill_strided_span_1(dst, pat, count, stride);
+    break;
+  case 2:
+    fill_strided_span_2(dst, pat, count, stride);
+    break;
+  case 4:
+    fill_strided_span_4(dst, pat, count, stride);
+    break;
+  case 8:
+    fill_strided_span_8(dst, pat, count, stride);
+    break;
+  default:
+    for (size_t i = 0; i < count; ++i) {
+      memcpy(dst, pat, item_size);
+      dst += stride;
+    }
+    break;
+  }
+}
+
+/**
+ * @brief Fill one innermost run, through @c memset when the pattern is
+ *        a single repeated byte and the run is dense.
+ *
+ * @param[out] dst       First unit of the run.
+ * @param[in]  pat       Byte pattern of one unit.
+ * @param[in]  ubyte     The repeated byte when @p uniform holds.
+ * @param[in]  uniform   Nonzero when every pattern byte is equal.
+ * @param[in]  count     Units in the run.
+ * @param[in]  stride    Byte distance between consecutive units.
+ * @param[in]  item_size Bytes per unit.
+ */
+static inline void fill_strided_run(unsigned char *restrict dst,
+                                    const unsigned char *restrict pat,
+                                    unsigned char ubyte, int uniform,
+                                    size_t count, size_t stride,
+                                    size_t item_size) {
+  if (uniform && stride == item_size) {
+    memset(dst, ubyte, count * item_size);
+    return;
+  }
+  fill_strided_span(dst, pat, count, stride, item_size);
+}
+{%- endmacro -%}
+
+{%- macro emit_strided_raw() -%}
+  const CollapsedView cv = collapse(ten);
+  const size_t item_size = ten->item_size;
+  unsigned char *dst = ten->data.data + ten->offset;
+  unsigned char pat[8];
+  if (item_size > sizeof(pat)) {
+    status->err = novaDtypeNotSupported;
+    status->message = "Fill pattern wider than the staging buffer.\n";
+    return;
+  }
+  memcpy(pat, value.data, item_size);
+
+  if (ten->size == 0) {
+    status->err = novaSuccess;
+    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    return;
+  }
+  /* Defense in depth: is_contiguous() routes every 0-D tensor to the
+   * contiguous path, but a direct strided caller would underflow the
+   * cv.strides[cv.ndims - 1] index below without this branch. */
+  if (cv.ndims == 0) {
+    memcpy(dst, pat, item_size);
+    status->err = novaSuccess;
+    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    return;
+  }
+
+  const unsigned char ubyte = pat[0];
+  int uniform = 1;
+  for (size_t i = 1; i < item_size; ++i) {
+    uniform &= (pat[i] == ubyte);
+  }
+  const size_t inner_stride = cv.strides[cv.ndims - 1];
+  /* A stride below the item size makes consecutive runs write overlapping
+   * bytes, so parallel writers would race with order-dependent results;
+   * the serial fallback covers this and zero strides alike. */
+  int has_overlapping_stride = 0;
+  for (size_t dim = 0; dim < cv.ndims; ++dim) {
+    has_overlapping_stride |= (cv.strides[dim] < item_size);
+  }
+
+  ParallelDecision decision = {.go = false, .num_threads = 1};
+#ifdef NOVA_OPENMP
+  {
+    auto threads = get_num_threads_from(ParallelComputeGroup, status);
+    if (status->err != novaSuccess) {
+      return;
+    }
+    const LayoutWork work = make_layout_work(ten);
+    decision = decide_layout(&work, threads);
+    if (has_overlapping_stride) {
+      decision.go = false;
+      decision.num_threads = 1;
+    }
+  }
+#else
+  (void)has_overlapping_stride;
+  (void)decision;
+#endif
+
+  if (cv.ndims == 1) {
+    const size_t stride = cv.strides[0];
+    const size_t nthreads = decision.go ? decision.num_threads : 1;
+    const size_t chunk =
+        (ten->size + nthreads - 1) / nthreads;
+    const size_t chunks = (ten->size + chunk - 1) / chunk;
+#ifdef NOVA_OPENMP
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+#endif
+    for (size_t c = 0; c < chunks; ++c) {
+      const size_t begin = c * chunk;
+      const size_t count =
+          ten->size - begin < chunk ? ten->size - begin : chunk;
+      fill_strided_run(dst + (begin * stride), pat, ubyte, uniform, count,
+                       stride, item_size);
+    }
+    status->err = novaSuccess;
+    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    return;
+  }
+
+  if (cv.ndims == 2) {
+    const size_t d0 = cv.shape[0];
+    const size_t d1 = cv.shape[1];
+    const size_t s0 = cv.strides[0];
+    if (inner_stride == item_size) {
+#ifdef NOVA_OPENMP
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+#endif
+      for (size_t row = 0; row < d0; ++row) {
+        if (row + 1 < d0) {
+          __builtin_prefetch(dst + ((row + 1) * s0), 1, 1);
+        }
+        fill_strided_run(dst + (row * s0), pat, ubyte, uniform, d1, inner_stride,
+                         item_size);
+      }
+    } else {
+      const size_t tile = 64;
+      const size_t n_tiles0 = (d0 + tile - 1) / tile;
+      const size_t n_tiles1 = (d1 + tile - 1) / tile;
+#ifdef NOVA_OPENMP
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+#endif
+      for (size_t tr = 0; tr < n_tiles0; ++tr) {
+        const size_t r0 = tr * tile;
+        const size_t r_end = r0 + tile < d0 ? r0 + tile : d0;
+        for (size_t tc = 0; tc < n_tiles1; ++tc) {
+          const size_t c0 = tc * tile;
+          const size_t c_end = c0 + tile < d1 ? c0 + tile : d1;
+          if (s0 <= inner_stride) {
+            for (size_t col = c0; col < c_end; ++col) {
+              unsigned char *colp = dst + (r0 * s0) + (col * inner_stride);
+              if (col + 1 < c_end) {
+                __builtin_prefetch(colp + inner_stride, 1, 1);
+              }
+              fill_strided_span(colp, pat, r_end - r0, s0, item_size);
+            }
+          } else {
+            for (size_t row = r0; row < r_end; ++row) {
+              unsigned char *rowp = dst + (row * s0) + (c0 * inner_stride);
+              if (row + 1 < r_end) {
+                __builtin_prefetch(rowp + s0, 1, 1);
+              }
+              fill_strided_span(rowp, pat, c_end - c0, inner_stride,
+                                item_size);
+            }
+          }
+        }
+      }
+    }
+    status->err = novaSuccess;
+    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    return;
+  }
+
+  const size_t nd = cv.ndims;
+  const size_t outer = cv.shape[0];
+  const size_t inner_total = ten->size / outer;
+  const size_t d_last = cv.shape[nd - 1];
+  const size_t mid_count = inner_total / d_last;
+#ifdef NOVA_OPENMP
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+#endif
+  for (size_t row = 0; row < outer; ++row) {
+    if (row + 1 < outer) {
+      __builtin_prefetch(dst + ((row + 1) * cv.strides[0]), 1, 1);
+    }
+    unsigned char *rowp = dst + (row * cv.strides[0]);
+    coords_t mid = {0};
+    size_t s_mid = 0;
+    for (size_t m = 0; m < mid_count; ++m) {
+      fill_strided_run(rowp + s_mid, pat, ubyte, uniform, d_last,
+                       inner_stride, item_size);
+      for (size_t dim = nd - 2; dim >= 1; --dim) {
+        mid[dim]++;
+        s_mid += cv.strides[dim];
+        if (mid[dim] < cv.shape[dim]) {
+          break;
+        }
+        mid[dim] = 0;
+        s_mid -= cv.shape[dim] * cv.strides[dim];
+        if (dim == 1) {
+          break;
+        }
+      }
+    }
+  }
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+{% endmacro -%}
+

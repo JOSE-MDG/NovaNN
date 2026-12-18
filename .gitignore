@@ -33,6 +33,7 @@ dist/
 
 # Cache
 .cache/
+.ruff_cache
 
 # Cargo crate
 Cargo.lock
@@ -44,7 +45,7 @@ vcpkg_installed/
 Testing/
 
 # Agents
-agents-memory/
+agents/
 
 # Local implementation specs
 specs/

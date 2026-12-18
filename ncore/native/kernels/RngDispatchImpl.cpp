@@ -17,17 +17,16 @@
 
 #include <ncore/core/status.h>
 #include <ncore/headeronly/macros.h>
+#include <ncore/memory/ffi.hpp>
 #include <ncore/native/kernels/random/rng.h>
 
 #include "utils/KernelDispatcher.hpp"
 
 #ifdef NOVA_HAS_CUDA
 #include "cuda/kernels/random/RngFillKernel.h"
-#include "cuda/memory/CudaEngineStream.hpp"
 #endif
 #ifdef NOVA_HAS_HIP
 #include "hip/kernels/random/RngFillKernel.h"
-#include "hip/memory/HipEngineStream.hpp"
 #endif
 
 /**
@@ -101,12 +100,14 @@ extern "C" novaStatus_t launchRngFillU64Kernel(const uint32_t key[2],
                                                int32_t device_id) {
   rng_stream_t stream = nullptr;
 #if defined(NOVA_HAS_CUDA) && !defined(NOVA_HAS_HIP)
-  const novaStatus_t status = CudaEngineStream::get(device_id, &stream);
+  const novaStatus_t status =
+      deviceEngineStream(device_id, reinterpret_cast<void **>(&stream));
   if (status.err != novaSuccess) {
     return status;
   }
 #elif defined(NOVA_HAS_HIP) && !defined(NOVA_HAS_CUDA)
-  const novaStatus_t status = HipEngineStream::get(device_id, &stream);
+  const novaStatus_t status =
+      deviceEngineStream(device_id, reinterpret_cast<void **>(&stream));
   if (status.err != novaSuccess) {
     return status;
   }
@@ -121,12 +122,14 @@ extern "C" novaStatus_t launchRngFillU32Kernel(const uint32_t key[2],
                                                int32_t device_id) {
   rng_stream_t stream = nullptr;
 #if defined(NOVA_HAS_CUDA) && !defined(NOVA_HAS_HIP)
-  const novaStatus_t status = CudaEngineStream::get(device_id, &stream);
+  const novaStatus_t status =
+      deviceEngineStream(device_id, reinterpret_cast<void **>(&stream));
   if (status.err != novaSuccess) {
     return status;
   }
 #elif defined(NOVA_HAS_HIP) && !defined(NOVA_HAS_CUDA)
-  const novaStatus_t status = HipEngineStream::get(device_id, &stream);
+  const novaStatus_t status =
+      deviceEngineStream(device_id, reinterpret_cast<void **>(&stream));
   if (status.err != novaSuccess) {
     return status;
   }

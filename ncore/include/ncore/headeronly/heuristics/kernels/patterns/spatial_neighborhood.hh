@@ -185,10 +185,12 @@ resolveSpatialNeighborhood(const SpatialNeighborhoodParams &p) noexcept {
   double bestScore = 0.0;
   const uint64_t spanD = detail::filterSpan(p.filterD, p.dilationD);
   const bool stageHalo = p.border != BorderStrategy::InLoop;
+  const bool hasDepth = p.inD > 1U;
   const uint64_t filterArea =
       detail::satMul(detail::satMul(spanH, spanW), spanD);
   uint64_t tensorStaged = detail::satMul(
-      detail::satMul(detail::satMul((32U + spanH) * (32U + spanW), 32U + spanD),
+      detail::satMul(detail::satMul(detail::satMul(32U + spanH, 32U + spanW),
+                                    hasDepth ? 32U + spanD : 1U),
                      p.itemSize),
       p.inChannels);
   uint64_t smemLimit = p.device.smemPerBlock;
@@ -217,10 +219,11 @@ resolveSpatialNeighborhood(const SpatialNeighborhoodParams &p) noexcept {
   for (uint32_t tile = 8; tile <= 32 && !tensorForm; tile *= 2) {
     const uint64_t dimH = stageHalo ? tile + spanH : tile;
     const uint64_t dimW = stageHalo ? tile + spanW : tile;
-    const uint64_t dimD = stageHalo ? tile + spanD : tile;
-    const uint64_t staged = detail::satMul(
-        detail::satMul(detail::satMul(dimH, dimW), dimD * p.itemSize),
-        p.inChannels);
+    const uint64_t dimD = hasDepth ? (stageHalo ? tile + spanD : tile) : 1U;
+    const uint64_t staged =
+        detail::satMul(detail::satMul(detail::satMul(dimH, dimW),
+                                      detail::satMul(dimD, p.itemSize)),
+                       p.inChannels);
     const uint32_t tt = tileThreads(tile);
     const uint64_t need =
         detail::satAdd(staged, detail::satMul(p.kernel.dynSmemPerThread, tt));

@@ -1,48 +1,39 @@
 //! Build script for the NovaNN Rust crate.
 //!
-//! This script links the pre-compiled C++ static library (`memorycsrc`)
-//! produced by CMake and configures conditional compilation flags.
+//! Emits the compile-time GPU slot count read from the `NCORE_MAX_GPUS`
+//! environment variable, which CMake forwards from the identically named
+//! cache variable in the root `CMakeLists.txt`. The generated constant
+//! bounds the per-device pool and engine-stream slot tables in the backend,
+//! mirroring `NCORE_COMPILE_TIME_MAX_GPUS` on the C++ side.
 //!
 //! # Environment variables
 //!
-//! | Variable         | Required | Default     | Description                              |
-//! |------------------|----------|-------------|------------------------------------------|
-//! | `MEMORYCSRC_DIR` | no       | —           | Path to the compiled C++ static library. |
-//! | `MEMORYCSRC_NAME`| no       | `memorycsrc`| Name of the static library (without lib prefix). |
-//!
-//! When `MEMORYCSRC_DIR` is set, the script emits the native link search path,
-//! static library, and C++ runtime dependencies required by the CMake build.
-//! When it is absent, the Rust crate can still be checked independently; the
-//! native link configuration is expected to be supplied by CMake.
+//! | Variable         | Required | Default | Description                              |
+//! |------------------|----------|---------|------------------------------------------|
+//! | `NCORE_MAX_GPUS` | no       | `16`    | Maximum GPU ordinals usable in one process. |
+
+use std::fmt::Write as _;
+use std::path::PathBuf;
 
 fn main() {
-    let csrc_dir = match std::env::var("MEMORYCSRC_DIR") {
-        Ok(path) => path,
-        Err(_) => {
-            println!(
-                "cargo:warning=MEMORYCSRC_DIR is not set; native linking is configured by CMake"
-            );
-            return;
+    let raw = std::env::var("NCORE_MAX_GPUS").unwrap_or_else(|_| "16".to_string());
+    let max_gpus: usize = match raw.trim().parse::<usize>() {
+        Ok(value) if value >= 1 => value,
+        _ => {
+            println!("cargo:warning=NCORE_MAX_GPUS '{raw}' is not a positive integer; using 16");
+            16
         }
     };
 
-    let csrc_name = std::env::var("MEMORYCSRC_NAME").unwrap_or_else(|_| "memorycsrc".to_string());
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR is set by Cargo"));
+    let mut content = String::new();
+    let _ = writeln!(
+        content,
+        "/// Maximum GPU ordinals usable in one process (from `NCORE_MAX_GPUS`)."
+    );
+    let _ = writeln!(content, "pub const MAX_GPUS: usize = {max_gpus};");
+    std::fs::write(out_dir.join("max_gpus.rs"), content).expect("write generated const");
 
-    // Link the pre-compiled C++ static library and its standard library runtime.
-    println!("cargo:rustc-link-search=native={}", csrc_dir);
-    println!("cargo:rustc-link-lib=static={}", csrc_name);
-    println!("cargo:rustc-link-lib=stdc++");
-
+    println!("cargo:rerun-if-env-changed=NCORE_MAX_GPUS");
     println!("cargo:rerun-if-changed=build.rs");
-
-    println!("cargo:rerun-if-env-changed=MEMORYCSRC_DIR");
-    println!("cargo:rerun-if-env-changed=MEMORYCSRC_NAME");
-
-    // C++ FFI source files — recompile when any of these change.
-    println!("cargo:rerun-if-changed=csrc/ffi.cpp");
-    println!("cargo:rerun-if-changed=../include/ncore/memory/ffi.hpp");
-    println!("cargo:rerun-if-changed=csrc/admin.cpp");
-    println!("cargo:rerun-if-changed=../include/ncore/memory/admin.hpp");
-    println!("cargo:rerun-if-env-changed=CUDA_DEVICE_MEMORY_DIR");
-    println!("cargo:rerun-if-env-changed=HIP_DEVICE_MEMORY_DIR");
 }

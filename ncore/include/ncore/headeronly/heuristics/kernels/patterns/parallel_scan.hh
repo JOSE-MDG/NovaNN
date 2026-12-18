@@ -76,16 +76,24 @@ constexpr bool scanOpSimple(ScanOp op) noexcept {
 }
 
 /**
- * @brief Odd elements per thread that fit the final tile in smem.
+ * @brief Block size and elements per thread that fit the final tile in smem.
  *
  * @details
  * Candidates 7, 5, 3 are coprime with the 32 banks without demanding
  * divisibility. When none fits at @p threads, the block is halved (one
  * warp floor) and the scan repeats; a tile that still cannot stage
- * falls back to one element per thread.
+ * falls back to one element per thread. Both fields are returned because
+ * halving the block is only correct if the launch uses the halved size:
+ * returning just @c ept would leave the caller launching @p threads with
+ * an element count sized for a smaller block, exceeding the smem budget.
  */
-inline uint64_t scanElemsPerThread(const ParallelScanParams &p,
-                                   uint32_t threads) noexcept {
+struct ScanSizing {
+  uint32_t threads = 0; ///< Block size the @c ept was sized for.
+  uint64_t ept = 0;     ///< Elements per thread.
+};
+
+inline ScanSizing scanSizing(const ParallelScanParams &p,
+                             uint32_t threads) noexcept {
   const uint32_t warp = detail::effectiveWarp(p.device);
   uint32_t t = threads != 0 ? threads : warp;
   const uint64_t fixed =
@@ -100,7 +108,7 @@ inline uint64_t scanElemsPerThread(const ParallelScanParams &p,
   for (;;) {
     for (uint64_t ept = 7; ept >= 3; ept -= 2) {
       if (limit == 0) {
-        return ept;
+        return ScanSizing{.threads = t, .ept = ept};
       }
       const uint64_t bytes =
           detail::satAdd(detail::satAdd(detail::satMul(detail::satMul(t, ept),
@@ -108,7 +116,7 @@ inline uint64_t scanElemsPerThread(const ParallelScanParams &p,
                                         fixed),
                          extra);
       if (bytes <= limit) {
-        return ept;
+        return ScanSizing{.threads = t, .ept = ept};
       }
     }
     if (t <= warp) {
@@ -116,7 +124,13 @@ inline uint64_t scanElemsPerThread(const ParallelScanParams &p,
     }
     t = (t / 2U) < warp ? warp : t / 2U;
   }
-  return 1;
+  return ScanSizing{.threads = t, .ept = 1U};
+}
+
+/// @brief Odd elements per thread that fit the final tile in smem.
+inline uint64_t scanElemsPerThread(const ParallelScanParams &p,
+                                   uint32_t threads) noexcept {
+  return scanSizing(p, threads).ept;
 }
 
 } // namespace detail
@@ -180,7 +194,12 @@ resolveParallelScanFullPlan(const ParallelScanParams &p) noexcept {
   }
   const uint32_t warp = detail::effectiveWarp(p.device);
   uint32_t threads = pickBlockThreads(p.device, p.kernel);
-  const uint64_t ept = detail::scanElemsPerThread(p, threads);
+  // Size against the block the element count was actually reduced to, so
+  // the launch never runs more threads than the smem budget was computed
+  // for (returning only ept would exceed it).
+  const detail::ScanSizing sizing = detail::scanSizing(p, threads);
+  threads = sizing.threads;
+  const uint64_t ept = sizing.ept;
   const uint64_t tile = detail::satMul(threads, ept);
   uint64_t pieces = detail::ceilDiv(p.scanExtent, tile);
   if (pieces == 0) {
@@ -196,7 +215,10 @@ resolveParallelScanFullPlan(const ParallelScanParams &p) noexcept {
       t = std::max(t, std::min(minThreadsForBlockLimit(p.device),
                                pickBlockThreads(p.device, p.kernel)));
     }
-    threads = t;
+    // The occupancy bump must never raise the block above the size the
+    // element count was reduced for, or the staged tile would exceed the
+    // shared-memory budget the sizing was computed against.
+    threads = std::min(t, sizing.threads);
   }
   if (threads == 0) {
     threads = warp;

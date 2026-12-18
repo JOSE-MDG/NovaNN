@@ -24,6 +24,11 @@ Project Options
 ``USE_LTO``
   Enable Link-Time Optimization.  Default: ``ON``.
 
+``USE_CCACHE``
+  Use ccache as the compiler launcher when it is installed.  Default:
+  ``ON``.  ccache is optional: when absent configure and build continue
+  without it.
+
 ``USE_ASAN``
   Enable AddressSanitizer.  Default: ``OFF``.
 
@@ -62,6 +67,7 @@ include(Modules/NovaNNReconfigureGuard)
 nova_guard_reconfigure_loop()
 
 option(USE_LTO "Enable Link-Time Optimization" ON)
+option(USE_CCACHE "Use ccache as compiler launcher when available" ON)
 option(USE_ASAN "Enable AddressSanitizer" OFF)
 option(USE_UBSAN "Enable UndefinedBehaviorSanitizer" OFF)
 

@@ -71,9 +71,6 @@ ParallelDecision decide_layout(const LayoutWork *work, uint32 threads) {
   if (threads < 2 || work == nullptr || !work->valid) {
     return refusal;
   }
-  // Dense moves are plain copies handled by caller branches; the
-  // grain rule below is identical either way.
-  (void)work->is_dense;
   const size_t elem_grain = (int)work->heavy ? PARALLEL_GRAIN_ELEMENTWISE_PACKED
                                              : PARALLEL_GRAIN_ELEMENTWISE;
   if (work->item_size == 1 &&

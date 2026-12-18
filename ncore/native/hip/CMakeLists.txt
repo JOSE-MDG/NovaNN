@@ -8,7 +8,6 @@ kernels (``hip_kernels_obj``, see ``kernels/``).
 
 file(GLOB HIP_RESOURCES CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/memory/*.cpp"
 )
 
 add_library(hip_obj OBJECT ${HIP_RESOURCES})
@@ -24,7 +23,6 @@ target_include_directories(hip_obj
   PUBLIC $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/ncore/include>
   PRIVATE ${CMAKE_SOURCE_DIR}/ncore
   PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native
-  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/memory
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 )
 

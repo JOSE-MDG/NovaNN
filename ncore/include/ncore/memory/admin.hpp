@@ -4,16 +4,16 @@
  *
  * @details
  * Declares the @ref deviceKind_t enumeration and the runtime probe
- * function @ref getDeviceBackend().  The rest of the csrc module
- * uses these to dispatch memory and copy operations to the correct
- * GPU runtime (CUDA or HIP).
+ * function @ref getDeviceBackend().  The Rust device backend
+ * (@c ncore/memory/src/backend.rs) uses these to dispatch memory and copy
+ * operations to the correct GPU runtime (CUDA or HIP).
  *
  * The detected backend is determined once at process start by
  * probing CUDA and HIP runtime availability via
  * @ref is_cuda_available() and @ref is_hip_available() from
- * @c <ncore/device.h>.
+ * @c <ncore/core/device.h>.
  *
- * @see admin.cpp       Implementation of the runtime probe.
+ * @see backend.rs      Rust implementation of the runtime probe.
  * @see ffi.hpp         Top-level FFI dispatch that consumes this enum.
  * @see device.h        Backend availability query functions.
  */
@@ -28,7 +28,7 @@
  *        current system.
  *
  * @details
- * Used throughout the csrc module to route memory allocations and
+ * Used throughout the Rust device backend to route memory allocations and
  * data transfers to the correct backend.  The value is determined
  * at runtime by @ref getDeviceBackend().
  *
