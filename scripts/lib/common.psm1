@@ -123,6 +123,11 @@ function Show-Spinner {
     $frames = @('|', '/', '-', '\')
     $i = 0
     $start = Get-Date
+    # A bare `r only moves the cursor to column 0; a frame shorter than the
+    # previous one would leave the old tail on screen. Clear to end of line on
+    # every redraw so the line holds exactly the current frame.
+    $clear = "`r"
+    if ($script:Colors.IsTTY) { $clear += "$([char]27)[K" }
 
     while ($Job.State -eq 'Running' -or $Job.State -eq 'NotStarted') {
         $elapsed = [int]((Get-Date) - $start).TotalSeconds
@@ -145,7 +150,7 @@ function Show-Spinner {
             }
         }
 
-        $line = "`r  $($frames[$i]) "
+        $line = "$clear  $($frames[$i]) "
         if ($percent -ge 0) {
             $line += "$($script:Colors.Cyan)$percent%$($script:Colors.Reset) " +
                      "$($script:Colors.Dim)$target$($script:Colors.Reset)"

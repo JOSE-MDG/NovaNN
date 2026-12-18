@@ -90,6 +90,11 @@ common::spinner() {
     local pid="$1" logfile="$2" label="$3" n="$4" total="$5"
     local ere="${6:-\[[0-9]+/[0-9]+\][^[:cntrl:]]*}"
     local frames=('⠋' '⠏' '⠇' '⠦' '⠴' '⠼' '⠸' '⠰' '⠠' '⢀' '⠠' '⠰' '⠸' '⠹') i=0 start elapsed raw token rest num denom pct target
+    # A bare \r only moves the cursor to column 0; a frame shorter than the
+    # previous one would leave the old tail on screen. Clear to end of line on
+    # every redraw so the line holds exactly the current frame.
+    local clr=$'\r'
+    [[ -t 1 ]] && clr+=$'\033[K'
     start=$(date +%s)
 
     while kill -0 "$pid" 2>/dev/null; do
@@ -113,7 +118,7 @@ common::spinner() {
             fi
         fi
 
-        printf '\r  %s ' "${frames[$i]}"
+        printf '%s  %s ' "$clr" "${frames[$i]}"
         if (( pct >= 0 )); then
             printf '%s%3d%%%s %s%s%s' "$C_CYAN" "$pct" "$C_RESET" "$C_DIM" "$target" "$C_RESET"
         else
