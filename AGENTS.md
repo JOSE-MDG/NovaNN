@@ -530,6 +530,9 @@ exists because skipping it caused a concrete failure during development.
 
 ### Working flow (scale it to the task)
 
+Size the work with the `delivery-workflow` skill before you plan it. The
+lane it assigns (trivial, one-session, epic-sized, project-sized) sets how
+much ceremony runs, and the ticket it writes is the session memory below.
 One pass that fits most work, heavier or lighter as the change demands:
 
 1. **Investigate.** Read the code under change and write the facts down
@@ -550,8 +553,9 @@ One pass that fits most work, heavier or lighter as the change demands:
    Iterate on its findings until green; findings that are pre-existing
    defects get reported with file:line and the owner decides.
 1. **Keep session memory.** A folder under `agents/memory/` per working
-   session (context, plan, evidence, state) so an auto-compact resumes
-   from the repository, not from chat.
+   session (context, plan, evidence, state), shaped by the
+   `delivery-workflow` ticket schema, so an auto-compact resumes from the
+   repository, not from chat.
 
 ### Audit your own work
 
