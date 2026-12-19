@@ -8,7 +8,7 @@ import sys
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, NamedTuple
+from typing import Any, ClassVar, NamedTuple, Self
 
 from jinja2 import (
     Environment,
@@ -323,7 +323,7 @@ class EngineManager:
     _instance: EngineManager | None = None
     _initialized: bool = False
 
-    def __new__(cls) -> EngineManager:
+    def __new__(cls) -> Self:
         """Return the singleton EngineManager instance."""
         if cls._instance is None:
             cls._instance = object.__new__(cls)
@@ -841,7 +841,9 @@ def register_engine(engine: EngineSpec | list[EngineSpec]) -> None:
             to register.
 
     Raises:
-        ValueError: If engine is None or an invalid type is provided.
+        ValueError: If engine is None.
+        TypeError: If engine is neither an EngineSpec nor a list of
+            EngineSpec.
     """
     if engine is None:
         raise ValueError("EngineSpec cannot be None")
@@ -852,7 +854,7 @@ def register_engine(engine: EngineSpec | list[EngineSpec]) -> None:
     elif isinstance(engine, EngineSpec):
         manager.register_engine(engine)
     else:
-        raise ValueError(
+        raise TypeError(
             f"Expected EngineSpec or list[EngineSpec], "
             f"got {type(engine).__name__}"
         )
