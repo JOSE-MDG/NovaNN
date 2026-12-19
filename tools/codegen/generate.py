@@ -53,8 +53,7 @@ def _discover_and_import_scripts() -> None:
         # e.g. tools/codegen/scripts/.../gen_...
         #   -> tools.codegen.scripts.{...}.gen_...
         module_name = (
-            py_file
-            .relative_to(PROJECT_ROOT)
+            py_file.relative_to(PROJECT_ROOT)
             .with_suffix("")
             .as_posix()
             .replace("/", ".")
@@ -124,7 +123,6 @@ def _fail_no_engines() -> NoReturn:
 @app.callback()
 def callback() -> None:
     """CodeGen code generation toolchain."""
-    pass
 
 
 @app.command()
