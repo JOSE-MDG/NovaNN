@@ -186,7 +186,7 @@ def _extract_requires(comment: str) -> list[str]:
             body = stripped.lstrip("*").strip()
             if not body:
                 break
-            if body.startswith("@param") or body.startswith("@brief"):
+            if body.startswith(("@param", "@brief")):
                 break
             parts.append(body)
 
@@ -208,7 +208,7 @@ def _parse_tables(source_text: str) -> list[dict[str, Any]]:
 
     for match in FUNC_RE.finditer(source_text):
         name = match.group("name")
-        if name.endswith("_range") or name.endswith("_tail"):
+        if name.endswith(("_range", "_tail")):
             continue
         comment = match.group("comment")
         attribute = match.group("attribute")
@@ -263,12 +263,14 @@ def _parse_tables(source_text: str) -> list[dict[str, Any]]:
                 f'[[gnu::target("{target}")]] {sorted(target_bits)}'
             )
 
-        entry["variants"].append({
-            "name": name,
-            "requires": requires,
-            "isa": _sorted_bits(requires_bits),
-            "is_scalar": False,
-        })
+        entry["variants"].append(
+            {
+                "name": name,
+                "requires": requires,
+                "isa": _sorted_bits(requires_bits),
+                "is_scalar": False,
+            }
+        )
         entry["guard_required"] = True
 
     tables: list[dict[str, Any]] = []
@@ -287,13 +289,15 @@ def _parse_tables(source_text: str) -> list[dict[str, Any]]:
                 "is_scalar": True,
             },
         ]
-        tables.append({
-            "signature": entry["signature"],
-            "src_type_abbr": entry["src_type_abbr"],
-            "dst_type_abbr": entry["dst_type_abbr"],
-            "guard_required": entry["guard_required"],
-            "variants": variants,
-        })
+        tables.append(
+            {
+                "signature": entry["signature"],
+                "src_type_abbr": entry["src_type_abbr"],
+                "dst_type_abbr": entry["dst_type_abbr"],
+                "guard_required": entry["guard_required"],
+                "variants": variants,
+            }
+        )
 
     return tables
 
