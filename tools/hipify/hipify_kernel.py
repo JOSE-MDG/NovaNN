@@ -126,7 +126,6 @@ def _patch(source: str) -> str:
 @app.callback()
 def callback() -> None:
     """CodeGen code generation toolchain."""
-    pass
 
 
 @app.command()
