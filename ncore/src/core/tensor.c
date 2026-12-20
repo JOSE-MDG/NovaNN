@@ -989,6 +989,25 @@ bool in_host(const Tensor *ten) {
 }
 
 /**
+ * @brief Check whether a tensor lives on the meta device.
+ *
+ * @details
+ * Meta tensors carry no storage by design, so the placement tag alone
+ * decides the check. Unlike in_host() and in_device(), allocation is
+ * not a precondition: an unallocated meta tensor is still meta.
+ *
+ * @param[in] ten  Tensor to check.  Must not be @c nullptr.
+ *
+ * @return @c true if the tensor's device is meta, @c false otherwise.
+ *
+ * @see in_host()   Host placement check.
+ * @see in_device() Device placement check.
+ */
+bool is_meta(const Tensor *ten) {
+  return device_tag_equal(ten->device, kDeviceMeta);
+}
+
+/**
  * @brief Common transfer logic for device-to-host and host-to-device
  *        moves.
  *

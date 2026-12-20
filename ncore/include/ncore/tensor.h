@@ -411,6 +411,18 @@ bool in_device(const Tensor *ten);
 bool in_host(const Tensor *ten);
 
 /**
+ * @brief Check whether a tensor lives on the meta device.
+ *
+ * Meta tensors carry no storage by design, so this check reads the
+ * placement tag only and, unlike @ref in_host() and @ref in_device(),
+ * does not require allocation.
+ *
+ * @param[in] ten  Tensor to check.  Must not be @c nullptr.
+ * @return @c true if the tensor's device is meta.
+ */
+bool is_meta(const Tensor *ten);
+
+/**
  * @brief Transfer tensor data from GPU device memory to CPU host
  *        memory.
  *
