@@ -271,14 +271,15 @@
 
 /**
  * @def NUM_BACKENDS
- * @brief Number of supported compute backends.
+ * @brief Number of @ref BackendTag rungs.
  *
  * @details
- * Equals 7: CUDA, HIP, CPU, Meta, Miopen, OneDNN and Generic.
+ * Equals 8, the count of @ref BackendTag members: the native rungs
+ * plus the vendor libraries. Sizes the registry in backend.c.
  *
- * @see Backend_ enum in backend.h.
+ * @see BackendTag in backend.h.
  */
-#define NUM_BACKENDS 7
+#define NUM_BACKENDS 8
 
 /**
  * @def NOVA_INTERNAL_ASSERT(assertion, msg, ...)
