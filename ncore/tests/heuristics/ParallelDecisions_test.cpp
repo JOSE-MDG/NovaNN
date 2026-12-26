@@ -625,13 +625,10 @@ TEST(Helpers, NonCpuPlacementInvalid) {
  * used to fall back to serial.
  */
 TEST(Helpers, RngWorkBuildsValidFacts) {
-  const ElementwiseWork work = make_rng_work(131072, 4);
+  const RngWork work = make_rng_work(131072, 4);
   EXPECT_TRUE(work.valid);
-  EXPECT_EQ(work.logical_size, size_t{131072});
-  EXPECT_EQ(work.total_bytes, size_t{131072 * 4});
-  EXPECT_EQ(work.item_size, size_t{4});
-  EXPECT_EQ(work.packing, size_t{1});
-  EXPECT_TRUE(work.heavy);
+  EXPECT_EQ(work.lanes, size_t{131072});
+  EXPECT_EQ(work.cost_per_elem, size_t{4});
 }
 
 /**
@@ -639,16 +636,16 @@ TEST(Helpers, RngWorkBuildsValidFacts) {
  * refused: the same demand clears the grain quotient.
  */
 TEST(Helpers, RngWorkDecisionParallelizes) {
-  const ElementwiseWork work = make_rng_work(131072, 4);
-  const ParallelDecision decision = decide_elementwise(&work, 24);
+  const RngWork work = make_rng_work(131072, 4);
+  const ParallelDecision decision = decide_rng(&work, 24);
   EXPECT_TRUE(decision.go);
-  EXPECT_EQ(decision.num_threads, 8U); // heavy grain divides to 8.
+  EXPECT_EQ(decision.num_threads, 8U);
 }
 
 /// @brief null or zero demand through the raw builder stays serial.
 TEST(Helpers, RngWorkEmptyDemandStaysSerial) {
-  const ElementwiseWork work = make_rng_work(0, 4);
-  EXPECT_FALSE(decide_elementwise(&work, 24).go);
+  const RngWork work = make_rng_work(0, 4);
+  EXPECT_FALSE(decide_rng(&work, 24).go);
 }
 
 /// @brief Out-of-range dtype tags are rejected by both builders.
