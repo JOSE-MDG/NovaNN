@@ -1,7 +1,7 @@
 {
   "name": "novann",
   "version": "5.0.0",
-  "description": "High Performance Deep Learning Framework",
+  "description": "High-Performance Deep Learning Ecosystem",
   "license": "MIT",
   "dependencies": [
     "gtest"
@@ -17,6 +17,18 @@
       "description": "AMD HIP/ROCm backend",
       "dependencies": [
         "rocm"
+      ]
+    },
+    "onednn": {
+      "description": "oneDNN CPU backend",
+      "dependencies": [
+        "onednn"
+      ]
+    },
+    "cudnn": {
+      "description": "cuDNN backend",
+      "dependencies": [
+        "cudnn"
       ]
     }
   }
