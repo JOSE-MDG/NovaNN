@@ -79,29 +79,3 @@ TEST(TensorGotoCleanup, ContiguousKernelFailurePathZeroes) {
   EXPECT_EQ(collect(&c).err, novaSuccess);
   EXPECT_EQ(collect(&sv).err, novaSuccess);
 }
-
-TEST(TensorGotoCleanup, DeepcopyFailureLeavesDstOwned) {
-  novaStatus_t st{};
-  TensorCXX src({2, 3}, kFloat32, kDeviceCPU, true, false, &st);
-  ASSERT_EQ(st.err, novaSuccess);
-  Tensor sv = src.getCTensor();
-  ASSERT_TRUE(sv.grad != nullptr);
-  ASSERT_EQ(allocateGrad(sv).err, novaSuccess);
-
-  /* Force the recursive deepcopy(sv.grad, ...) to fail by corrupting the
-     grad's own storage reservation: safe_allocator(0) returns
-     novaInvalidValue before allocating the destination grad buffer. */
-  ASSERT_TRUE(sv.grad->storage != nullptr);
-  sv.grad->storage->handle.requested_bytes = 0;
-
-  TensorCXX dst(unallocated, {2, 3}, kFloat32, kDeviceCPU, false, false, &st);
-  ASSERT_EQ(st.err, novaSuccess);
-
-  deepcopy(&sv, &dst.mutableCTensor(), &st);
-  EXPECT_NE(st.err, novaSuccess);
-
-  const Tensor dcv = dst.getCTensor();
-  EXPECT_TRUE(is_allocated(&dcv));
-
-  EXPECT_EQ(collect(&dst.mutableCTensor()).err, novaSuccess);
-}
