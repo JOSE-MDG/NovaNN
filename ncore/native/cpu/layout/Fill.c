@@ -8,9 +8,9 @@
  * pipeline.  All manual edits will be overwritten on the next run.
  *
  * To change the output you must edit one of the upstream sources:
- * @li Template  : tools/codegen/templates/creation/Fill.jinja
- * @li Rules     : tools/codegen/rules/creation/fill_funcs_rules.json
- * @li Generator : tools/codegen/scripts/creation/gen_fill_funcs.py
+ * @li Template  : tools/codegen/templates/layout/Fill.jinja
+ * @li Rules     : tools/codegen/rules/layout/fill_funcs_rules.json
+ * @li Generator : tools/codegen/scripts/layout/gen_fill_funcs.py
  *
  * @details
  * A fill takes one of two paths, contiguous or strided, chosen by
@@ -39,7 +39,7 @@
 #include <ncore/core/storage.h>
 #include <ncore/headeronly/macros.h>
 #include <ncore/headeronly/tensor_utils.h>
-#include <ncore/native/cpu/creation/fill.h>
+#include <ncore/native/cpu/layout/fill.h>
 #include <ncore/simd/simd.h>
 #include <ncore/tensor.h>
 #include <ncore/threading/parallel.h>
@@ -110,18 +110,6 @@ typedef struct {
       FILL_VARIANT(SimdIsaAVX10_2 | SimdIsaAVX512F,                            \
                    fill_##layout##_map_bf16_avx10_2),                          \
       FILL_VARIANT(SimdIsaNone, fill_##layout##_map_bf16_scalar),              \
-  };
-
-/**
- * @def FILL_VARIANTS_SCALAR(layout, type)
- * @brief Defines a variant table with one portable scalar entry.
- *
- * @param layout  Prefix of the generated table and map names.
- * @param type    Dtype suffix of the generated names.
- */
-#define FILL_VARIANTS_SCALAR(layout, type)                                     \
-  static const FillVariant fill_##layout##_variants_##type[] = {               \
-      FILL_VARIANT(SimdIsaNone, fill_##layout##_map_##type##_scalar),          \
   };
 
 /**
@@ -268,8 +256,6 @@ typedef struct {
 /* =========================================================================
  * Contiguous implementations
  * ========================================================================= */
-
-#ifdef _GNUC_CLANG_
 
 /**
  * @brief Fill a contiguous f64 tensor with one value.
@@ -1773,8 +1759,6 @@ fill_contiguous_map_u64_avx512(Tensor *ten, const data_ptr value,
   fill_contiguous_map_s64_avx512(ten, value, status);
 }
 
-#endif
-
 /**
  * @brief Fill a contiguous f64 tensor with one value.
  *
@@ -2318,9 +2302,6 @@ static inline void fill_strided_map_raw(Tensor *ten, const data_ptr value,
     status->message = nova_get_error_msg(novaSuccess, nullptr);
     return;
   }
-  /* Defense in depth: is_contiguous() routes every 0-D tensor to the
-   * contiguous path, but a direct strided caller would underflow the
-   * cv.strides[cv.ndims - 1] index below without this branch. */
   if (cv.ndims == 0) {
     memcpy(dst, pat, item_size);
     status->err = novaSuccess;
@@ -2334,9 +2315,6 @@ static inline void fill_strided_map_raw(Tensor *ten, const data_ptr value,
     uniform &= (pat[i] == ubyte);
   }
   const size_t inner_stride = cv.strides[cv.ndims - 1];
-  /* A stride below the item size makes consecutive runs write overlapping
-   * bytes, so parallel writers would race with order-dependent results;
-   * the serial fallback covers this and zero strides alike. */
   int has_overlapping_stride = 0;
   for (size_t dim = 0; dim < cv.ndims; ++dim) {
     has_overlapping_stride |= (cv.strides[dim] < item_size);
@@ -2674,8 +2652,6 @@ static inline void fill_strided_map_u64(Tensor *ten, const data_ptr value,
  * Dispatch
  * ========================================================================= */
 
-#ifdef _GNUC_CLANG_
-
 FILL_VARIANTS_WIDE(contiguous, f64)
 FILL_VARIANTS_WIDE(contiguous, f32)
 FILL_VARIANTS_AVX512FP16(contiguous, fp16, fp16)
@@ -2691,26 +2667,6 @@ FILL_VARIANTS_WIDE(contiguous, s32)
 FILL_VARIANTS_WIDE(contiguous, u32)
 FILL_VARIANTS_WIDE(contiguous, s64)
 FILL_VARIANTS_WIDE(contiguous, u64)
-
-#else
-
-FILL_VARIANTS_SCALAR(contiguous, f64)
-FILL_VARIANTS_SCALAR(contiguous, f32)
-FILL_VARIANTS_SCALAR(contiguous, fp16)
-FILL_VARIANTS_SCALAR(contiguous, bf16)
-FILL_VARIANTS_SCALAR(contiguous, fp8e4m3)
-FILL_VARIANTS_SCALAR(contiguous, fp8e5m2)
-
-FILL_VARIANTS_SCALAR(contiguous, s8)
-FILL_VARIANTS_SCALAR(contiguous, u8)
-FILL_VARIANTS_SCALAR(contiguous, s16)
-FILL_VARIANTS_SCALAR(contiguous, u16)
-FILL_VARIANTS_SCALAR(contiguous, s32)
-FILL_VARIANTS_SCALAR(contiguous, u32)
-FILL_VARIANTS_SCALAR(contiguous, s64)
-FILL_VARIANTS_SCALAR(contiguous, u64)
-
-#endif
 
 FILL_VARIANT_SINGLE(strided, f64)
 FILL_VARIANT_SINGLE(strided, f32)
@@ -2741,6 +2697,23 @@ FILL_PICK_VARIANT(strided)
 FILL_IMPL(contiguous, true)
 FILL_IMPL(strided, false)
 
+/**
+ * @brief Fill @p params.ten with @p params.value on the CPU.
+ *
+ * @details
+ * The entry point selects a variant from the tensor's dtype table and
+ * runs it through the contiguous or strided path. The tensor's version
+ * counter advances once on success.
+ *
+ * @param[in] params Destination tensor and value to write.
+ *
+ * @pre @p params.ten must not be @c nullptr and hold allocated CPU
+ *      storage.
+ * @pre @p params.value must reference at least the tensor's item size
+ *      readable bytes.
+ *
+ * @return Status with @c err set to @c novaSuccess on success.
+ */
 novaStatus_t fill_cpu_impl(const FillParams *params) {
   return is_contiguous(params->ten) ? fill_contiguous_impl(params)
                                     : fill_strided_impl(params);
