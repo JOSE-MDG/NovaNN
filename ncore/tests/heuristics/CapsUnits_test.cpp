@@ -1,10 +1,6 @@
 /**
  * @file CapsUnits_test.cpp
  * @brief Unit pins for the device-capability unit conversions.
- *
- * The runtime reports clocks in kilohertz, bus width in bits and every
- * capacity in bytes. These cases keep the derived roofs and the copied
- * fields in those units, with no KiB or MiB scaling along the way.
  */
 
 #include <array>
@@ -44,29 +40,18 @@ struct FakeProps {
 
 } // namespace
 
-/**
- * @brief Peak bandwidth follows the DDR formula in bytes per second.
- * @test The V100 reference from the CUDA best-practices guide, 877 MHz at
- * 4096 bits, rounds to 898 GB/s and is exactly 898048000000 B/s.
- */
+/// @brief Peak bandwidth follows the DDR formula in bytes per second.
 TEST(CapsUnits, TheoreticalBandwidthIsBytesPerSecond) {
   EXPECT_EQ(hk::detail::theoreticalBandwidth(877000U, 4096U), 898048000000ULL);
 }
 
-/**
- * @brief Peak FP32 follows cores per SM times clock times two.
- * @test H100 SXM: 128 cores, 132 SMs, 1.98 GHz gives 66.90816 TFLOPS.
- */
+/// @brief Peak FP32 follows cores per SM times clock times two.
 TEST(CapsUnits, CudaPeakFlopsIsPerSecond) {
   EXPECT_EQ(hk::detail::cudaPeakFp32Flops(900U, 132U, 1980000U),
             66908160000000ULL);
 }
 
-/**
- * @brief Copying detected facts keeps bytes as bytes and clocks as kHz.
- * @test A 48 KiB block budget stays 49152, a 60 MiB L2 stays 62914560,
- * and HBM3 at 2619 MHz on a 5120-bit bus gives about 3.35 TB/s.
- */
+/// @brief Copying detected facts keeps bytes as bytes and clocks as kHz.
 TEST(CapsUnits, CapsFromDetectedKeepsNativeUnits) {
   const FakeProps props{};
   const hk::DeviceCaps caps = hk::capsFromDetected(props);
@@ -85,9 +70,11 @@ TEST(CapsUnits, CapsFromDetectedKeepsNativeUnits) {
   EXPECT_TRUE(caps.asyncCopyEngines);
 }
 
-/// @brief asyncCopyEngines tracks the cp.async capability: true on CUDA
-/// Ampere+ (CC >= 8.0), false below it, and false on HIP (no clean
-/// async-copy attribute, conservative default).
+/**
+ * @brief asyncCopyEngines tracks the cp.async capability: true on CUDA Ampere+ (CC >=
+ * 8.0), false below it, and false on HIP (no clean async-copy attribute,
+ * conservative default).
+ */
 TEST(CapsUnits, AsyncCopyEnginesFollowsCapability) {
   struct PreAmpereProps : FakeProps {
     int major = 7;
