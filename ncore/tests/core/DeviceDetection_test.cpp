@@ -1,83 +1,50 @@
 /**
  * @file DeviceDetection_test.cpp
- * @brief Unit tests for GPU backend detection.
+ * @brief GPU backend detection and its cached runtime probes.
  *
- * The expectations follow is_device_available() in @ref device.h:
- * a backend not compiled in (NOVA_HAS_CUDA / NOVA_HAS_HIP) always
- * reports @c false without querying the runtime, while a compiled-in
- * backend performs a real runtime probe whose result is cached.
- *
- * A compiled-in probe depends on whether the executing machine actually
- * exposes a device, which is an environment property rather than a code
- * defect: those tests skip when no device answers instead of hard
- * failing on GPU-less runners (e.g. CI).
+ * A backend that was not compiled in reports false without touching the
+ * runtime. A compiled-in probe depends on the machine's hardware and skips
+ * when no device answers.
  */
 
 #include <gtest/gtest.h>
+
 #include <ncore/core/device.h>
 
 #ifdef NOVA_HAS_CUDA
-/**
- * @brief Verifies CUDA is detected in a NOVA_HAS_CUDA build.
- * @test is_cuda_available() probes the CUDA runtime via
- *       is_device_available(CUDA_DEVICE, false); a visible device must
- *       be found. Without one the test skips rather than fails.
- */
+/// @brief A visible CUDA device makes the cached probe report available.
 TEST(DeviceDetection, CudaDetectionWorks) {
-  if (!is_cuda_available()) {
+  if (get_device_count() <= 0) {
     GTEST_SKIP() << "No CUDA device visible to this runner";
   }
-  SUCCEED();
+  EXPECT_TRUE(is_cuda_available());
 }
 
-/**
- * @brief Verifies HIP stays unavailable in a CUDA-only build.
- * @test HIP is not compiled in, so is_hip_available() returns @c false
- *       without querying the runtime (device.h); deterministic either
- *       way, so there is no skip path.
- */
+/// @brief HIP stays unavailable in a CUDA-only build.
 TEST(DeviceDetection, HipUnavailableInCudaOnlyBuild) {
-  EXPECT_EQ(is_hip_available(), false);
+  EXPECT_FALSE(is_hip_available());
 }
 #elifdef NOVA_HAS_HIP
-/**
- * @brief Verifies CUDA stays unavailable in a HIP-only build.
- * @test CUDA is not compiled in, so is_cuda_available() returns @c
- *       false without querying the runtime (device.h); deterministic
- *       either way, so there is no skip path.
- */
+/// @brief CUDA stays unavailable in a HIP-only build.
 TEST(DeviceDetection, CudaUnavailableInHipOnlyBuild) {
-  EXPECT_EQ(is_cuda_available(), false);
+  EXPECT_FALSE(is_cuda_available());
 }
 
-/**
- * @brief Verifies HIP is detected in a NOVA_HAS_HIP build.
- * @test is_hip_available() probes the HIP runtime via
- *       is_device_available(HIP_DEVICE, false); a visible device must
- *       be found. Without one the test skips rather than fails.
- */
+/// @brief A visible HIP device makes the cached probe report available.
 TEST(DeviceDetection, HipDetectionWorks) {
-  if (!is_hip_available()) {
+  if (get_device_count() <= 0) {
     GTEST_SKIP() << "No HIP device visible to this runner";
   }
-  SUCCEED();
+  EXPECT_TRUE(is_hip_available());
 }
-#elif !defined(NOVA_HAS_CUDA) and !defined(NOVA_HAS_HIP)
-/**
- * @brief Verifies CUDA is not detected without GPU backends.
- * @test CUDA is not compiled in, so is_device_available() returns
- *       @c false without querying the runtime (device.h).
- */
+#elif !defined(NOVA_HAS_CUDA) && !defined(NOVA_HAS_HIP)
+/// @brief CUDA reports unavailable without compiled GPU backends.
 TEST(DeviceDetection, CudaUnavailableWithoutBackends) {
-  EXPECT_EQ(is_cuda_available(), false);
+  EXPECT_FALSE(is_cuda_available());
 }
 
-/**
- * @brief Verifies HIP is not detected without GPU backends.
- * @test HIP is not compiled in, so is_device_available() returns
- *       @c false without querying the runtime (device.h).
- */
+/// @brief HIP reports unavailable without compiled GPU backends.
 TEST(DeviceDetection, HipUnavailableWithoutBackends) {
-  EXPECT_EQ(is_hip_available(), false);
+  EXPECT_FALSE(is_hip_available());
 }
 #endif
