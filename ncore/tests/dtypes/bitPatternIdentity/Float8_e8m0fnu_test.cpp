@@ -1,18 +1,6 @@
 /**
  * @file Float8_e8m0fnu_test.cpp
  * @brief Exhaustive bit-pattern tests for the E8M0 scale factor.
- *
- * Sweeps all 256 storage patterns and pins:
- * @li numeric decode matches the OCP MX formula (0x00 widens to the float32
- *     subnormal 2^-127, 0xFF widens to a quiet NaN, every other pattern is
- *     the byte shifted into the exponent field),
- * @li decode/re-encode round-trips every pattern (0xFF included: the single
- *     NaN pattern canonicalizes onto itself),
- * @li the exponent RNE encode matches an independently derived frexp-based
- *     reference over curated corners plus a deterministic random sweep, and
- *     treats float32 NaN/inf and the overflow leg as documented (0xFF),
- * @li the cuBLASLt round-up derivation keeps the exponent on exact powers of
- *     two, rounds one step up otherwise, and clamps at 0xFE.
  */
 
 #include <gtest/gtest.h>
@@ -21,16 +9,18 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <vector>
 
 #include <ncore/core/dtype.h>
 #include <ncore/core/fp_utils.h>
 #include <ncore/headeronly/cast.h>
 #include <ncore/headeronly/dtypes/fp8_e8m0fnu.hh>
+#include <ncore/headeronly/wrappers/generator.hh>
 #include <ncore/headeronly/wrappers/tensor.hh>
 
+#include <tests/common/Status.hpp>
 #include <tests/oracle/CastingOracle.hpp>
+#include <tests/oracle/FpClassification.hpp>
 
 namespace {
 
@@ -39,32 +29,11 @@ using ncore::dtypes::Float8_e8m0fnu;
 /// Total number of E8M0 storage patterns.
 constexpr uint32_t kE8M0Patterns = 0x100U;
 
-/// Reinterprets a float as its 32-bit pattern.
-uint32_t f32BitsOf(float v) {
-  uint32_t w = 0;
-  std::memcpy(&w, &v, sizeof(w));
-  return w;
-}
-
-/// Reinterprets a 32-bit pattern as a float.
-float f32OfBits(uint32_t w) {
-  float v = 0.0F;
-  std::memcpy(&v, &w, sizeof(v));
-  return v;
-}
-
-/// True for any float32 NaN payload.
-bool isNaNF32(float v) {
-  const uint32_t w = f32BitsOf(v);
-  return (w & UINT32_C(0x7F800000)) == UINT32_C(0x7F800000) &&
-         (w & UINT32_C(0x007FFFFF)) != 0U;
-}
-
-/// True for either float32 infinity.
-bool isInfF32(float v) {
-  const uint32_t w = f32BitsOf(v);
-  return (w & UINT32_C(0x7FFFFFFF)) == UINT32_C(0x7F800000);
-}
+using tests::common::expectOk;
+using tests::fpc::f32BitsOf;
+using tests::fpc::f32FromBits;
+using tests::fpc::isInfF32Bits;
+using tests::fpc::isNaNF32Bits;
 
 /// Independent decode reference: exact float32 pattern for an E8M0 byte.
 uint32_t referenceDecodeBitsE8M0(uint8_t bits) {
@@ -78,35 +47,19 @@ uint32_t referenceDecodeBitsE8M0(uint8_t bits) {
 }
 
 /**
- * @brief Independent RNE encode reference for E8M0, derived through exact dyadic arithmetic
+ * @brief Independent RNE encode reference for E8M0.
  *
- * @details
- * Independent RNE encode reference, derived through exact dyadic arithmetic
- * in double instead of the kernel's g/r/s bit fields, replicating the
- * semantics of the PyTorch reference implementation
- * (torch/headeronly/util/Float8_e8m0fnu.h):
- *
- * @li NaN/infinity map to 0xFF; float32 zero keeps its zero exponent field
- *     (scale 0x00).
- * @li Normal magnitudes k = e2 - 1 from frexp: below the halfway fraction
- *     (m < 1.5) the input's own exponent stands, the exact tie and above
- *     round one step up because the implied mantissa bit (the format's
- *     least significant bit) is 1 for normals.
- * @li Subnormal magnitudes follow the reference's mantissa cut: any
- *     magnitude strictly above the smallest scale 2^-127 bumps to the next
- *     scale 0x01 (the reference cuts the raw mantissa at bit 22, so every
- *     round/sticky bit or the round bit itself under the cut forces the
- *     bump, the geometric tie included), while magnitudes at or below
- *     2^-127 stay at scale 0x00 because denormals carry lsb 0.
- * @li No upper clamp: normal inputs at or above 2^127 * 1.5 legitimately
- *     overflow the format and land on 0xFF, the OCP answer for it.
+ * Uses exact dyadic arithmetic in double instead of the kernel's bit fields,
+ * mirroring PyTorch's Float8_e8m0fnu reference. NaN and infinity map to 0xFF,
+ * normals round at fractional 1.5, and subnormals above 2^-127 bump up. No
+ * upper clamp is applied: larger normals legitimately overflow to 0xFF.
  */
 uint8_t referenceEncodeRneE8M0(float v) {
-  if (isNaNF32(v) || isInfF32(v)) {
+  if (isNaNF32Bits(f32BitsOf(v)) || isInfF32Bits(f32BitsOf(v))) {
     return UINT8_C(0xFF);
   }
   const double w = static_cast<double>(std::fabs(v));
-  if (w == 0.0) {
+  if (w <= 0.0) {
     return UINT8_C(0x00); // Zero keeps exponent field 0 -> scale 0x00.
   }
   if (w < std::ldexp(1.0, -126)) {
@@ -125,55 +78,45 @@ uint8_t referenceEncodeRneE8M0(float v) {
 
 /**
  * @brief Independent round-up reference (cuBLASLt UE8M0 derivation): keep the
- *        exponent when the magnitude is an exact power of two, add one step
- *        otherwise, clamp to the largest finite pattern 0xFE.
+ * exponent when the magnitude is an exact power of two, add one step
+ * otherwise, clamp to the largest finite pattern 0xFE.
  */
 uint8_t referenceEncodeRoundupE8M0(float v) {
-  if (isNaNF32(v) || isInfF32(v)) {
+  if (isNaNF32Bits(f32BitsOf(v)) || isInfF32Bits(f32BitsOf(v))) {
     return UINT8_C(0xFF);
   }
   const double w = static_cast<double>(std::fabs(v));
-  if (w == 0.0) {
+  if (w <= 0.0) {
     return UINT8_C(0x00);
   }
   int e2 = 0;
   const double frac = std::frexp(w, &e2);
   const double m = 2.0 * frac;
-  long long k = e2 - 1 + (m != 1.0 ? 1 : 0);
+  long long k = e2 - 1 + (m > 1.0 ? 1 : 0);
   k = std::max<long long>(k, -127);
   k = std::min<long long>(k, 127);
   return static_cast<uint8_t>(k + 127);
 }
 
-/// Deterministic xorshift32 stream (seed fixed, no globals).
-uint32_t xorshift32(uint32_t state) {
-  state ^= state << 13U;
-  state ^= state >> 17U;
-  state ^= state << 5U;
-  return state;
-}
-
 /// Mantissa patterns covering every decision boundary of the encode.
-constexpr std::array<uint32_t, 11> kMantissaCorners{{
-    0x000000U, // Exact power of two.
-    0x000001U, // One ulp above a power of two.
-    0x1FFFFFU, // All low bits set, guard bit clear.
-    0x200000U, // Round bit set only.
-    0x3FFFFFU, // Guard and round set.
-    0x400000U, // Exact tie (guard set, round and sticky clear).
-    0x400001U, // One ulp past the exact tie.
-    0x600000U, // Upper halfway fraction (m = 1.5).
-    0x600001U, // Just above the upper halfway fraction.
-    0x7FFFFEU, // Two ulps below the next binade boundary.
-    0x7FFFFFU, // Largest mantissa of the binade.
-}};
+constexpr std::array<uint32_t, 11> kMantissaCorners{
+    {
+        0x000000U, // Exact power of two.
+        0x000001U, // One ulp above a power of two.
+        0x1FFFFFU, // All low bits set, guard bit clear.
+        0x200000U, // Round bit set only.
+        0x3FFFFFU, // Guard and round set.
+        0x400000U, // Exact tie (guard set, round and sticky clear).
+        0x400001U, // One ulp past the exact tie.
+        0x600000U, // Upper halfway fraction (m = 1.5).
+        0x600001U, // Just above the upper halfway fraction.
+        0x7FFFFEU, // Two ulps below the next binade boundary.
+        0x7FFFFFU, // Largest mantissa of the binade.
+    },
+};
 
 } // namespace
 
-/**
- * @brief Verifies numeric decode against the independent bit formula over
- *        the full 8-bit domain, through both the C API and the struct.
- */
 TEST(BitPatternIdentityFloat8_e8m0fnu, AllPatternsDecodeToReferenceValue) {
   for (uint32_t b = 0; b < kE8M0Patterns; ++b) {
     const auto bits = static_cast<uint8_t>(b);
@@ -189,12 +132,6 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, AllPatternsDecodeToReferenceValue) {
   }
 }
 
-/**
- * @brief Verifies the struct round-trips every pattern through its float
- *        conversion: every decoded magnitude is an exact power of two (and
- *        0xFF widens to a NaN that re-encodes to 0xFF regardless of
- *        payload), so re-encoding is the identity for all 256 cells.
- */
 TEST(BitPatternIdentityFloat8_e8m0fnu,
      StructDecodeReencodeIsIdentityForAllPatterns) {
   for (uint32_t b = 0; b < kE8M0Patterns; ++b) {
@@ -206,10 +143,6 @@ TEST(BitPatternIdentityFloat8_e8m0fnu,
   }
 }
 
-/**
- * @brief Verifies the C API bit-level widening equals the numeric decode
- *        over the full domain.
- */
 TEST(BitPatternIdentityFloat8_e8m0fnu, ToF32BitsMatchesNumericDecode) {
   for (uint32_t b = 0; b < kE8M0Patterns; ++b) {
     const auto bits = static_cast<uint8_t>(b);
@@ -219,12 +152,6 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, ToF32BitsMatchesNumericDecode) {
   }
 }
 
-/**
- * @brief Verifies the encode inverts the decode for every pattern through
- *        both the numeric and the bit-level C API: each decoded value is an
- *        exact scale power (2^-127 through 2^126, or the NaN canon), so the
- *        RNE encode returns the original byte unchanged.
- */
 TEST(BitPatternIdentityFloat8_e8m0fnu, FromF32BitsInvertsToF32Bits) {
   for (uint32_t b = 0; b < kE8M0Patterns; ++b) {
     const auto bits = static_cast<uint8_t>(b);
@@ -235,34 +162,31 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, FromF32BitsInvertsToF32Bits) {
   }
 }
 
-/**
- * @brief Verifies the RNE encode against the frexp-based reference over
- *        curated special values, exponent/mantissa corners, and a
- *        deterministic random sweep.
- */
 TEST(BitPatternIdentityFloat8_e8m0fnu, FromFloatMatchesReferenceEncodeRne) {
-  const std::array<uint32_t, 18> cornerBits{{
-      UINT32_C(0x7FC00000), // qNaN.
-      UINT32_C(0x7F800000), // +inf.
-      UINT32_C(0xFF800000), // -inf (sign ignored).
-      UINT32_C(0x00000000), // +0 -> lowest scale.
-      UINT32_C(0x80000000), // -0 -> lowest scale, sign ignored.
-      UINT32_C(0x00000001), // Min subnormal, stays at the bottom scale.
-      UINT32_C(0x00200000), // 2^-128, below the smallest scale.
-      UINT32_C(0x00400000), // Exactly 2^-127, the smallest scale itself.
-      UINT32_C(0x00600000), // 1.5 * 2^-127: subnormal above 2^-127 bumps.
-      UINT32_C(0x00800000), // Exactly 2^-126, first normal exponent field.
-      UINT32_C(0x3F800000), // 1.0.
-      UINT32_C(0x3FC00000), // 1.5: tie on a normal, rounds up.
-      UINT32_C(0x40400000), // 3.0: halfway between 2 and 4, rounds up.
-      UINT32_C(0x43000000), // 128.0.
-      UINT32_C(0x43000001), // One ulp past 128.
-      UINT32_C(0x7F000000), // 2^127.
-      UINT32_C(0x7F7FFFFF), // Float32 max overflows the format to 0xFF.
-      UINT32_C(0x7F000001), // Tiny ulp above 2^127 stays at 0xFE.
-  }};
+  const std::array<uint32_t, 18> cornerBits{
+      {
+          UINT32_C(0x7FC00000), // qNaN.
+          UINT32_C(0x7F800000), // +inf.
+          UINT32_C(0xFF800000), // -inf (sign ignored).
+          UINT32_C(0x00000000), // +0 -> lowest scale.
+          UINT32_C(0x80000000), // -0 -> lowest scale, sign ignored.
+          UINT32_C(0x00000001), // Min subnormal, stays at the bottom scale.
+          UINT32_C(0x00200000), // 2^-128, below the smallest scale.
+          UINT32_C(0x00400000), // Exactly 2^-127, the smallest scale itself.
+          UINT32_C(0x00600000), // 1.5 * 2^-127: subnormal above 2^-127 bumps.
+          UINT32_C(0x00800000), // Exactly 2^-126, first normal exponent field.
+          UINT32_C(0x3F800000), // 1.0.
+          UINT32_C(0x3FC00000), // 1.5: tie on a normal, rounds up.
+          UINT32_C(0x40400000), // 3.0: halfway between 2 and 4, rounds up.
+          UINT32_C(0x43000000), // 128.0.
+          UINT32_C(0x43000001), // One ulp past 128.
+          UINT32_C(0x7F000000), // 2^127.
+          UINT32_C(0x7F7FFFFF), // Float32 max overflows the format to 0xFF.
+          UINT32_C(0x7F000001), // Tiny ulp above 2^127 stays at 0xFE.
+      },
+  };
   for (const uint32_t bits : cornerBits) {
-    const float v = f32OfBits(bits);
+    const float v = f32FromBits(bits);
     EXPECT_EQ(fp8e8m0fnu_from_float(v), referenceEncodeRneE8M0(v))
         << "float32 bits=0x" << std::hex << bits;
   }
@@ -271,27 +195,23 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, FromFloatMatchesReferenceEncodeRne) {
   for (uint32_t exp = 0; exp < 0xFFU; ++exp) {
     for (const uint32_t mant : kMantissaCorners) {
       const uint32_t bits = (exp << 23) | mant;
-      const float v = f32OfBits(bits);
+      const float v = f32FromBits(bits);
       EXPECT_EQ(fp8e8m0fnu_from_float(v), referenceEncodeRneE8M0(v))
           << "float32 bits=0x" << std::hex << bits;
     }
   }
 
   // Deterministic random sweep over the full bit space.
-  uint32_t state = UINT32_C(0x9E3779B9);
-  for (int i = 0; i < 4096; ++i) {
-    state = xorshift32(state);
-    const float v = f32OfBits(state);
+  std::vector<uint32_t> draws(4096);
+  ncore::wrappers::GeneratorCXX rng(Philox4x32, kDeviceCPU, 1U);
+  expectOk(rng.fillU32(draws.data(), draws.size()), "random sweep");
+  for (size_t i = 0; i < draws.size(); ++i) {
+    const float v = f32FromBits(draws[i]);
     EXPECT_EQ(fp8e8m0fnu_from_float(v), referenceEncodeRneE8M0(v))
-        << "float32 bits=0x" << std::hex << state << " at " << i;
+        << "float32 bits=0x" << std::hex << draws[i] << " at " << i;
   }
 }
 
-/**
- * @brief Verifies the round-up derivation against its reference over the
- *        same sweep spaces. Exact powers of two keep their exponent, any
- *        other magnitude rounds one step up, and the clamp holds at 0xFE.
- */
 TEST(BitPatternIdentityFloat8_e8m0fnu, RoundupMatchesCublasltDerivation) {
   // Absolute expectations for the documented behavior.
   struct Case {
@@ -299,37 +219,55 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, RoundupMatchesCublasltDerivation) {
     uint8_t want;
     const char *what;
   };
-  const std::array<Case, 11> cases{{
-      {.bits = UINT32_C(0x7FC00000), .want = UINT8_C(0xFF), .what = "qNaN"},
-      {.bits = UINT32_C(0x7F800000), .want = UINT8_C(0xFF), .what = "+inf"},
-      {.bits = UINT32_C(0x00000000), .want = UINT8_C(0x00), .what = "zero"},
-      {.bits = UINT32_C(0x00400000),
-       .want = UINT8_C(0x00),
-       .what = "2^-127 exact"},
-      {.bits = UINT32_C(0x00800000),
-       .want = UINT8_C(0x01),
-       .what = "2^-126 exact keeps exponent"},
-      {.bits = UINT32_C(0x00080000),
-       .want = UINT8_C(0x00),
-       .what = "tiny subnormal clamps low"},
-      {.bits = UINT32_C(0x3F800000),
-       .want = UINT8_C(0x7F),
-       .what = "1.0 exact keeps exponent"},
-      {.bits = UINT32_C(0x3F8CCCCD),
-       .want = UINT8_C(0x80),
-       .what = "1.1 rounds up to 2"},
-      {.bits = UINT32_C(0x405FFFFF),
-       .want = UINT8_C(0x81),
-       .what = "non-power rounds up a binade"},
-      {.bits = UINT32_C(0x7F000000),
-       .want = UINT8_C(0xFE),
-       .what = "2^127 exact"},
-      {.bits = UINT32_C(0x7F7FFFFF),
-       .want = UINT8_C(0xFE),
-       .what = "f32 max clamps, never NaN"},
-  }};
+  const std::array<Case, 11> cases{
+      {
+          {.bits = UINT32_C(0x7FC00000), .want = UINT8_C(0xFF), .what = "qNaN"},
+          {.bits = UINT32_C(0x7F800000), .want = UINT8_C(0xFF), .what = "+inf"},
+          {.bits = UINT32_C(0x00000000), .want = UINT8_C(0x00), .what = "zero"},
+          {
+              .bits = UINT32_C(0x00400000),
+              .want = UINT8_C(0x00),
+              .what = "2^-127 exact",
+          },
+          {
+              .bits = UINT32_C(0x00800000),
+              .want = UINT8_C(0x01),
+              .what = "2^-126 exact keeps exponent",
+          },
+          {
+              .bits = UINT32_C(0x00080000),
+              .want = UINT8_C(0x00),
+              .what = "tiny subnormal clamps low",
+          },
+          {
+              .bits = UINT32_C(0x3F800000),
+              .want = UINT8_C(0x7F),
+              .what = "1.0 exact keeps exponent",
+          },
+          {
+              .bits = UINT32_C(0x3F8CCCCD),
+              .want = UINT8_C(0x80),
+              .what = "1.1 rounds up to 2",
+          },
+          {
+              .bits = UINT32_C(0x405FFFFF),
+              .want = UINT8_C(0x81),
+              .what = "non-power rounds up a binade",
+          },
+          {
+              .bits = UINT32_C(0x7F000000),
+              .want = UINT8_C(0xFE),
+              .what = "2^127 exact",
+          },
+          {
+              .bits = UINT32_C(0x7F7FFFFF),
+              .want = UINT8_C(0xFE),
+              .what = "f32 max clamps, never NaN",
+          },
+      },
+  };
   for (const Case &c : cases) {
-    const uint8_t got = fp8e8m0fnu_roundup_from_float(f32OfBits(c.bits));
+    const uint8_t got = fp8e8m0fnu_roundup_from_float(f32FromBits(c.bits));
     EXPECT_EQ(got, c.want) << c.what << " (float32 bits=0x" << std::hex
                            << c.bits << ")";
   }
@@ -338,33 +276,32 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, RoundupMatchesCublasltDerivation) {
   for (uint32_t exp = 0; exp < 0xFFU; ++exp) {
     for (const uint32_t mant : kMantissaCorners) {
       const uint32_t bits = (exp << 23) | mant;
-      const float v = f32OfBits(bits);
+      const float v = f32FromBits(bits);
       EXPECT_EQ(fp8e8m0fnu_roundup_from_float(v), referenceEncodeRoundupE8M0(v))
           << "float32 bits=0x" << std::hex << bits;
     }
   }
-  uint32_t state = UINT32_C(0x853CA45B);
-  for (int i = 0; i < 4096; ++i) {
-    state = xorshift32(state);
-    const float v = f32OfBits(state);
+  std::vector<uint32_t> draws(4096);
+  ncore::wrappers::GeneratorCXX rng(Philox4x32, kDeviceCPU, 2U);
+  expectOk(rng.fillU32(draws.data(), draws.size()), "roundup sweep");
+  for (size_t i = 0; i < draws.size(); ++i) {
+    const float v = f32FromBits(draws[i]);
     EXPECT_EQ(fp8e8m0fnu_roundup_from_float(v), referenceEncodeRoundupE8M0(v))
-        << "float32 bits=0x" << std::hex << state << " at " << i;
+        << "float32 bits=0x" << std::hex << draws[i] << " at " << i;
   }
 }
 
-/**
- * @brief Verifies the E8M0 pair registry shape: only f32<->E8M0 resolve to
- *        a kernel, every other E8M0 row/column entry stays null, and no
- *        null pair is ever invoked.
- */
 TEST(BitPatternIdentityFloat8_e8m0fnu, PairRegistryResolvesExactlyTwoKernels) {
   EXPECT_NE(get_dispatched_cast_func(kFloat32, kFloat8E8M0fnu), nullptr);
   EXPECT_NE(get_dispatched_cast_func(kFloat8E8M0fnu, kFloat32), nullptr);
 
   for (size_t i = 0; i < NUM_DTYPES; ++i) {
     const DType_ d = {
-        .tag = static_cast<DTypeTag>(i), .abbr = nullptr, .repr = nullptr};
-    if (d == kFloat32) {
+        .tag = static_cast<DTypeTag>(i),
+        .abbr = nullptr,
+        .repr = nullptr,
+    };
+    if (d == kFloat32 || d == kFloat8E8M0fnu) {
       continue;
     }
     EXPECT_EQ(get_dispatched_cast_func(d, kFloat8E8M0fnu), nullptr)
@@ -375,15 +312,10 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, PairRegistryResolvesExactlyTwoKernels) {
   EXPECT_EQ(get_dispatched_cast_func(kFloat8E8M0fnu, kFloat8E8M0fnu), nullptr);
 }
 
-/**
- * @brief Verifies the classification truth on a real tensor: E8M0 counts
- *        as a floating format (exponent-only encoding) and reports false
- *        for every other classification slot.
- */
 TEST(BitPatternIdentityFloat8_e8m0fnu, TensorClassificationMatchesFormat) {
   novaStatus_t st{};
-  ncore::wrappers::TensorCXX ten(std::vector<size_t>{4}, kFloat8E8M0fnu,
-                                 kDeviceCPU, false, false, &st);
+  ncore::wrappers::TensorCXX ten({4}, kFloat8E8M0fnu, kDeviceCPU, false, false,
+                                 &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor view = ten.getCTensor();
 
@@ -395,24 +327,21 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, TensorClassificationMatchesFormat) {
   EXPECT_FALSE(is_quantized_unsigned_integer(&view));
 }
 
-/**
- * @brief Verifies the end-to-end path: public cast() and the generated
- *        cast.h wrapper both write exactly what the scalar kernel writes,
- *        and casting back reconstructs the f32 decode bit-exactly.
- */
 TEST(BitPatternIdentityFloat8_e8m0fnu, CastEndToEndMatchesScalarKernel) {
-  const std::array<uint32_t, 10> inputBits{{
-      UINT32_C(0x00000000), // 0.0 -> 0x00.
-      UINT32_C(0x80000000), // -0.0, sign ignored -> 0x00.
-      UINT32_C(0x3F800000), // 1.0 -> 0x7F (scale 2^0).
-      UINT32_C(0x3F8CCCCD), // 1.1 -> 0x7F (below the halfway fraction).
-      UINT32_C(0x00400000), // 2^-127 -> 0x00.
-      UINT32_C(0x40400000), // 3.0 -> 0x81 (halfway tie rounds up to 4.0).
-      UINT32_C(0x43000000), // 128.0 -> 0x86 (exact scale 2^7).
-      UINT32_C(0x7F000000), // 2^127 -> 0xFE.
-      UINT32_C(0x7F7FFFFF), // f32 max -> 0xFF (overflow leg).
-      UINT32_C(0x7FC00000), // qNaN -> 0xFF.
-  }};
+  const std::array<uint32_t, 10> inputBits{
+      {
+          UINT32_C(0x00000000), // 0.0 -> 0x00.
+          UINT32_C(0x80000000), // -0.0, sign ignored -> 0x00.
+          UINT32_C(0x3F800000), // 1.0 -> 0x7F (scale 2^0).
+          UINT32_C(0x3F8CCCCD), // 1.1 -> 0x7F (below the halfway fraction).
+          UINT32_C(0x00400000), // 2^-127 -> 0x00.
+          UINT32_C(0x40400000), // 3.0 -> 0x81 (halfway tie rounds up to 4.0).
+          UINT32_C(0x43000000), // 128.0 -> 0x86 (exact scale 2^7).
+          UINT32_C(0x7F000000), // 2^127 -> 0xFE.
+          UINT32_C(0x7F7FFFFF), // f32 max -> 0xFF (overflow leg).
+          UINT32_C(0x7FC00000), // qNaN -> 0xFF.
+      },
+  };
   constexpr size_t kCount = 10;
 
   auto dispatchPair =
@@ -437,7 +366,7 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, CastEndToEndMatchesScalarKernel) {
   ASSERT_EQ(wrapperSt.err, novaSuccess);
 
   for (size_t i = 0; i < kCount; ++i) {
-    const float v = f32OfBits(inputBits[i]);
+    const float v = f32FromBits(inputBits[i]);
     const uint8_t scalar = fp8e8m0fnu_from_float(v);
     const uint8_t viaCast = static_cast<uint8_t>(
         tests::casting::readRaw(dispatchPair.dst.getCTensor(), i));
@@ -457,8 +386,8 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, CastEndToEndMatchesScalarKernel) {
   for (size_t i = 0; i < kCount; ++i) {
     const uint32_t reconstituted = static_cast<uint32_t>(
         tests::casting::readRaw(dispatchPair.src.getCTensor(), i));
-    const uint32_t want =
-        referenceDecodeBitsE8M0(fp8e8m0fnu_from_float(f32OfBits(inputBits[i])));
+    const uint32_t want = referenceDecodeBitsE8M0(
+        fp8e8m0fnu_from_float(f32FromBits(inputBits[i])));
     EXPECT_EQ(reconstituted, want)
         << "idx=" << i << " bits=0x" << std::hex << inputBits[i];
   }
