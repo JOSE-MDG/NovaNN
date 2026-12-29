@@ -1,11 +1,6 @@
 /**
  * @file DecideRng_test.cpp
  * @brief Unit tests for the counter-based fill decision (decide_rng).
- *
- * Same boundary convention as ParallelDecisions_test: a verdict
- * clears when the weighted-lane quotient reaches 2, so the u32 and
- * u64 splits sit at two weighted grains and the weight itself is
- * pinned by the equivalence between the widths.
  */
 
 #include <gtest/gtest.h>
@@ -19,7 +14,7 @@
 
 namespace {
 
-constexpr uint32 kThreads = 4;
+constexpr uint32_t kThreads = 4;
 
 RngWork rngWork(size_t lanes, size_t cost) {
   return {.lanes = lanes, .cost_per_elem = cost, .valid = true};
