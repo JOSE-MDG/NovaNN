@@ -1,12 +1,6 @@
 /**
  * @file GpuSpecialValues_test.cpp
- * @brief NaN/Inf/zero/subnormal propagation on the device.
- *
- * Parameterized over every float-source pair: exact per-format patterns are
- * staged (zero, negative zero, infinities, NaNs, subnormals, min normal,
- * and max finite), converted on the device and with the scalar reference
- * kernel, and compared byte-exact. BF16 subnormal and NaN behavior
- * therefore has direct coverage.
+ * @brief NaN, infinity, zero, and subnormal propagation on the device.
  */
 
 #include <gtest/gtest.h>
@@ -16,7 +10,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <string>
 #include <vector>
 
 #include <ncore/core/dtype.h>
@@ -27,20 +20,21 @@
 
 #include <tests/common/Gpu.hpp>
 #include <tests/common/Naming.hpp>
+#include <tests/common/Status.hpp>
 #include <tests/gpu/Casting.hpp>
 #include <tests/oracle/CastingOracle.hpp>
 #include <tests/rng/Fill.hpp>
 
 namespace {
 
-using tests::casting::allPairs;
 using tests::casting::findPairFor;
-using tests::casting::isFloatDtype;
+using tests::casting::floatSourcePairs;
 using tests::casting::PairInfo;
 using tests::casting::readRaw;
 using tests::casting::specialValuesOf;
 using tests::casting::writeFloatValue;
 using tests::casting::writeRaw;
+using tests::common::messageOf;
 using tests::common::sanitize;
 using tests::gpu::castOnDevice;
 using tests::gpu::fetchHome;
@@ -49,28 +43,11 @@ using tests::gpu::scalarRef;
 using tests::gpu::stageToDevice;
 using tests::rng::kDefaultSeed;
 
-/// Float-source pairs only.
-inline std::vector<PairInfo> floatSourcePairs() {
-  std::vector<PairInfo> out;
-  for (const auto &p : allPairs()) {
-    // E8M0 specials are pinned by the dedicated CPU bitPatternIdentity suite;
-    // its one-byte scale encoding has no FormatSpec pattern set here.
-    if (p.src == kFloat8E8M0fnu || p.dst == kFloat8E8M0fnu) {
-      continue;
-    }
-    if (isFloatDtype(p.src)) {
-      out.push_back(p);
-    }
-  }
-  return out;
-}
-
 /// Parameterized fixture over every float-source cast pair.
 class GpuSpecialValues : public ::testing::TestWithParam<PairInfo> {};
 
 } // namespace
 
-/// @brief Verifies special values propagate bitwise on the device.
 TEST_P(GpuSpecialValues, SpecialsMatchBitwise) {
   NOVA_TEST_REQUIRE_GPU();
   const PairInfo &prm = GetParam();
@@ -91,7 +68,8 @@ TEST_P(GpuSpecialValues, SpecialsMatchBitwise) {
   for (size_t i = 0; i < probes.size(); ++i) {
     writeRaw(gp.host.src.mutableCTensor(), i, probes[i].pattern);
   }
-  ASSERT_EQ(stageToDevice(gp).err, novaSuccess) << prm.label;
+  const novaStatus_t stageSt = stageToDevice(gp);
+  ASSERT_EQ(stageSt.err, novaSuccess) << messageOf(stageSt) << prm.label;
   ASSERT_EQ(castOnDevice(gp, prm.dst).err, novaSuccess) << prm.label;
   scalarRef(gp, findPairFor(prm.src, prm.dst));
 #ifdef __clang__
@@ -99,7 +77,7 @@ TEST_P(GpuSpecialValues, SpecialsMatchBitwise) {
     // Clang emulates every bfloat16 call edge with widen + VCVTNEPS2BF16,
     // and that instruction flushes bf16-subnormal results to zero, so the
     // scalar kernel's return edge cannot carry those bits
-    // (tests/dtypes/BFloat16ClangLimitations.md). Reroute the references
+    // (ncore/tests/dtypes/BFloat16ClangLimitations.md). Reroute the references
     // for the probes whose correctly-rounded result is a bf16 subnormal
     // through the software integer path: the same math this header keeps
     // on every compiler and the device kernel mirrors.
@@ -124,11 +102,14 @@ TEST_P(GpuSpecialValues, SpecialsMatchBitwise) {
   }
 }
 
-/// @brief Verifies device BF16 NaN outputs carry the canonical payload.
 TEST(GpuSpecialValues, Bf16NaNIsCanonical) {
   NOVA_TEST_REQUIRE_GPU();
-  const std::array<uint32_t, 4> kNaNPayloads = {0x7FC00000U, 0x7F800001U,
-                                                0x7FFFFFFFU, 0xFFC00000U};
+  const std::array<uint32_t, 4> kNaNPayloads = {
+      0x7FC00000U,
+      0x7F800001U,
+      0x7FFFFFFFU,
+      0xFFC00000U,
+  };
   for (const uint32_t bits : kNaNPayloads) {
     SCOPED_TRACE(bits);
     auto gp = makeDevicePair(kFloat32, kBFloat16, 1, kDefaultSeed);
