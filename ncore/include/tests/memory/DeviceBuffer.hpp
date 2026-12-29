@@ -2,14 +2,9 @@
  * @file DeviceBuffer.hpp
  * @brief RAII owner of a device memory buffer descriptor.
  *
- * @details
- * The owner releases the buffer on destruction unless the test released
- * it explicitly, because the backend zeroes the descriptor of every free
- * it accepts.  A test that aborts on a failed assertion therefore leaves
- * no live allocation behind.
- *
- * The buffer is reserved on the backend compiled into the build, and the
- * device it lands on is the one the runtime has active.
+ * The destructor releases an unreleased buffer because the backend zeroes
+ * the descriptor of every accepted free, so an aborting test leaves no
+ * live allocation behind.
  */
 
 #pragma once
@@ -21,10 +16,6 @@
 
 #if defined(NOVA_HAS_CUDA) || defined(NOVA_HAS_HIP)
 
-/**
- * @namespace tests::memory
- * @brief Device-memory helpers shared by the native core test suites.
- */
 namespace tests::memory {
 
 #ifdef NOVA_HAS_CUDA
@@ -35,10 +26,7 @@ constexpr deviceKind_t kTestDeviceBackend = deviceKind_t::DeviceCUDA;
 constexpr deviceKind_t kTestDeviceBackend = deviceKind_t::DeviceHIP;
 #endif
 
-/**
- * @class ScopedDeviceBuffer
- * @brief Owns one device or pinned-host buffer until the test releases it.
- */
+/// @brief Owns one device or pinned-host buffer until the test releases it.
 class ScopedDeviceBuffer final {
 public:
   /// @brief Takes ownership of a buffer allocated on @p stream.
@@ -54,7 +42,7 @@ public:
   }
 
   /// @brief Reserves @p bytes on the backend of this build.
-  novaStatus_t reserve(std::size_t bytes, bool pinned = false) {
+  novaStatus_t reserve(size_t bytes, bool pinned = false) {
     return deviceReserve(bytes, &buffer_, pinned, kTestDeviceBackend, -1,
                          &device_id_, stream_);
   }
@@ -65,7 +53,7 @@ public:
   }
 
   /// @brief Resizes the buffer, which may relocate it.
-  novaStatus_t resize(std::size_t bytes) {
+  novaStatus_t resize(size_t bytes) {
     return deviceResize(&buffer_, bytes, device_id_, stream_);
   }
 
@@ -76,11 +64,11 @@ public:
   [[nodiscard]] const deviceBuffer_t &get() const { return buffer_; }
 
   /// @brief Device the reservation landed on.
-  [[nodiscard]] std::int32_t deviceId() const { return device_id_; }
+  [[nodiscard]] int32_t deviceId() const { return device_id_; }
 
 private:
   deviceBuffer_t buffer_{};
-  std::int32_t device_id_ = -1;
+  int32_t device_id_ = -1;
   void *stream_ = nullptr;
 };
 
