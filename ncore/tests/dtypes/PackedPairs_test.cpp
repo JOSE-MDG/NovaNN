@@ -1,12 +1,6 @@
 /**
  * @file PackedPairs_test.cpp
  * @brief Pair-packed storage model tests for Float4_e2m1fn_x2.
- *
- * Covers the value level (two 4-bit lanes per byte, low nibble first) and
- * the tensor level: Float4E2M1fn is the only dtype with packing factor 2,
- * so creation takes logical shapes, divides the last dimension by two
- * (rejecting odd last dimensions with novaInvalidShape), and reports
- * size/logical_size in storage units versus logical elements.
  */
 
 #include <gtest/gtest.h>
@@ -23,6 +17,7 @@
 #include <ncore/headeronly/macros.h>
 #include <ncore/headeronly/wrappers/tensor.hh>
 #include <ncore/tensor.h>
+#include <tests/common/Status.hpp>
 
 namespace {
 
@@ -32,12 +27,8 @@ using ncore::wrappers::TensorCXX;
 
 } // namespace
 
-/**
- * @brief Verifies the lane order at struct level: low nibble holds the
- *        first lane, high nibble the second.
- */
 TEST(PackedPairs, StructPacksLowNibbleFirst) {
-  // +0.5 encodes to nibble 0x1; -6.0 to nibble 0xF.
+  // +0.5 encodes to nibble 0x1. -6.0 to nibble 0xF.
   const Float4_e2m1fn_x2 packed(0.5F, -6.0F);
   EXPECT_EQ(packed.val_, UINT8_C(0xF1));
 
@@ -45,10 +36,6 @@ TEST(PackedPairs, StructPacksLowNibbleFirst) {
   EXPECT_FLOAT_EQ(static_cast<float>(packed.high()), -6.0F);
 }
 
-/**
- * @brief Verifies that the scalar-struct constructor matches the float
- *        constructor for all 16x16 lane combinations.
- */
 TEST(PackedPairs, StructCtorFromScalarStructsMatchesFloatCtor) {
   for (uint32_t lo = 0; lo < 16U; ++lo) {
     for (uint32_t hi = 0; hi < 16U; ++hi) {
@@ -70,19 +57,11 @@ TEST(PackedPairs, StructCtorFromScalarStructsMatchesFloatCtor) {
   }
 }
 
-/**
- * @brief Verifies that the from_bits scalar constructor masks off any bits
- *        above the low nibble.
- */
 TEST(PackedPairs, ScalarFromBitsMasksHighNibble) {
   const Float4_e2m1fn lane{UINT8_C(0xAB), Float4_e2m1fn::from_bits()};
   EXPECT_EQ(lane.x, UINT8_C(0x0B));
 }
 
-/**
- * @brief Verifies byte-level round trip through the C conversion API for
- *        all 256 packed bytes.
- */
 TEST(PackedPairs, CTensorApiRoundTripsAllBytes) {
   novaStatus_t st{};
   TensorCXX ten({2}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
@@ -105,10 +84,6 @@ TEST(PackedPairs, CTensorApiRoundTripsAllBytes) {
   }
 }
 
-/**
- * @brief Verifies creation divides the last logical dimension by the
- *        packing factor and derives size/logical_size accordingly.
- */
 TEST(PackedPairs, TensorCreationDividesLastDimensionByTwo) {
   {
     novaStatus_t st{};
@@ -135,13 +110,6 @@ TEST(PackedPairs, TensorCreationDividesLastDimensionByTwo) {
   }
 }
 
-/**
- * @brief Verifies that an odd last logical dimension is rejected with
- *        novaInvalidShape and the documented message.
- *
- * This is an in-scope error path: the argument is well-formed but logically
- * inconsistent for a packed dtype, and ncore itself surfaces the failure.
- */
 TEST(PackedPairs, OddLastDimensionRejectedWithInvalidShape) {
   {
     novaStatus_t st{};
@@ -149,7 +117,7 @@ TEST(PackedPairs, OddLastDimensionRejectedWithInvalidShape) {
     EXPECT_EQ(st.err, novaInvalidShape);
     ASSERT_NE(st.message, nullptr);
     EXPECT_NE(std::strstr(st.message, "multiple of the dtype packing"), nullptr)
-        << st.message;
+        << tests::common::messageOf(st);
   }
   {
     novaStatus_t st{};
@@ -157,14 +125,10 @@ TEST(PackedPairs, OddLastDimensionRejectedWithInvalidShape) {
     EXPECT_EQ(st.err, novaInvalidShape);
     ASSERT_NE(st.message, nullptr);
     EXPECT_NE(std::strstr(st.message, "multiple of the dtype packing"), nullptr)
-        << st.message;
+        << tests::common::messageOf(st);
   }
 }
 
-/**
- * @brief Verifies the scalar-tensor special case: one storage unit holding
- *        two logical elements.
- */
 TEST(PackedPairs, ScalarTensorHasLogicalSizeTwo) {
   novaStatus_t st{};
   TensorCXX ten(kFloat4E2M1fn, kDeviceCPU, false, false, &st);
@@ -177,12 +141,14 @@ TEST(PackedPairs, ScalarTensorHasLogicalSizeTwo) {
   EXPECT_EQ(view.ndims, size_t{0});
 }
 
-/// @brief Verifies dtype_packing_factor reports 2 exclusively for FP4.
 TEST(PackedPairs, PackingFactorIsReportedAsTwo) {
   EXPECT_EQ(dtype_packing_factor(kFloat4E2M1fn), size_t{2});
   for (size_t i = 0; i < NUM_DTYPES; ++i) {
     const DType_ dtype = {
-        .tag = static_cast<DTypeTag>(i), .abbr = nullptr, .repr = nullptr};
+        .tag = static_cast<DTypeTag>(i),
+        .abbr = nullptr,
+        .repr = nullptr,
+    };
     if (dtype == kFloat4E2M1fn) {
       continue;
     }
@@ -190,11 +156,6 @@ TEST(PackedPairs, PackingFactorIsReportedAsTwo) {
   }
 }
 
-/**
- * @brief Verifies the Rust-backed allocation covers at least the storage
- *        extent and that every storage unit is writable through the typed
- *        pointer.
- */
 TEST(PackedPairs, AllocationSizeMatchesStorageUnits) {
   for (const size_t logical : {size_t{2}, size_t{8}, size_t{64}}) {
     SCOPED_TRACE(::testing::Message() << "logical=" << logical);
@@ -205,7 +166,6 @@ TEST(PackedPairs, AllocationSizeMatchesStorageUnits) {
 
     Tensor view = ten.mutableCTensor();
     ASSERT_TRUE(is_allocated(&view));
-    ASSERT_NE(view.storage, nullptr);
     const size_t needed = view.size * view.item_size;
     EXPECT_EQ(view.storage->handle.requested_bytes, needed);
     EXPECT_GE(view.storage->handle.bytes, needed);
