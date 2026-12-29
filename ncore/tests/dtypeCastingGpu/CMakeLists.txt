@@ -8,18 +8,18 @@ GPU backend (CUDA or HIP) and compared bitwise against the CPU
 reference after a device-to-host transfer.
 
 CPU-only runners skip device cases with a reason string instead of
-failing. Edge cases that need no device (shape mismatch, empty
-tensors, unsupported pairs through ``cast()``) run unconditionally.
+failing. Unsupported pairs through ``cast()`` run on every build;
+shape-mismatch and empty-tensor launcher checks need a compiled GPU
+backend and skip otherwise.
 
 The executable is only created when ``*.cpp`` files exist, so this file
 stays valid even if the directory is emptied.
 
 Targets created:
 
-``ncore_dtype_casting_gpu_tests`` — alias ``ncore::tests::native::dtype_casting_gpu``
+``ncore_dtype_casting_gpu_tests`` - alias ``ncore::tests::native::dtype_casting_gpu``
   GoogleTest executable built from all ``*.cpp`` files in this
   directory.
-
 #]=======================================================================]
 
 file(GLOB TEST_SOURCES CONFIGURE_DEPENDS
