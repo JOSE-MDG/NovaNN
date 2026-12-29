@@ -465,7 +465,7 @@ bash ./clean.sh --target logs                   # remove all build and test logs
   the VS 2026 STL requires Clang 22+, while `windows-2025` ships LLVM 20.1.8.
   The installer is pinned to an official LLVM release and checked against its
   published SHA256.
-- Every job that configures a preset installs uv first: `NovaNNRuntime.cmake`
+- Every job that configures a preset installs uv first: `Runtime.cmake`
   calls `uv run` at configure time to list codegen outputs.
 - Required checks are the single aggregate job `ci` and `branch-origin`. Keep
   job names unique across workflows: GitHub requires that for required checks.
