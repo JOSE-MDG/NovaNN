@@ -1,10 +1,6 @@
 /**
  * @file Routing_test.cpp
  * @brief Unit tests for tier routing, shared clamps, and the Full cache.
- *
- * All cases run host-side with stub device caps; no GPU is required.
- * Caps fixtures mirror a small 8-SM device unless a case needs
- * otherwise.
  */
 
 #include <array>
@@ -41,10 +37,7 @@ hk::ElementWiseParams testElementWise(uint64_t n) {
 
 } // namespace
 
-/**
- * @brief Tiny GEMM routes Fast: sub-wave work, launch-dominated time.
- * @test 8x4x2 must never pay occupancy or table costs.
- */
+/// @brief Tiny GEMM routes Fast: sub-wave work, launch-dominated time.
 TEST(TierRouting, Matmul8x4x2RoutesFast) {
   hk::GemmParams p{};
   p.device = testCaps();
@@ -57,17 +50,14 @@ TEST(TierRouting, Matmul8x4x2RoutesFast) {
   p.aRowMajor = true;
   p.bRowMajor = true;
 
-  EXPECT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Fast);
+  EXPECT_EQ(hk::resolveTier(p), hk::HeuristicTier::Fast);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.blocks.x, 1U);
   EXPECT_EQ(cfg.threads.x, 16U);
   EXPECT_EQ(cfg.threads.y, 16U);
 }
 
-/**
- * @brief Huge row reduction routes Full via the coverage gate.
- * @test 1M-extent axis cannot fit one block, so Fast is unavailable.
- */
+/// @brief Huge row reduction routes Full via the coverage gate.
 TEST(TierRouting, ReduceSumHugeRoutesFull) {
   hk::ReductionParams p{};
   p.device = testCaps();
@@ -79,40 +69,31 @@ TEST(TierRouting, ReduceSumHugeRoutesFull) {
   p.inputItemSize = 4U;
   p.accumItemSize = 4U;
 
-  EXPECT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  EXPECT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
 }
 
 /// @brief Just under one wave routes Fast on size alone.
 TEST(TierRouting, JustUnderOneWaveRoutesFast) {
   auto p = testElementWise((8ULL * 2048ULL) - 1ULL);
-  EXPECT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Fast);
+  EXPECT_EQ(hk::resolveTier(p), hk::HeuristicTier::Fast);
 }
 
-/**
- * @brief Past one wave with starved bandwidth routes Full.
- * @test R1 fails and the roofline estimate exceeds the launch budget.
- */
+/// @brief Past one wave with starved bandwidth routes Full.
 TEST(TierRouting, PastWaveStarvedBandwidthRoutesFull) {
   auto p = testElementWise(8ULL * 2048ULL);
   p.device.memBandwidthBytesPerSec = 1ULL;
-  EXPECT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  EXPECT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
 }
 
-/**
- * @brief Isolated mid-size launch stays Fast; captured goes Full.
- * @test Capture amortizes one Full evaluation over free replays.
- */
+/// @brief Isolated mid-size launch stays Fast. Captured goes Full.
 TEST(TierRouting, CaptureFlipsMidSizeToFull) {
   auto p = testElementWise(100000ULL);
-  EXPECT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Fast);
+  EXPECT_EQ(hk::resolveTier(p), hk::HeuristicTier::Fast);
   p.context.inGraphCapture = true;
-  EXPECT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  EXPECT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
 }
 
-/**
- * @brief Coverage failure vetoes Fast even for tiny work.
- * @test 8K strided-free axis still exceeds one block.
- */
+/// @brief Coverage failure vetoes Fast even for tiny work.
 TEST(TierRouting, CoverageFailVetoesSmallWork) {
   hk::ReductionParams p{};
   p.device = testCaps();
@@ -123,7 +104,7 @@ TEST(TierRouting, CoverageFailVetoesSmallWork) {
   p.op = hk::ReductionOp::Add;
   p.inputItemSize = 4U;
   p.accumItemSize = 4U;
-  EXPECT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  EXPECT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
 }
 
 /// @brief 100-thread 1D count rounds down to whole warps.
@@ -163,11 +144,7 @@ TEST(LaunchClamps, GridAxisCap) {
   EXPECT_EQ(out.blocks.x, 16U);
 }
 
-/**
- * @brief Thread caps apply to multi-dim blocks, tile width kept.
- * @test (300,2) vs 512 shrinks rows; (64,8,4) vs 1024 halves depth;
- * a lone over-wide column collapses to warp-floored 1-D.
- */
+/// @brief Thread caps apply to multi-dim blocks, tile width kept.
 TEST(LaunchClamps, MultiDimThreadCap) {
   hk::DeviceCaps caps = testCaps();
   hk::KernelAttrs kernel = testKernel();
@@ -212,11 +189,7 @@ TEST(LaunchClamps, MultiDimThreadCap) {
   EXPECT_EQ(outc.threads.z, 1U);
 }
 
-/**
- * @brief 33 regs/thread steps Fast threads down two warp multiples.
- * @test Per-lane quantum 8: 33 rounds to 40 lanes worth, 8 warps need
- * 10240 regs > 8192; 6 warps fit.
- */
+/// @brief 33 regs/thread steps Fast threads down two warp multiples.
 TEST(FastFitDown, Regs33StepsDownTwoWarps) {
   hk::DeviceCaps caps = testCaps();
   caps.regsPerSM = 8192U;
@@ -232,10 +205,7 @@ TEST(LaunchFloor, EmptyElementWise) {
   EXPECT_EQ(cfg.blocks.x, 1U);
 }
 
-/**
- * @brief Preloaded cache entry wins over the resolver.
- * @test Hit path returns stored geometry without recomputation.
- */
+/// @brief Preloaded cache entry wins over the resolver.
 TEST(HeuristicCache, PreloadedHitReturnsStored) {
   hk::ReductionParams p{};
   p.device = testCaps();
@@ -246,7 +216,7 @@ TEST(HeuristicCache, PreloadedHitReturnsStored) {
   p.op = hk::ReductionOp::Add;
   p.inputItemSize = 4U;
   p.accumItemSize = 4U;
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
 
   hk::FullCacheKey key = hk::detail::fullKeyFor(p, p.device.archVersion);
   key.kernelTag = hk::detail::kernelTagFor(p.kernel);
@@ -263,10 +233,7 @@ TEST(HeuristicCache, PreloadedHitReturnsStored) {
   EXPECT_EQ(cfg.blocks.x, 3U);
 }
 
-/**
- * @brief Keys separate launches differing only in input precision.
- * @test Same shape and output size, 2B vs 8B input: tags differ.
- */
+/// @brief Keys separate launches differing only in input precision.
 TEST(HeuristicCache, KeysSeparateInputPrecision) {
   hk::ReductionParams a{};
   a.device = testCaps();
@@ -288,7 +255,7 @@ TEST(HeuristicCache, KeysSeparateInputPrecision) {
 TEST(HeuristicCache, MissStoresForNextCall) {
   auto p = testElementWise(1ULL << 30U);
   p.arithmeticIntensity = 100.0F;
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
 
   hk::FullConfigCache cache{};
   const hk::LaunchConfig first = hk::resolveLaunchConfig(p, &cache);
@@ -298,10 +265,7 @@ TEST(HeuristicCache, MissStoresForNextCall) {
   EXPECT_EQ(first.blocks.x, 64U);
 }
 
-/**
- * @brief Identity and transpose of one shape never share a cache entry.
- * @test A cached streaming entry must not be served to a tiled launch.
- */
+/// @brief Identity and transpose of one shape never share a cache entry.
 TEST(HeuristicCache, LayoutKeysSeparatePermutation) {
   hk::LayoutTransformParams p{};
   p.device = testCaps();
@@ -312,7 +276,7 @@ TEST(HeuristicCache, LayoutKeysSeparatePermutation) {
   p.itemSize = 4U;
   p.perm[0] = 0U;
   p.perm[1] = 1U;
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
 
   hk::FullConfigCache cache{};
   const hk::LaunchConfig identity = hk::resolveLaunchConfig(p, &cache);
@@ -326,10 +290,7 @@ TEST(HeuristicCache, LayoutKeysSeparatePermutation) {
   EXPECT_EQ(tiled.threads.y, 8U);
 }
 
-/**
- * @brief Element-wise keys separate contiguity and alignment.
- * @test Same count and sizes, different proven access: buckets differ.
- */
+/// @brief Element-wise keys separate contiguity and alignment.
 TEST(HeuristicCache, ElementWiseKeysSeparateAccess) {
   auto a = testElementWise(1ULL << 20U);
   auto b = a;
@@ -344,10 +305,7 @@ TEST(HeuristicCache, ElementWiseKeysSeparateAccess) {
   EXPECT_NE(ka.shapeBucket, kc.shapeBucket);
 }
 
-/**
- * @brief Keys separate compiled kernels of one pattern.
- * @test Same facts, different block limit: kernel tags differ.
- */
+/// @brief Keys separate compiled kernels of one pattern.
 TEST(HeuristicCache, KeysSeparateKernelAttrs) {
   auto p = testElementWise(1ULL << 30U);
   hk::KernelAttrs a = testKernel();
@@ -356,10 +314,7 @@ TEST(HeuristicCache, KeysSeparateKernelAttrs) {
   EXPECT_NE(hk::detail::kernelTagFor(a), hk::detail::kernelTagFor(b));
 }
 
-/**
- * @brief Fused keys separate stage shapes under one pattern.
- * @test Same single-ElementWise pattern, 64 vs 1M elements: buckets differ.
- */
+/// @brief Fused keys separate stage shapes under one pattern.
 TEST(HeuristicCache, FusedKeysSeparateStageShapes) {
   auto smallStage = testElementWise(64ULL);
   auto bigStage = testElementWise(1ULL << 20U);
@@ -380,13 +335,14 @@ TEST(HeuristicCache, FusedKeysSeparateStageShapes) {
 }
 
 /**
- * @brief Hand-rolled nextPow2 matches std::bit_ceil on valid input
- * and saturates past 2^63 where bit_ceil is undefined.
+ * @brief Hand-rolled nextPow2 matches std::bit_ceil on valid input and saturates past
+ * 2^63 where bit_ceil is undefined.
  */
 TEST(DetailMath, NextPow2MatchesBitCeil) {
 
   const std::array<uint64_t, 8> cases = {
-      0ULL, 1ULL, 2ULL, 3ULL, 5ULL, 1000ULL, 1ULL << 32U, 1ULL << 63U};
+      0ULL, 1ULL, 2ULL, 3ULL, 5ULL, 1000ULL, 1ULL << 32U, 1ULL << 63U,
+  };
   for (uint64_t v : cases) {
     EXPECT_EQ(hk::detail::nextPow2(v), std::bit_ceil(v)) << "v=" << v;
   }
@@ -395,8 +351,8 @@ TEST(DetailMath, NextPow2MatchesBitCeil) {
 }
 
 /**
- * @brief Unknown wavefront width falls back to 32: exact on NVIDIA,
- * native HIP default on RDNA, launchable everywhere.
+ * @brief Unknown wavefront width falls back to 32: exact on NVIDIA, native HIP
+ * default on RDNA, launchable everywhere.
  */
 TEST(DetailMath, UnknownWarpFallsBackTo32) {
   EXPECT_EQ(hk::FALLBACK_WARP_SIZE, 32U);
@@ -415,10 +371,7 @@ TEST(DetailMath, UnknownWarpFallsBackTo32) {
   EXPECT_EQ(out.threads.x, 96U);
 }
 
-/**
- * @brief Ranks past the staging limit never read as identity.
- * @test ndim 200 with an identity prefix answers false; rank 2 holds true.
- */
+/// @brief Ranks past the staging limit never read as identity.
 TEST(DetailMath, OversizedRankNotIdentity) {
   hk::LayoutTransformParams p{};
   p.layout.ndim = 200U;
@@ -441,11 +394,7 @@ TEST(DetailMath, FastThreadsHonorsSubWarpCap) {
   EXPECT_EQ(hk::detail::fastThreads(caps, testKernel()), 16U);
 }
 
-/**
- * @brief Span products saturate instead of wrapping on huge extents.
- * @test filterSpan itself is exact for any u32 pair; the area product
- * in fastTrafficBytes saturates to ~0.
- */
+/// @brief Span products saturate instead of wrapping on huge extents.
 TEST(DetailMath, FilterSpanSaturates) {
   EXPECT_EQ(hk::detail::filterSpan(0U, 7U), 1ULL);
   EXPECT_EQ(hk::detail::filterSpan(3U, 2U), 5ULL);

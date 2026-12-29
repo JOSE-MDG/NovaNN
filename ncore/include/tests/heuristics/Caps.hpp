@@ -1,9 +1,6 @@
 /**
  * @file Caps.hpp
  * @brief Stub device caps and kernel attrs for the launch-heuristics suites.
- *
- * The fixture mirrors a small 8-SM device; a case needing other limits
- * overrides the returned struct.
  */
 
 #pragma once
@@ -18,31 +15,52 @@ namespace tests::heuristics {
 
 /// @brief Caps fixture mirroring a small 8-SM device.
 inline hk::DeviceCaps testCaps() {
-  ncore::heuristics::kernels::DeviceCaps d{};
-  d.warpSize = 32U;
-  d.maxThreadsPerBlockDevice = 1024U;
-  d.maxThreadsPerSM = 2048U;
-  d.maxBlocksPerSM = 32U;
-  d.smCount = 8U;
-  d.smemPerBlock = 49152U;
-  d.smemPerSM = 166912U;
-  d.regsPerSM = 65536U;
-  d.regsAllocGranularity = 8U;
-  d.maxGridX = 2147483647U;
-  d.maxGridY = 65535U;
-  d.maxGridZ = 65535U;
-  d.archVersion = 90U;
-  d.memBandwidthBytesPerSec = 900000000000ULL;
-  d.peakFlops = 100000000000000ULL;
-  return d;
+  return hk::DeviceCaps{
+      .warpSize = 32U,
+      .maxThreadsPerBlockDevice = 1024U,
+      .maxThreadsPerSM = 2048U,
+      .maxBlocksPerSM = 32U,
+      .smCount = 8U,
+      .smemPerBlock = 49152U,
+      .smemPerSM = 166912U,
+      .regsPerSM = 65536U,
+      .regsAllocGranularity = 8U,
+      .maxGridX = 2147483647U,
+      .maxGridY = 65535U,
+      .maxGridZ = 65535U,
+      .archVersion = 90U,
+      .memBandwidthBytesPerSec = 900000000000ULL,
+      .peakFlops = 100000000000000ULL,
+  };
 }
 
-/// @brief Kernel attrs fixture; @p regs relaxes the register budget.
+/// @brief Kernel attrs fixture. @p regs sets the per-thread register use.
 inline hk::KernelAttrs testKernel(uint32_t regs = 16U) {
-  hk::KernelAttrs k{};
-  k.regsPerThread = regs;
-  k.maxThreadsPerBlockKernel = 1024U;
-  return k;
+  return hk::KernelAttrs{
+      .regsPerThread = regs,
+      .maxThreadsPerBlockKernel = 1024U,
+  };
+}
+
+/// @brief Builds one fp32 GEMM tuning row for the stub architecture.
+inline hk::GemmTuningEntry
+makeFp32TuningEntry(uint64_t mBucket, uint64_t nBucket, uint64_t kBucket,
+                    uint32_t tileM, uint32_t tileN, uint32_t tileK,
+                    uint8_t stages, uint32_t numSplits) {
+  return hk::GemmTuningEntry{
+      .mBucket = mBucket,
+      .nBucket = nBucket,
+      .kBucket = kBucket,
+      .dtypeTag =
+          hk::detail::foldDtypeTag(static_cast<uint64_t>(DTypeTag::Float32),
+                                   static_cast<uint64_t>(DTypeTag::Float32)),
+      .archTag = 90U,
+      .tileM = tileM,
+      .tileN = tileN,
+      .tileK = tileK,
+      .stages = stages,
+      .numSplits = numSplits,
+  };
 }
 
 } // namespace tests::heuristics
