@@ -2,25 +2,10 @@
  * @file StorageRounding_test.cpp
  * @brief Unit tests for storage allocation size-class rounding.
  *
- * Exercises the rounding surface in @ref storage.h:
- * device 512 B step up to 10 MiB and 2 MiB step above, pinned
- * 4096 B step up to 16 KiB and geometric classes
- * (1x/1.25x/1.5x/1.75x per power of two) above, the
- * `resolve_rounded_bytes()` dispatcher, and the `gt_bytes()` validated
- * accessor. Dual-size invariants (`requested_bytes` vs `bytes`),
- * resize rounding, dtype-agnostic behavior, and the device-to-host
- * repr shadow (theoretical size, never the reservation) are covered.
- *
- * Golden rule throughout: payload operations (fill / memcpy / memcmp /
- * transfer) measure the theoretical `size * item_size`, never `bytes`.
- *
- * Environment note: `resolve_rounded_bytes()` returns the request
- * unchanged while no device backend is active (see `device_active()`
- * in `storage.c`). Pure `round_up_*` tests are deterministic on every
- * build. Dispatcher tests branch on `gpuAvailable()` so they stay
- * green on CPU-only runners and pin real rounding where a GPU
- * answers. Device/pinned live-allocation tests skip without a GPU
- * via `NOVA_TEST_REQUIRE_GPU()`.
+ * Golden rule: payload operations measure the theoretical size, never the
+ * rounded reservation. Without an active device backend the dispatcher
+ * returns the request unchanged, so pure rounding tests stay deterministic
+ * and device-backed cases gate on GPU availability.
  */
 
 #include <gtest/gtest.h>
@@ -30,6 +15,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 #include <ncore/core/alloc.h>
@@ -44,6 +30,7 @@
 #include <ncore/threading/parallel/helpers.h>
 
 #include <tests/common/Gpu.hpp>
+#include <tests/common/Status.hpp>
 #include <tests/rng/Fill.hpp>
 #include <tests/tensor/TensorUtils.hpp>
 
@@ -54,55 +41,29 @@ using ncore::wrappers::unallocated;
 
 constexpr size_t kDeviceLargeThreshold = size_t{10485760};
 constexpr size_t kPinnedLinearLimit = size_t{16384};
-constexpr size_t kLargeStep = size_t{2097152};
 
 /// @brief Theoretical payload of a tensor: element count times item size.
 size_t theoretical(const Tensor &ten) { return ten.size * ten.item_size; }
 
-/**
-* @brief Tier table: device requests up to 10 MiB use the 512 B step.
-*
-* @test expectations are literals so the contract cannot
-*       drift with the implementation.
-*/
+/// @brief One pinned storage rounding input and expected result.
 struct TierCase {
   size_t input;
   size_t want;
 };
 
+/// @brief Device tiers up to 10 MiB use the 512 B step.
 class TierTableDeviceSmall : public ::testing::TestWithParam<TierCase> {};
 
-/**
- * @brief Tier table: pinned requests up to 16 KiB use the 4096 B step.
- *
- * @test expectations are literals so the contract cannot
- *       drift with the implementation.
- */
+/// @brief Pinned tiers up to 16 KiB use the 4096 B step.
 class TierTablePinnedSmall : public ::testing::TestWithParam<TierCase> {};
 
-/**
- * @brief Tier table: device requests above 10 MiB use the 2 MiB step.
- *
- * @test expectations are literals so the contract cannot
- *       drift with the implementation.
- */
+/// @brief Device tiers above 10 MiB use the 2 MiB step.
 class TierTableDeviceLarge : public ::testing::TestWithParam<TierCase> {};
 
-/**
- * @brief Tier table: pinned requests above 16 KiB use geometric classes.
- *
- * @test 1x/1.25x/1.5x/1.75x of each power of two. Expectations
- *       are literals and waste stays within a quarter of the request.
- */
+/// @brief Pinned tiers above 16 KiB use geometric classes within 25% waste.
 class TierTablePinnedGeometric : public ::testing::TestWithParam<TierCase> {};
 
-/**
- * @brief Rounding is byte-based and dtype-agnostic.
- *
- * @test Constraints: the same byte request rounds identically for
- *       every dtype; dtype only enters through the theoretical
- *       `size * item_size` (packed FP4 uses storage units).
- */
+/// @brief Rounding is byte-based and independent of the dtype.
 class RoundingDtypeSweep : public ::testing::TestWithParam<DType_> {};
 } // namespace
 
@@ -112,21 +73,26 @@ TEST_P(TierTableDeviceSmall, Dispatch) {
 
   novaStatus_t st{};
   const size_t got = round_up_device_small(param.input, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(got, param.want);
-  EXPECT_EQ(got % 512, size_t{0});
-  EXPECT_GE(got, param.input);
 }
 
 INSTANTIATE_TEST_SUITE_P(
     DeviceSmallSteps, TierTableDeviceSmall,
-    ::testing::Values(TierCase{1, 512}, TierCase{63, 512}, TierCase{100, 512},
-                      TierCase{128, 512}, TierCase{511, 512},
-                      TierCase{512, 512}, TierCase{513, 1024},
-                      TierCase{600, 1024}, TierCase{4096, 4096},
-                      TierCase{4097, 4608}, TierCase{1048575, 1048576},
-                      TierCase{1048576, 1048576}, TierCase{3145828, 3146240},
-                      TierCase{10485760, 10485760}));
+    ::testing::Values(TierCase{.input = 1, .want = 512},
+                      TierCase{.input = 63, .want = 512},
+                      TierCase{.input = 100, .want = 512},
+                      TierCase{.input = 128, .want = 512},
+                      TierCase{.input = 511, .want = 512},
+                      TierCase{.input = 512, .want = 512},
+                      TierCase{.input = 513, .want = 1024},
+                      TierCase{.input = 600, .want = 1024},
+                      TierCase{.input = 4096, .want = 4096},
+                      TierCase{.input = 4097, .want = 4608},
+                      TierCase{.input = 1048575, .want = 1048576},
+                      TierCase{.input = 1048576, .want = 1048576},
+                      TierCase{.input = 3145828, .want = 3146240},
+                      TierCase{.input = 10485760, .want = 10485760}));
 
 TEST_P(TierTablePinnedSmall, Dispatch) {
   const TierCase param = GetParam();
@@ -134,18 +100,23 @@ TEST_P(TierTablePinnedSmall, Dispatch) {
 
   novaStatus_t st{};
   const size_t got = round_up_pinned_small(param.input, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(got, param.want);
-  EXPECT_EQ(got % 4096, size_t{0});
-  EXPECT_GE(got, param.input);
 }
 
 INSTANTIATE_TEST_SUITE_P(
     PinnedSmallSteps, TierTablePinnedSmall,
-    ::testing::Values(TierCase{1, 4096}, TierCase{63, 4096},
-                      TierCase{100, 4096}, TierCase{4096, 4096},
-                      TierCase{5000, 8192}, TierCase{8192, 8192},
-                      TierCase{8193, 12288}, TierCase{16384, 16384}));
+    ::testing::Values(TierCase{.input = 1, .want = 4096},
+                      TierCase{.input = 63, .want = 4096},
+                      TierCase{.input = 100, .want = 4096},
+                      TierCase{.input = 511, .want = 4096},
+                      TierCase{.input = 513, .want = 4096},
+                      TierCase{.input = 4096, .want = 4096},
+                      TierCase{.input = 4097, .want = 8192},
+                      TierCase{.input = 5000, .want = 8192},
+                      TierCase{.input = 8192, .want = 8192},
+                      TierCase{.input = 8193, .want = 12288},
+                      TierCase{.input = 16384, .want = 16384}));
 
 TEST_P(TierTableDeviceLarge, Dispatch) {
   const TierCase param = GetParam();
@@ -153,18 +124,17 @@ TEST_P(TierTableDeviceLarge, Dispatch) {
 
   novaStatus_t st{};
   const size_t got = round_up_device_large(param.input, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(got, param.want);
-  EXPECT_EQ(got % kLargeStep, size_t{0});
-  EXPECT_GE(got, param.input);
 }
 
-INSTANTIATE_TEST_SUITE_P(DeviceLargeSteps, TierTableDeviceLarge,
-                         ::testing::Values(TierCase{10485761, 12582912},
-                                           TierCase{20971520, 20971520},
-                                           TierCase{20971521, 23068672},
-                                           TierCase{30000000, 31457280},
-                                           TierCase{52428801, 54525952}));
+INSTANTIATE_TEST_SUITE_P(
+    DeviceLargeSteps, TierTableDeviceLarge,
+    ::testing::Values(TierCase{.input = 10485761, .want = 12582912},
+                      TierCase{.input = 20971520, .want = 20971520},
+                      TierCase{.input = 20971521, .want = 23068672},
+                      TierCase{.input = 30000000, .want = 31457280},
+                      TierCase{.input = 52428801, .want = 54525952}));
 
 TEST_P(TierTablePinnedGeometric, Dispatch) {
   const TierCase param = GetParam();
@@ -172,170 +142,110 @@ TEST_P(TierTablePinnedGeometric, Dispatch) {
 
   novaStatus_t st{};
   const size_t got = round_up_pinned_large(param.input, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(got, param.want);
-  EXPECT_GE(got, param.input);
-  EXPECT_LE(got - param.input, param.input / 4);
 }
 
 INSTANTIATE_TEST_SUITE_P(
     PinnedGeometricSteps, TierTablePinnedGeometric,
-    ::testing::Values(TierCase{16385, 20480}, TierCase{17408, 20480},
-                      TierCase{20000, 20480}, TierCase{24577, 28672},
-                      TierCase{524288, 524288}, TierCase{524289, 655360},
-                      TierCase{1153434, 1310720}, TierCase{3145728, 3145728}));
+    ::testing::Values(TierCase{.input = 16385, .want = 20480},
+                      TierCase{.input = 17408, .want = 20480},
+                      TierCase{.input = 20000, .want = 20480},
+                      TierCase{.input = 24577, .want = 28672},
+                      TierCase{.input = 524288, .want = 524288},
+                      TierCase{.input = 524289, .want = 655360},
+                      TierCase{.input = 1153434, .want = 1310720},
+                      TierCase{.input = 3145728, .want = 3145728}));
 
-/**
- * @brief Exact literals for the device 2 MiB step above 10 MiB.
- *
- * @test 10485761 jumps to 12582912, exact multiples stay,
- *       50 MiB + 1 lands on 52 MiB.
- */
-TEST(StorageRounding, LargeStepsCoverAndAlign) {
-  struct Case {
-    size_t input;
-    size_t want;
-  };
-  for (const Case param : {Case{.input = 10485761, .want = 12582912},
-                           Case{.input = 20971520, .want = 20971520},
-                           Case{.input = 20971521, .want = 23068672},
-                           Case{.input = 52428801, .want = 54525952}}) {
-    SCOPED_TRACE(::testing::Message() << "input=" << param.input);
-    novaStatus_t st{};
-    EXPECT_EQ(round_up_device_large(param.input, &st), param.want);
-    ASSERT_EQ(st.err, novaSuccess) << st.message;
-  }
-}
-
-/**
- * @brief Odd small sizes still cover the request on an aligned multiple.
- *
- * @test 1, 63, 511, 513 and 4097 never return a short
- *       or misaligned reservation.
- */
-TEST(StorageRounding, SmallStepsCoverAndAlign) {
-  for (const size_t input : {size_t{1}, size_t{63}, size_t{100}, size_t{511},
-                             size_t{513}, size_t{4097}}) {
-    SCOPED_TRACE(::testing::Message() << "input=" << input);
-    novaStatus_t st{};
-    const size_t dev = round_up_device_small(input, &st);
-    ASSERT_EQ(st.err, novaSuccess) << st.message;
-    EXPECT_EQ(dev % 512, size_t{0});
-    EXPECT_GE(dev, input);
-
-    const size_t pinned = round_up_pinned_small(input, &st);
-    ASSERT_EQ(st.err, novaSuccess) << st.message;
-    EXPECT_EQ(pinned % 4096, size_t{0});
-    EXPECT_GE(pinned, input);
-  }
-}
-
-/**
- * @brief Class frontiers switch steps at exactly 10 MiB and 16 KiB.
- *
- * @test device 10485759 stays on the 512 step and 10485761
- *       jumps to the 2 MiB step. Pinned 16384 stays linear and 16385
- *       goes geometric.
- */
+/// @brief Class frontiers switch steps at exactly 10 MiB and 16 KiB.
 TEST(StorageRounding, FrontierMinusOnePlusOne) {
   novaStatus_t st{};
   EXPECT_EQ(round_up_device_small(kDeviceLargeThreshold - 1, &st),
             kDeviceLargeThreshold);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(round_up_device_small(kDeviceLargeThreshold, &st),
             kDeviceLargeThreshold);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(round_up_device_large(kDeviceLargeThreshold + 1, &st),
             size_t{12582912});
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
 
   EXPECT_EQ(round_up_pinned_small(kPinnedLinearLimit - 1, &st),
             kPinnedLinearLimit);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(round_up_pinned_small(kPinnedLinearLimit, &st), kPinnedLinearLimit);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(round_up_pinned_large(kPinnedLinearLimit + 1, &st), size_t{20480});
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
 
   if (tests::common::gpuAvailable()) {
     EXPECT_EQ(resolve_rounded_bytes(kDeviceLargeThreshold, true, false, &st),
               kDeviceLargeThreshold);
-    ASSERT_EQ(st.err, novaSuccess) << st.message;
+    ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
     EXPECT_EQ(
         resolve_rounded_bytes(kDeviceLargeThreshold + 1, true, false, &st),
         size_t{12582912});
-    ASSERT_EQ(st.err, novaSuccess) << st.message;
+    ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
     EXPECT_EQ(resolve_rounded_bytes(kPinnedLinearLimit, false, true, &st),
               kPinnedLinearLimit);
-    ASSERT_EQ(st.err, novaSuccess) << st.message;
+    ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
     EXPECT_EQ(resolve_rounded_bytes(kPinnedLinearLimit + 1, false, true, &st),
               size_t{20480});
-    ASSERT_EQ(st.err, novaSuccess) << st.message;
+    ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   } else {
     // Without an active backend the dispatcher is identity by design.
     EXPECT_EQ(resolve_rounded_bytes(kDeviceLargeThreshold, true, false, &st),
               kDeviceLargeThreshold);
-    ASSERT_EQ(st.err, novaSuccess) << st.message;
+    ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   }
 }
 
-/**
- * @brief Plain host reservations keep the requested size.
- *
- * @test `resolve_rounded_bytes(n, false, false)` is identity
- *       for small, frontier, and large inputs on every build.
- */
+/// @brief Plain host reservations keep the requested size.
 TEST(StorageRounding, HostIdentityKeepsRequested) {
-  for (const size_t input :
-       {size_t{1}, size_t{63}, size_t{512}, size_t{4096}, size_t{16385},
-        size_t{3000000}, kDeviceLargeThreshold, kDeviceLargeThreshold + 1}) {
+  for (const size_t input : {
+           size_t{1},
+           size_t{63},
+           size_t{512},
+           size_t{4096},
+           size_t{16385},
+           size_t{3000000},
+           kDeviceLargeThreshold,
+           kDeviceLargeThreshold + 1,
+       }) {
     SCOPED_TRACE(::testing::Message() << "input=" << input);
     novaStatus_t st{};
     EXPECT_EQ(resolve_rounded_bytes(input, false, false, &st), input);
-    EXPECT_EQ(st.err, novaSuccess) << st.message;
+    EXPECT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   }
 }
 
-/**
- * @brief The dispatcher routes each placement-flag combination.
- *
- * @test host pairs are identity everywhere. Device/pinned
- *       pairs round through the matching small variant while a
- *       backend is active, and stay identity while none is (gated
- *       dispatcher, see `device_active()` in storage.c).
- */
+/// @brief The dispatcher routes each placement-flag combination.
 TEST(StorageRounding, DispatcherRoutesPlacementFlags) {
   novaStatus_t st{};
   EXPECT_EQ(resolve_rounded_bytes(100, false, false, &st), size_t{100});
-  EXPECT_EQ(st.err, novaSuccess) << st.message;
+  EXPECT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
 
   const bool active = tests::common::gpuAvailable();
   const size_t dev = resolve_rounded_bytes(100, true, false, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(dev, active ? size_t{512} : size_t{100});
 
   const size_t pinned = resolve_rounded_bytes(100, false, true, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(pinned, active ? size_t{4096} : size_t{100});
 
   const size_t pinnedGeo = resolve_rounded_bytes(5000, false, true, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(pinnedGeo, active ? size_t{8192} : size_t{5000});
 }
 
-/**
- * @brief A host tensor carries requested == order and bytes == rounding.
- *
- * @test Plain host memory both sizes equal the
- *       theoretical `size * item_size`. `gt_bytes()` agrees.
- */
+/// @brief A host tensor carries requested == order and bytes == rounding.
 TEST(StorageRounding, DualSizesMatchRequestAndRounding) {
   novaStatus_t st{};
   TensorCXX ten({4, 8}, kFloat32, kDeviceCPU, false, false, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   const Tensor view = ten.getCTensor();
   ASSERT_TRUE(is_allocated(&view));
-  ASSERT_NE(view.storage, nullptr);
 
   const size_t need = theoretical(view);
   ASSERT_EQ(need, size_t{128});
@@ -344,36 +254,25 @@ TEST(StorageRounding, DualSizesMatchRequestAndRounding) {
   EXPECT_GE(view.storage->handle.bytes, view.storage->handle.requested_bytes);
 
   const size_t real = gt_bytes(&view, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(real, need);
 }
 
-/**
- * @brief The validated accessor returns the real reservation.
- *
- * @test `gt_bytes()` on an allocated tensor reports
- *       `bytes` with success status instead of reaching through the
- *       handle.
- */
+/// @brief The validated accessor returns the real reservation.
 TEST(StorageRounding, GtBytesReturnsRealSize) {
   novaStatus_t st{};
   TensorCXX ten({16}, kFloat64, kDeviceCPU, false, false, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   const Tensor view = ten.getCTensor();
   ASSERT_TRUE(is_allocated(&view));
 
   const size_t real = gt_bytes(&view, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(real, view.storage->handle.bytes);
   EXPECT_EQ(real, theoretical(view));
 }
 
-/**
- * @brief Null and unallocated inputs fail through the status path.
- *
- * @test null tensor, null status, null storage, and dead
- *       handles return zero with an error status and never abort.
- */
+/// @brief Null and unallocated inputs fail through the status path.
 TEST(StorageRounding, GtBytesRejectsNulls) {
   novaStatus_t st{};
 
@@ -386,7 +285,7 @@ TEST(StorageRounding, GtBytesRejectsNulls) {
   {
     novaStatus_t alloc{};
     TensorCXX ten({4}, kFloat32, kDeviceCPU, false, false, &alloc);
-    ASSERT_EQ(alloc.err, novaSuccess) << alloc.message;
+    ASSERT_EQ(alloc.err, novaSuccess) << tests::common::messageOf(alloc);
     const Tensor view = ten.getCTensor();
     EXPECT_EQ(gt_bytes(&view, nullptr), size_t{0});
   }
@@ -395,7 +294,7 @@ TEST(StorageRounding, GtBytesRejectsNulls) {
   {
     novaStatus_t alloc{};
     TensorCXX ten(unallocated, {4}, kFloat32, kDeviceCPU, false, false, &alloc);
-    ASSERT_EQ(alloc.err, novaSuccess) << alloc.message;
+    ASSERT_EQ(alloc.err, novaSuccess) << tests::common::messageOf(alloc);
     const Tensor view = ten.getCTensor();
     EXPECT_EQ(view.storage, nullptr);
     EXPECT_EQ(gt_bytes(&view, &st), size_t{0});
@@ -414,13 +313,7 @@ TEST(StorageRounding, GtBytesRejectsNulls) {
   }
 }
 
-/**
- * @brief Zero and overflowing round-ups report instead of wrapping.
- *
- * @test every `round_up_*` rejects 0 and SIZE_MAX-scale
- *       inputs. `resolve_rounded_bytes` rejects 0 everywhere and
- *       overflow while a backend is active.
- */
+/// @brief Zero and overflowing round-ups report instead of wrapping.
 TEST(StorageRounding, RoundUpRejectsZeroAndOverflow) {
   for (const size_t bad : {size_t{0}, SIZE_MAX, SIZE_MAX - 100}) {
     SCOPED_TRACE(::testing::Message() << "input=" << bad);
@@ -447,12 +340,7 @@ TEST(StorageRounding, RoundUpRejectsZeroAndOverflow) {
   }
 }
 
-/**
- * @brief A null status slot never crashes the rounding entry points.
- *
- * @test All fallible entries report via `novaStatus_t`. With no slot
- *       they return zero instead of dereferencing null.
- */
+/// @brief A null status slot never crashes the rounding entry points.
 TEST(StorageRounding, ResolveRejectsNullStatus) {
   EXPECT_EQ(resolve_rounded_bytes(128, false, false, nullptr), size_t{0});
   EXPECT_EQ(resolve_rounded_bytes(128, true, false, nullptr), size_t{0});
@@ -462,20 +350,15 @@ TEST(StorageRounding, ResolveRejectsNullStatus) {
   EXPECT_EQ(round_up_pinned_large(kPinnedLinearLimit + 1, nullptr), size_t{0});
 }
 
-/**
- * @brief Resize stores the request as theoretical and re-rounds.
- *
- * @test host resize keeps `bytes == requested`. Rejected
- *       zero resize leaves both cached sizes untouched.
- */
+/// @brief Resize stores the request as theoretical and re-rounds.
 TEST(StorageRounding, ResizeIsTheoreticalAndRounded) {
   novaStatus_t st{};
   auto handle = reserve(512, 512, "cpu", -1, false, 64, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   ASSERT_TRUE(is_valid_handle(&handle));
 
   st = resize(&handle, 1024);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(handle.requested_bytes, size_t{1024});
   EXPECT_EQ(handle.bytes, size_t{1024});
 
@@ -486,157 +369,131 @@ TEST(StorageRounding, ResizeIsTheoreticalAndRounded) {
 
   st = novaStatus_t{};
   EXPECT_TRUE(release(&handle, &st));
-  EXPECT_EQ(st.err, novaSuccess) << st.message;
+  EXPECT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
 }
 
-#if defined(NOVA_HAS_CUDA) or defined(NOVA_HAS_HIP)
-/**
- * @brief Device resize re-rounds small and large requests.
- *
- * @test On the device path: 200 B stays in the 512 B class,
- *       10485761 B lands on the 12582912 B block.
- */
+#if defined(NOVA_HAS_CUDA) || defined(NOVA_HAS_HIP)
+/// @brief Device resize re-rounds small and large requests.
 TEST(StorageRounding, DeviceResizeIsTheoreticalAndRounded) {
   NOVA_TEST_REQUIRE_GPU();
   novaStatus_t st{};
   const size_t rounded = round_up_device_small(100, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   auto handle = reserve(rounded, 100, "device", -1, false, 0, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   ASSERT_TRUE(is_valid_handle(&handle));
   EXPECT_EQ(handle.requested_bytes, size_t{100});
   EXPECT_EQ(handle.bytes, rounded);
 
   st = resize(&handle, 200);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(handle.requested_bytes, size_t{200});
   EXPECT_EQ(handle.bytes, size_t{512});
 
   st = resize(&handle, kDeviceLargeThreshold + 1);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(handle.requested_bytes, kDeviceLargeThreshold + 1);
   EXPECT_EQ(handle.bytes, size_t{12582912});
 
   st = novaStatus_t{};
   EXPECT_TRUE(release(&handle, &st));
-  EXPECT_EQ(st.err, novaSuccess) << st.message;
+  EXPECT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
 }
 
-/**
- * @brief Live device and pinned reservations show both sizes.
- *
- * @test On real backends: a 128 B device tensor
- *       reserves 512 B, a 63 B pinned tensor reserves 4096 B, with
- *       `requested_bytes` pinned to the order in both cases.
- */
+/// @brief Live device and pinned reservations show both sizes.
 TEST(StorageRounding, DeviceAndPinnedTiersNeedGpu) {
   NOVA_TEST_REQUIRE_GPU();
   novaStatus_t st{};
 
   TensorCXX dev({4, 8}, kFloat32, kDeviceGPU, false, false, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   const Tensor dv = dev.getCTensor();
   ASSERT_TRUE(is_allocated(&dv));
   EXPECT_EQ(dv.storage->handle.requested_bytes, size_t{128});
   EXPECT_EQ(dv.storage->handle.bytes, size_t{512});
   const size_t realDev = gt_bytes(&dv, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(realDev, size_t{512});
 
   TensorCXX pinned({63}, kUnSigned8, kDeviceCPU, false, true, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   const Tensor pv = pinned.getCTensor();
   ASSERT_TRUE(is_allocated(&pv));
   EXPECT_EQ(pv.storage->handle.requested_bytes, size_t{63});
   EXPECT_EQ(pv.storage->handle.bytes, size_t{4096});
   const size_t realPinned = gt_bytes(&pv, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(realPinned, size_t{4096});
 }
 
-/**
- * @brief A sub-tier pinned round trip moves exactly 63 bytes.
- *
- * @test Pinned staging: the 63 B payload (4096 B
- *       reservation) transfers host to device and back bit-identical
- *       when measured with the theoretical size.
- */
+/// @brief A sub-tier pinned round trip moves exactly 63 bytes.
 TEST(StorageRounding, PinnedSmallTierRoundTrip) {
   NOVA_TEST_REQUIRE_GPU();
   novaStatus_t st{};
-  TensorCXX host({63}, kUnSigned8, kDeviceCPU, false, false, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  TensorCXX host({63}, kUnSigned8, kDeviceCPU, false, true, &st);
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   Tensor hv = host.getCTensor();
   EXPECT_EQ(tests::rng::fillTensor(hv).err, novaSuccess);
 
   TensorCXX dev({63}, kUnSigned8, kDeviceGPU, false, false, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   Tensor dv = dev.getCTensor();
 
   st = transf_tensor_from_host(&hv, &dv, false);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
 
-  TensorCXX back({63}, kUnSigned8, kDeviceCPU, false, false, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  TensorCXX back({63}, kUnSigned8, kDeviceCPU, false, true, &st);
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   Tensor bv = back.getCTensor();
 
   st = transf_tensor_from_device(&dv, &bv, false);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
 
   tests::tensor::expectBytesEqual(hv.data.data, bv.data.data,
                                   hv.size * hv.item_size,
                                   "pinned small-tier round trip");
 }
 
-/**
- * @brief Rendering a padded device tensor never overruns the shadow.
- *
- * @test the repr host shadow holds the theoretical
- *       128 B (not the 512 B reservation); rendering succeeds in both
- *       normal and debug modes and keeps the GPU placement in the
- *       footer.
- */
+/// @brief Rendering a padded device tensor never overruns the shadow.
 TEST(StorageRounding, ReprShadowUsesTheoretical) {
   NOVA_TEST_REQUIRE_GPU();
   novaStatus_t st{};
   TensorCXX host({4, 8}, kFloat32, kDeviceCPU, false, false, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   Tensor hv = host.getCTensor();
   EXPECT_EQ(tests::rng::fillTensor(hv).err, novaSuccess);
 
   TensorCXX dev({4, 8}, kFloat32, kDeviceGPU, false, false, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   Tensor dv = dev.getCTensor();
   EXPECT_EQ(dv.storage->handle.requested_bytes, size_t{128});
   EXPECT_EQ(dv.storage->handle.bytes, size_t{512});
 
   st = transf_tensor_from_host(&hv, &dv, false);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
 
-  char *out = nullptr;
-  const novaStatus_t rst = tensor_repr_debug(&dv, &out);
-  ASSERT_EQ(rst.err, novaSuccess) << rst.message;
+  char *raw = nullptr;
+  const novaStatus_t rst = tensor_repr_debug(&dv, &raw);
+  ASSERT_EQ(rst.err, novaSuccess) << tests::common::messageOf(rst);
+  std::unique_ptr<char, decltype(&std::free)> out(raw, &std::free);
   ASSERT_NE(out, nullptr);
-  EXPECT_NE(std::strstr(out, "tensor("), nullptr) << out;
-  EXPECT_NE(std::strstr(out, "device="), nullptr) << out;
-  std::free(out);
+  EXPECT_NE(std::strstr(out.get(), "tensor("), nullptr) << out.get();
+  EXPECT_NE(std::strstr(out.get(), "device="), nullptr) << out.get();
 }
-#endif // defined(NOVA_HAS_CUDA) or defined(NOVA_HAS_HIP)
+#endif // NOVA_HAS_CUDA || NOVA_HAS_HIP
 
 TEST_P(RoundingDtypeSweep, SameBytesSameRounding) {
   const DType_ dtype = GetParam();
   novaStatus_t st{};
-  const size_t item = dtype_size(dtype);
-  ASSERT_GT(item, size_t{0});
+  ASSERT_GT(dtype_size(dtype), size_t{0});
 
   const size_t probe = size_t{100};
   const size_t dev = round_up_device_small(probe, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(dev, size_t{512}) << "dtype=" << static_cast<int>(dtype.tag);
   const size_t pinned = round_up_pinned_small(probe, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(pinned, size_t{4096}) << "dtype=" << static_cast<int>(dtype.tag);
-  (void)item;
 }
 
 INSTANTIATE_TEST_SUITE_P(DtypeAgnostic, RoundingDtypeSweep,
@@ -646,52 +503,42 @@ INSTANTIATE_TEST_SUITE_P(DtypeAgnostic, RoundingDtypeSweep,
                                            kFloat4E2M1fn, kSigned8, kUnSigned8,
                                            kSigned32, kSigned64));
 
-/**
- * @brief Each dtype's host tensor reports requested == theoretical.
- *
- * @test The dtype half of dtype-agnosticism: host `bytes` equals
- *       `size * item_size` for 1/2/4/8-byte dtypes, so payload code
- *       can always derive lengths from metadata.
- */
+/// @brief Each dtype's host tensor reports requested == theoretical.
 TEST(StorageRounding, HostTensorsReportTheoreticalPerDtype) {
   struct Case {
     DType_ dtype;
     std::vector<size_t> shape;
   };
-  for (const Case &param : {Case{.dtype = kFloat32, .shape = {4, 8}},
-                            Case{.dtype = kFloat64, .shape = {4}},
-                            Case{.dtype = kFloat16, .shape = {8}},
-                            Case{.dtype = kUnSigned8, .shape = {63}},
-                            Case{.dtype = kSigned32, .shape = {16}},
-                            Case{.dtype = kSigned64, .shape = {4}}}) {
+  for (const Case &param : {
+           Case{.dtype = kFloat32, .shape = {4, 8}},
+           Case{.dtype = kFloat64, .shape = {4}},
+           Case{.dtype = kFloat16, .shape = {8}},
+           Case{.dtype = kUnSigned8, .shape = {63}},
+           Case{.dtype = kSigned32, .shape = {16}},
+           Case{.dtype = kSigned64, .shape = {4}},
+       }) {
     SCOPED_TRACE(::testing::Message()
                  << "dtype=" << static_cast<int>(param.dtype.tag));
     novaStatus_t st{};
     TensorCXX ten(param.shape, param.dtype, kDeviceCPU, false, false, &st);
-    ASSERT_EQ(st.err, novaSuccess) << st.message;
+    ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
     const Tensor view = ten.getCTensor();
     ASSERT_TRUE(is_allocated(&view));
     EXPECT_EQ(view.storage->handle.requested_bytes, theoretical(view));
     EXPECT_EQ(view.storage->handle.bytes, theoretical(view));
     const size_t real = gt_bytes(&view, &st);
-    ASSERT_EQ(st.err, novaSuccess) << st.message;
+    ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
     EXPECT_EQ(real, theoretical(view));
   }
 }
 
-/**
- * @brief Packed FP4 tensors use storage units as the theoretical size.
- *
- * @test Data-model: logical `{8}` packs to 4 storage bytes, so
- *       `requested_bytes == 4` while `bytes >= 4`.
- */
+/// @brief Packed FP4 tensors use storage units as the theoretical size.
 TEST(StorageRounding, PackedTheoreticalUsesStorageUnits) {
   novaStatus_t st{};
   TensorCXX ten({8}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   Tensor view = ten.mutableCTensor();
   ASSERT_TRUE(is_allocated(&view));
-  ASSERT_NE(view.storage, nullptr);
 
   const size_t needed = view.size * view.item_size;
   EXPECT_EQ(view.size, size_t{4});
@@ -700,39 +547,13 @@ TEST(StorageRounding, PackedTheoreticalUsesStorageUnits) {
   EXPECT_GE(view.storage->handle.bytes, needed);
 
   const size_t real = gt_bytes(&view, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   EXPECT_EQ(real, view.storage->handle.bytes);
 }
 
-/**
- * @brief Parallelism helpers account the theoretical size.
- *
- * @test Constraints: with a divergent record (`requested = 128`,
- *       `bytes = 512`) both builders must report 128 total bytes,
- *       never the rounded reservation.
- */
+/// @brief Parallelism helpers account the theoretical size.
 TEST(StorageRounding, ParallelHelpersAccountTheoretical) {
-  struct DivergentTensor {
-    Tensor ten{};
-    TensorStorage storage{};
-    std::array<unsigned char, 512> backing{};
-
-    DivergentTensor() {
-      storage.ptr.data = backing.data();
-      storage.handle.requested_bytes = 128;
-      storage.handle.bytes = 512;
-      storage.handle.id = 1;
-      ten.dtype = kFloat32;
-      ten.device = kDeviceCPU;
-      ten.ndims = 1;
-      ten.size = 32;
-      ten.logical_size = 32;
-      ten.item_size = 4;
-      ten.storage = &storage;
-      ten.data.data = backing.data();
-      ten.is_allocated_ = true;
-    }
-  } fake;
+  tests::tensor::FakeTensor fake(kFloat32, kDeviceCPU, 1, 32, 32, 4, 128, 512);
 
   const ElementwiseWork ew = make_elementwise_work(&fake.ten);
   ASSERT_TRUE(ew.valid);
@@ -743,26 +564,20 @@ TEST(StorageRounding, ParallelHelpersAccountTheoretical) {
   EXPECT_EQ(lw.total_bytes, size_t{128});
 }
 
-/**
- * @brief Deep copies preserve both sizes and move the theoretical payload.
- *
- * @test Regression lock for the payload-length migration: the
- *       destination keeps `requested == 128`, `bytes == 128`, and a
- *       bit-identical 128 B payload measured with `size * item_size`.
- */
+/// @brief Deep copies preserve both sizes and move the theoretical payload.
 TEST(StorageRounding, DeepcopyPreservesDualSizes) {
   novaStatus_t st{};
   TensorCXX src({4, 8}, kFloat32, kDeviceCPU, false, false, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
   Tensor sv = src.getCTensor();
   EXPECT_EQ(tests::rng::fillTensor(sv).err, novaSuccess);
   ASSERT_EQ(sv.storage->handle.requested_bytes, size_t{128});
 
   TensorCXX dst(unallocated, {4, 8}, kFloat32, kDeviceCPU, false, false, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
 
   deepcopy(&sv, &dst.mutableCTensor(), &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
 
   const Tensor dcv = dst.getCTensor();
   ASSERT_TRUE(is_allocated(&dcv));
