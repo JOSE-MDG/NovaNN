@@ -1,35 +1,25 @@
 /**
- * @file GpuCasting.hpp
+ * @file Casting.hpp
  * @brief Device tensor fixtures for the GPU dtype casting suites.
- *
- * Builds on the CPU oracle fixtures (CastingOracle.hpp): a host pair
- * provides staging buffers, while matching kDeviceGPU tensors carry
- * the conversion under test. Results come home through a
- * device-to-host transfer and compare byte-exact against the scalar
- * reference kernel, which is the pinned portable semantic both
- * backends mirror (strict bitwise contract, NaN payloads included).
- *
- * Tests needing a device call NOVA_TEST_REQUIRE_GPU() first (it must
- * run in the test body so GTEST_SKIP returns correctly); pure status
- * edges that need no device launch run unconditionally.
  */
 
 #pragma once
 
+#include <gtest/gtest.h>
+
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
-#include <string>
+#include <string_view>
 #include <vector>
-
-#include <gtest/gtest.h>
 
 #include <ncore/core/device.h>
 #include <ncore/core/dtype.h>
 #include <ncore/core/status.h>
+#include <ncore/headeronly/macros.h>
 #include <ncore/headeronly/wrappers/tensor.hh>
 #include <ncore/tensor.h>
 
+#include <tests/common/Status.hpp>
 #include <tests/oracle/CastingOracle.hpp>
 #include <tests/tensor/TensorUtils.hpp>
 
@@ -46,10 +36,7 @@ namespace tests::gpu {
 
 using ncore::wrappers::TensorCXX;
 
-/**
- * @struct GpuCastPair
- * @brief A host reference pair plus matching device tensors.
- */
+/// @brief Host reference pair plus matching device tensors.
 struct GpuCastPair {
   tests::casting::CastPair host; ///< CPU staging buffers and reference.
   TensorCXX devSrc;              ///< Source tensor on the active GPU backend.
@@ -58,14 +45,9 @@ struct GpuCastPair {
   bool ok = false;               ///< True when every step below succeeded.
 };
 
-/**
- * @brief Calls the compiled-in backend launcher directly.
- *
- * Used only for edges that need no device launch (shape mismatch and
- * empty tensors return before any device query). Exactly one backend
- * is compiled in per preset, so exactly one branch exists.
- */
-inline novaStatus_t callBackendLauncher(const Tensor *src, Tensor *dst) {
+/// @brief Calls the compiled-in backend launcher directly.
+inline novaStatus_t callBackendLauncher(const Tensor *restrict src,
+                                        Tensor *restrict dst) {
 #ifdef NOVA_HAS_CUDA
   return launchCudaDtypeCastingKernel(src, dst);
 #elifdef NOVA_HAS_HIP
@@ -78,21 +60,35 @@ inline novaStatus_t callBackendLauncher(const Tensor *src, Tensor *dst) {
 #endif
 }
 
-/**
- * @brief Allocates a host reference pair plus matching device tensors.
- *
- * Mirrors makePair sizing (the count rounds up to even when either
- * side is packed) so storage-unit counts agree on both sides. The
- * host source keeps its deterministic fill; stageToDevice() copies it
- * to the device. Call NOVA_TEST_REQUIRE_GPU() before this helper so
- * missing hardware skips instead of failing allocation or transfer.
- *
- * @param[in] from         Source dtype.
- * @param[in] to           Destination dtype.
- * @param[in] logicalCount Logical element count (must be positive).
- * @param[in] seed         Generator seed.
- * @return Pair descriptor; check ok before use.
- */
+/// @brief Sets the quiet bit of signaling NaN source patterns in place.
+inline void quietSignalingNaNs(Tensor &staged) {
+  switch (staged.dtype.tag) {
+  case DTypeTag::Float16:
+  case DTypeTag::BFloat16:
+  case DTypeTag::Float8E5M2:
+  case DTypeTag::Float32:
+  case DTypeTag::Float64: {
+    const tests::casting::FormatSpec spec =
+        tests::casting::specOf(staged.dtype);
+    const uint64_t maxExp = (1ULL << spec.expBits) - 1ULL;
+    const uint64_t manMask = (1ULL << spec.manBits) - 1ULL;
+    const uint64_t quietBit = 1ULL << (spec.manBits - 1);
+    for (size_t i = 0; i < staged.size; ++i) {
+      const uint64_t bits = tests::casting::readRaw(staged, i);
+      const uint64_t exp = (bits >> spec.manBits) & maxExp;
+      const uint64_t man = bits & manMask;
+      if (exp == maxExp && man != 0ULL && (man & quietBit) == 0ULL) {
+        tests::casting::writeRaw(staged, i, bits | quietBit);
+      }
+    }
+    break;
+  }
+  default:
+    break;
+  }
+}
+
+/// @brief Allocates a host reference pair plus matching device tensors.
 [[nodiscard]] inline GpuCastPair
 makeDevicePair(DType_ from, DType_ to, size_t logicalCount, uint64_t seed) {
   GpuCastPair pair;
@@ -100,27 +96,11 @@ makeDevicePair(DType_ from, DType_ to, size_t logicalCount, uint64_t seed) {
   if (!pair.host.ok) {
     return pair;
   }
-  // Signaling NaN source inputs are quietized in the staging buffer before
-  // anything runs, because no single bitwise answer exists for them. Who
-  // sets the quiet bit on widening depends on whoever lowers the
-  // conversion: g++'s runtime quietizes, clang++ preserves sNaN inside
-  // vectorized loops and quietizes it in scalar calls, and both GPU
-  // backends quietize like x86 hardware does. Sweeping all 65536 bf16
-  // patterns through every combination above leaves the 126 signaling
-  // NaN encodings as the only inputs without a portable result;
-  // everything else (quiet NaN payloads and subnormals included) is
-  // bit-identical everywhere. Forcing the quiet bit here keeps sign and
-  // payload, so the fill loses nothing that could ever pass.
-  if (from == kBFloat16) {
+  // Signaling NaN inputs have no portable quiet-vs-preserve result across
+  // compiler and backend paths, so quietize them in the staging buffer.
+  {
     Tensor staged = pair.host.src.mutableCTensor();
-    auto *words = reinterpret_cast<uint16_t *>(staged.data.data);
-    for (size_t i = 0; i < pair.host.src.getSize(); ++i) {
-      const uint32_t exp = (static_cast<uint32_t>(words[i]) >> 7U) & 0xFFU;
-      const uint32_t mant = static_cast<uint32_t>(words[i]) & 0x7FU;
-      if (exp == 0xFFU && mant != 0U) {
-        words[i] = static_cast<uint16_t>(words[i] | UINT16_C(0x40));
-      }
-    }
+    quietSignalingNaNs(staged);
   }
   novaStatus_t st{};
   size_t n = logicalCount;
@@ -133,19 +113,19 @@ makeDevicePair(DType_ from, DType_ to, size_t logicalCount, uint64_t seed) {
   pair.devSrc = TensorCXX(shape, from, kDeviceGPU, kNoGrad, kNoPin, &st);
   if (st.err != novaSuccess) {
     ADD_FAILURE() << "makeDevicePair: device src allocation failed: "
-                  << (st.message != nullptr ? st.message : "");
+                  << tests::common::messageOf(st);
     return pair;
   }
   pair.devDst = TensorCXX(shape, to, kDeviceGPU, kNoGrad, kNoPin, &st);
   if (st.err != novaSuccess) {
     ADD_FAILURE() << "makeDevicePair: device dst allocation failed: "
-                  << (st.message != nullptr ? st.message : "");
+                  << tests::common::messageOf(st);
     return pair;
   }
   pair.home = TensorCXX(shape, to, kDeviceCPU, kNoGrad, kNoPin, &st);
   if (st.err != novaSuccess) {
     ADD_FAILURE() << "makeDevicePair: home allocation failed: "
-                  << (st.message != nullptr ? st.message : "");
+                  << tests::common::messageOf(st);
     return pair;
   }
   if (pair.devSrc.getSize() != pair.host.src.getSize() ||
@@ -158,19 +138,14 @@ makeDevicePair(DType_ from, DType_ to, size_t logicalCount, uint64_t seed) {
   st = transf_tensor_from_host(&staged, &device, false);
   if (st.err != novaSuccess) {
     ADD_FAILURE() << "makeDevicePair: stage to device failed: "
-                  << (st.message != nullptr ? st.message : "");
+                  << tests::common::messageOf(st);
     return pair;
   }
   pair.ok = true;
   return pair;
 }
 
-/**
- * @brief Re-stages the host source buffer to the device source.
- *
- * Call after writeRaw/writeFloatValue on the host source when a test
- * needs exact patterns instead of the deterministic fill.
- */
+/// @brief Re-stages the host source buffer to the device source.
 inline novaStatus_t stageToDevice(GpuCastPair &pair) {
   Tensor staged = pair.host.src.mutableCTensor();
   Tensor device = pair.devSrc.mutableCTensor();
@@ -184,19 +159,13 @@ inline novaStatus_t castOnDevice(GpuCastPair &pair, DType_ target) {
   return cast(&src, &dst, target);
 }
 
-/**
- * @brief Runs the scalar reference kernel on the host pair.
- *
- * The scalar kernel is the pinned portable semantic both backends
- * mirror; the SIMD dispatch wrapper is CPU-backend business covered
- * by the CPU ISA suites, so bitwise verdicts compare against scalar.
- */
+/// @brief Runs the scalar reference kernel on the host pair.
 inline void scalarRef(GpuCastPair &pair, const tests::casting::PairInfo *info) {
   Tensor src = pair.host.src.mutableCTensor();
   Tensor dst = pair.host.dst.mutableCTensor();
   novaStatus_t st;
   info->scalar(&src, &dst, &st);
-  EXPECT_EQ(st.err, novaSuccess);
+  EXPECT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
 }
 
 /// @brief Transfers the device result into the home buffer.
@@ -206,11 +175,8 @@ inline novaStatus_t fetchHome(GpuCastPair &pair) {
   return transf_tensor_from_device(&device, &home, false);
 }
 
-/**
- * @brief Expects the fetched device result to equal the host reference
- *        byte for byte.
- */
-inline void expectHomeEqualRef(GpuCastPair &pair, const char *label) {
+/// @brief Expects the fetched device result to equal the host reference.
+inline void expectHomeEqualRef(GpuCastPair &pair, std::string_view label) {
   const Tensor &home = pair.home.getCTensor();
   const Tensor &ref = pair.host.dst.getCTensor();
   const size_t homeBytes = pair.home.getSize() * pair.home.itemSize();
