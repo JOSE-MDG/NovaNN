@@ -19,7 +19,10 @@
 #include <ncore/rand/generator.h>
 #include <ncore/tensor.h>
 
+#include <tests/common/Device.hpp>
 #include <tests/common/Gpu.hpp>
+#include <tests/common/Status.hpp>
+#include <tests/tensor/TensorUtils.hpp>
 
 #if defined(NOVA_OPENMP)
 #include <omp.h>
@@ -29,26 +32,21 @@ namespace {
 
 using ncore::wrappers::GeneratorCXX;
 using ncore::wrappers::TensorCXX;
+using tests::common::gpuAt;
+using tests::common::messageOf;
+using tests::common::ScopedCurrentDevice;
+using tests::common::ScopedDefaultLease;
+using tests::tensor::expectBytesEqual;
 
-struct CurrentDeviceRestorer {
-  int32_t id{get_device_id()};
-
-  ~CurrentDeviceRestorer() {
-    if (id >= 0) {
-      (void)set_device(id);
-    }
-  }
-};
-
-struct ScopedDefaultLease {
-  DefaultGeneratorLease lease{};
-
-  ~ScopedDefaultLease() { (void)default_generator_return(&lease); }
-};
-
+/// @brief Destroys a device event on scope exit.
 struct ScopedDeviceEvent {
   int32_t owner_id;
   void *handle;
+
+  explicit ScopedDeviceEvent(int32_t owner)
+      : owner_id{owner}, handle{nullptr} {}
+  ScopedDeviceEvent(const ScopedDeviceEvent &) = delete;
+  ScopedDeviceEvent &operator=(const ScopedDeviceEvent &) = delete;
 
   ~ScopedDeviceEvent() {
     if (handle != nullptr) {
@@ -56,14 +54,6 @@ struct ScopedDeviceEvent {
     }
   }
 };
-
-Device_ gpuAt(int32_t id) {
-  return Device_{
-      .tag = DeviceGPU,
-      .id = id,
-      .repr = nullptr,
-  };
-}
 
 TEST(MultiGpu, InvalidSelectionPreservesCurrentDevice) {
   NOVA_TEST_REQUIRE_GPU();
@@ -101,7 +91,7 @@ TEST(MultiGpu, SentinelNormalizationUsesCurrentOrdinal) {
   if (get_device_count() < 2) {
     GTEST_SKIP() << "requires 2 GPUs";
   }
-  CurrentDeviceRestorer restore;
+  ScopedCurrentDevice restore;
   ASSERT_EQ(set_device(1).err, novaSuccess);
 
   Device_ sentinel = kDeviceGPU;
@@ -114,7 +104,7 @@ TEST(MultiGpu, PerOrdinalDefaultsAndSentinelSnapshotUseCurrentOrdinal) {
   if (get_device_count() < 2) {
     GTEST_SKIP() << "requires 2 GPUs";
   }
-  CurrentDeviceRestorer restore;
+  ScopedCurrentDevice restore;
   const Device_ gpu0 = gpuAt(0);
   const Device_ gpu1 = gpuAt(1);
 
@@ -155,7 +145,7 @@ TEST(MultiGpu, GeneratorRejectsDifferentOrdinalBeforeWritingTensor) {
   if (get_device_count() < 2) {
     GTEST_SKIP() << "requires 2 GPUs";
   }
-  CurrentDeviceRestorer restore;
+  ScopedCurrentDevice restore;
   ASSERT_EQ(set_device(0).err, novaSuccess);
 
   constexpr size_t kCount = 8;
@@ -164,14 +154,14 @@ TEST(MultiGpu, GeneratorRejectsDifferentOrdinalBeforeWritingTensor) {
   const Device_ gpu1 = gpuAt(1);
   novaStatus_t status{};
   GeneratorCXX generator(Philox4x32, gpu0, 123, 0, &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
   TensorCXX before({kCount}, kUnSigned32, kDeviceCPU, false, false, &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   TensorCXX after({kCount}, kUnSigned32, kDeviceCPU, false, false, &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   TensorCXX target({kCount}, kUnSigned32, gpu1, false, false, &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
   Tensor &beforeTensor = before.mutableCTensor();
   Tensor &afterTensor = after.mutableCTensor();
@@ -180,16 +170,15 @@ TEST(MultiGpu, GeneratorRejectsDifferentOrdinalBeforeWritingTensor) {
     beforeTensor.data.u32[idx] = kSentinel;
   }
   status = transf_tensor_from_host(&beforeTensor, &targetTensor, false);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
   const novaStatus_t rejected = generator.fill(target);
   EXPECT_EQ(rejected.err, novaInvalidDevice);
 
   status = transf_tensor_from_device(&targetTensor, &afterTensor, false);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
-  EXPECT_EQ(std::memcmp(beforeTensor.data.v, afterTensor.data.v,
-                        kCount * sizeof(uint32_t)),
-            0);
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
+  expectBytesEqual(beforeTensor.data.v, afterTensor.data.v,
+                   kCount * sizeof(uint32_t), "rejected fill kept target");
   EXPECT_EQ(get_device_id(), 0);
 }
 
@@ -197,39 +186,38 @@ TEST(MultiGpu, GeneratorFillsMatchingNonCurrentOrdinalAndRestoresSelection) {
   if (get_device_count() < 2) {
     GTEST_SKIP() << "requires 2 GPUs";
   }
-  CurrentDeviceRestorer restore;
+  ScopedCurrentDevice restore;
   ASSERT_EQ(set_device(0).err, novaSuccess);
 
   constexpr size_t kCount = 16;
   constexpr uint64_t kSeed = 1234;
   novaStatus_t status{};
   GeneratorCXX gpuGenerator(Philox4x32, gpuAt(1), kSeed, 0, &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   GeneratorCXX cpuReference(Philox4x32, kDeviceCPU, kSeed, 0, &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
   std::array<uint32_t, kCount> expected{};
   ASSERT_EQ(cpuReference.fillU32(expected.data(), expected.size()).err,
             novaSuccess);
 
   TensorCXX target({kCount}, kUnSigned32, gpuAt(1), false, false, &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   ASSERT_EQ(target.getDevice().id, 1);
   EXPECT_EQ(get_device_id(), 0);
 
   status = gpuGenerator.fill(target);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   EXPECT_EQ(get_device_id(), 0);
 
   TensorCXX host({kCount}, kUnSigned32, kDeviceCPU, false, false, &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   Tensor &targetTensor = target.mutableCTensor();
   Tensor &hostTensor = host.mutableCTensor();
   status = transf_tensor_from_device(&targetTensor, &hostTensor, false);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
-  EXPECT_EQ(std::memcmp(expected.data(), hostTensor.data.u32,
-                        kCount * sizeof(uint32_t)),
-            0);
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
+  expectBytesEqual(expected.data(), hostTensor.data.u32,
+                   kCount * sizeof(uint32_t), "non-current ordinal fill");
   EXPECT_EQ(get_device_id(), 0);
 }
 
@@ -237,16 +225,16 @@ TEST(MultiGpu, ContiguousLaunchRejectsDifferentOrdinalsBeforeDispatch) {
   if (get_device_count() < 2) {
     GTEST_SKIP() << "requires 2 GPUs";
   }
-  CurrentDeviceRestorer restore;
+  ScopedCurrentDevice restore;
   ASSERT_EQ(set_device(0).err, novaSuccess);
 
   novaStatus_t status{};
   TensorCXX source(ncore::wrappers::unallocated, {8}, kFloat32, gpuAt(0), false,
                    false, &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   TensorCXX destination(ncore::wrappers::unallocated, {8}, kFloat32, gpuAt(1),
                         false, false, &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   ASSERT_FALSE(source.getCTensor().is_allocated_);
   ASSERT_FALSE(destination.getCTensor().is_allocated_);
 
@@ -264,7 +252,7 @@ TEST(MultiGpu, ScalarRefAccessesNonCurrentOrdinalAndRestoresSelection) {
   if (get_device_count() < 2) {
     GTEST_SKIP() << "requires 2 GPUs";
   }
-  CurrentDeviceRestorer restore;
+  ScopedCurrentDevice restore;
   ASSERT_EQ(set_device(0).err, novaSuccess);
 
   constexpr size_t kCount = 4;
@@ -272,7 +260,7 @@ TEST(MultiGpu, ScalarRefAccessesNonCurrentOrdinalAndRestoresSelection) {
   constexpr int32_t kExpected = 1729;
   novaStatus_t status{};
   TensorCXX target({kCount}, kSigned32, gpuAt(1), false, false, &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   ASSERT_EQ(target.getDevice().id, 1);
   EXPECT_EQ(get_device_id(), 0);
 
@@ -283,11 +271,11 @@ TEST(MultiGpu, ScalarRefAccessesNonCurrentOrdinalAndRestoresSelection) {
   EXPECT_EQ(observed, kExpected);
 
   TensorCXX host({kCount}, kSigned32, kDeviceCPU, false, false, &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   Tensor &targetTensor = target.mutableCTensor();
   Tensor &hostTensor = host.mutableCTensor();
   status = transf_tensor_from_device(&targetTensor, &hostTensor, false);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   EXPECT_EQ(hostTensor.data.s32[kIndex], kExpected);
   EXPECT_EQ(get_device_id(), 0);
 }
@@ -296,13 +284,13 @@ TEST(MultiGpu, ExplicitOrdinalCastRunsAndRestoresCurrentDevice) {
   if (get_device_count() < 2) {
     GTEST_SKIP() << "requires 2 GPUs";
   }
-  CurrentDeviceRestorer restore;
+  ScopedCurrentDevice restore;
   ASSERT_EQ(set_device(0).err, novaSuccess);
 
   constexpr size_t kCount = 16;
   novaStatus_t status{};
   TensorCXX home({kCount}, kFloat32, kDeviceCPU, false, false, &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   Tensor &homeTensor = home.mutableCTensor();
   for (size_t idx = 0; idx < kCount; ++idx) {
     homeTensor.data.f32[idx] = (static_cast<float>(idx) * 0.25F) - 1.0F;
@@ -310,23 +298,22 @@ TEST(MultiGpu, ExplicitOrdinalCastRunsAndRestoresCurrentDevice) {
 
   {
     TensorCXX onGpu1({kCount}, kFloat32, gpuAt(1), false, false, &status);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
     ASSERT_EQ(onGpu1.getDevice().id, 1);
     Tensor &gpuTensor = onGpu1.mutableCTensor();
     status = transf_tensor_from_host(&homeTensor, &gpuTensor, false);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
     TensorCXX gpuBfloat = onGpu1.to(kBFloat16, status);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
     TensorCXX gpuResult = gpuBfloat.to(kDeviceCPU, false, status);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
     TensorCXX cpuResult = home.to(kBFloat16, status);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
-    EXPECT_EQ(std::memcmp(cpuResult.mutableCTensor().data.v,
-                          gpuResult.mutableCTensor().data.v,
-                          kCount * dtype_size(kBFloat16)),
-              0);
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
+    expectBytesEqual(
+        cpuResult.mutableCTensor().data.v, gpuResult.mutableCTensor().data.v,
+        kCount * dtype_size(kBFloat16), "explicit ordinal cast parity");
     EXPECT_EQ(get_device_id(), 0);
   }
   EXPECT_EQ(get_device_id(), 0);
@@ -336,11 +323,8 @@ TEST(MultiGpu, EngineEventWaitUsesProducerAndConsumerOrdinals) {
   if (get_device_count() < 2) {
     GTEST_SKIP() << "requires 2 GPUs";
   }
-  CurrentDeviceRestorer restore;
-  ScopedDeviceEvent event{
-      .owner_id = 0,
-      .handle = nullptr,
-  };
+  ScopedCurrentDevice restore;
+  ScopedDeviceEvent event(0);
 
   ASSERT_EQ(device_event_record(event.owner_id, &event.handle).err,
             novaSuccess);
@@ -349,32 +333,32 @@ TEST(MultiGpu, EngineEventWaitUsesProducerAndConsumerOrdinals) {
   EXPECT_EQ(device_event_destroy(event.owner_id, &event.handle).err,
             novaSuccess);
   EXPECT_EQ(event.handle, nullptr);
-  EXPECT_EQ(get_device_id(), restore.id);
+  EXPECT_EQ(get_device_id(), restore.id());
 }
 
 TEST(MultiGpu, PeerTransferCopiesOrReturnsUnsupportedWithoutWriting) {
   if (get_device_count() < 2) {
     GTEST_SKIP() << "requires 2 GPUs";
   }
-  CurrentDeviceRestorer restore;
+  ScopedCurrentDevice restore;
 
   constexpr size_t kCount = 8;
   constexpr uint32_t kDestinationSentinel = 0xDEADBEEFU;
   novaStatus_t status{};
   TensorCXX hostSource({kCount}, kUnSigned32, kDeviceCPU, false, false,
                        &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   TensorCXX hostDestination({kCount}, kUnSigned32, kDeviceCPU, false, false,
                             &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   TensorCXX hostObserved({kCount}, kUnSigned32, kDeviceCPU, false, false,
                          &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   TensorCXX gpuSource({kCount}, kUnSigned32, gpuAt(0), false, false, &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   TensorCXX gpuDestination({kCount}, kUnSigned32, gpuAt(1), false, false,
                            &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
   Tensor &sourceHost = hostSource.mutableCTensor();
   Tensor &destinationHost = hostDestination.mutableCTensor();
@@ -387,36 +371,34 @@ TEST(MultiGpu, PeerTransferCopiesOrReturnsUnsupportedWithoutWriting) {
   }
 
   status = transf_tensor_from_host(&sourceHost, &sourceGpu, false);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   status = transf_tensor_from_host(&destinationHost, &destinationGpu, false);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
   const novaStatus_t peerStatus =
       transfer_to(sourceGpu.device, destinationGpu.device, sourceGpu.data.data,
                   destinationGpu.data.data, kCount * sizeof(uint32_t), false);
   ASSERT_TRUE(peerStatus.err == novaSuccess ||
               peerStatus.err == novaBackendNotSupported)
-      << (peerStatus.message != nullptr ? peerStatus.message : "");
+      << messageOf(peerStatus);
 
   status = transf_tensor_from_device(&destinationGpu, &observedHost, false);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   if (peerStatus.err == novaSuccess) {
-    EXPECT_EQ(std::memcmp(sourceHost.data.v, observedHost.data.v,
-                          kCount * sizeof(uint32_t)),
-              0);
+    expectBytesEqual(sourceHost.data.v, observedHost.data.v,
+                     kCount * sizeof(uint32_t), "peer copy source bytes");
   } else {
-    EXPECT_EQ(std::memcmp(destinationHost.data.v, observedHost.data.v,
-                          kCount * sizeof(uint32_t)),
-              0);
+    expectBytesEqual(destinationHost.data.v, observedHost.data.v,
+                     kCount * sizeof(uint32_t), "unsupported peer kept bytes");
   }
-  EXPECT_EQ(get_device_id(), restore.id);
+  EXPECT_EQ(get_device_id(), restore.id());
 }
 
 TEST(MultiGpu, PeerTransferKeepsScopedSourceAliveUntilCopyCompletes) {
   if (get_device_count() < 2) {
     GTEST_SKIP() << "requires 2 GPUs";
   }
-  CurrentDeviceRestorer restore;
+  ScopedCurrentDevice restore;
   ASSERT_EQ(set_device(0).err, novaSuccess);
 
   constexpr size_t kCount = 8;
@@ -424,16 +406,16 @@ TEST(MultiGpu, PeerTransferKeepsScopedSourceAliveUntilCopyCompletes) {
   novaStatus_t status{};
   TensorCXX hostSource({kCount}, kUnSigned32, kDeviceCPU, false, false,
                        &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   TensorCXX hostDestination({kCount}, kUnSigned32, kDeviceCPU, false, false,
                             &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   TensorCXX hostObserved({kCount}, kUnSigned32, kDeviceCPU, false, false,
                          &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   TensorCXX gpuDestination({kCount}, kUnSigned32, gpuAt(1), false, false,
                            &status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
   Tensor &sourceHost = hostSource.mutableCTensor();
   Tensor &destinationHost = hostDestination.mutableCTensor();
@@ -445,13 +427,13 @@ TEST(MultiGpu, PeerTransferKeepsScopedSourceAliveUntilCopyCompletes) {
   }
 
   status = transf_tensor_from_host(&destinationHost, &destinationGpu, false);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   {
     TensorCXX gpuSource({kCount}, kUnSigned32, gpuAt(0), false, false, &status);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
     Tensor &sourceGpu = gpuSource.mutableCTensor();
     status = transf_tensor_from_host(&sourceHost, &sourceGpu, false);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
     const novaStatus_t peerStatus = transfer_to(
         sourceGpu.device, destinationGpu.device, sourceGpu.data.data,
@@ -459,16 +441,14 @@ TEST(MultiGpu, PeerTransferKeepsScopedSourceAliveUntilCopyCompletes) {
     if (peerStatus.err == novaBackendNotSupported) {
       GTEST_SKIP() << "peer access unsupported";
     }
-    ASSERT_EQ(peerStatus.err, novaSuccess)
-        << (peerStatus.message != nullptr ? peerStatus.message : "");
+    ASSERT_EQ(peerStatus.err, novaSuccess) << messageOf(peerStatus);
   }
 
   EXPECT_EQ(get_device_id(), 0);
   status = transf_tensor_from_device(&destinationGpu, &observedHost, false);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
-  EXPECT_EQ(std::memcmp(sourceHost.data.v, observedHost.data.v,
-                        kCount * sizeof(uint32_t)),
-            0);
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
+  expectBytesEqual(sourceHost.data.v, observedHost.data.v,
+                   kCount * sizeof(uint32_t), "peer copy source bytes");
   EXPECT_EQ(get_device_id(), 0);
 }
 
@@ -479,7 +459,7 @@ TEST(GpuOmpMulti, DeviceSelectionAndSentinelNormalizationAreThreadLocal) {
 #ifndef NOVA_OPENMP
   GTEST_SKIP() << "OpenMP support is not enabled";
 #else
-  CurrentDeviceRestorer restore;
+  ScopedCurrentDevice restore;
   ASSERT_EQ(set_device(0).err, novaSuccess);
 
   std::array<novaStatus_t, 2> selectionStatus{};
