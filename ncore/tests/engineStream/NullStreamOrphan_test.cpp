@@ -14,9 +14,8 @@
 #include <thread>
 
 #include <tests/common/Gpu.hpp>
+#include <tests/gpu/HazardKernel.hpp>
 #include <tests/gpu/Stream.hpp>
-
-#include "HazardKernel.hpp"
 
 #if defined(NOVA_HAS_CUDA) || defined(NOVA_HAS_HIP)
 
