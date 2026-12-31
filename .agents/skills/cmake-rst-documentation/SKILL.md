@@ -368,8 +368,8 @@ When documenting any CMake file, follow this checklist:
 
 ```cmake
 #[=======================================================================[.rst:
-NovaNNBuildFlags
-----------------
+BuildFlags
+----------
 
 Centralized build flag configuration for the NovaNN project.
 
