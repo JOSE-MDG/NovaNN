@@ -42,10 +42,6 @@ Cache Variables
 
 #]=======================================================================]
 
-# Only launchers this module installed (tracked per language by value
-# and language, never by string equality alone) are cleared: an
-# explicit launcher coming from -D or the environment stays untouched,
-# even when it points at the same binary.
 function(_nova_ccache_clear_launchers)
     if(NOT DEFINED NOVA_CCACHE_INSTALLED_PATH OR
        NOVA_CCACHE_INSTALLED_PATH STREQUAL "" OR
@@ -82,11 +78,6 @@ if(NOT NOVA_CCACHE_EXECUTABLE OR
     return()
 endif()
 
-# Only the languages whose launcher property CMake initializes from
-# CMAKE_<LANG>_COMPILER_LAUNCHER.  CUDA and HIP are appended only when
-# the language was enabled by the top-level project.  A value already
-# present, whether from -D or the environment, is kept and never
-# claimed as installed by this module.
 set(_nova_ccache_languages C CXX)
 if(CMAKE_CUDA_COMPILER_LOADED)
     list(APPEND _nova_ccache_languages CUDA)
@@ -102,10 +93,6 @@ if(NOT DEFINED NOVA_CCACHE_INSTALLED_PATH)
     set(NOVA_CCACHE_INSTALLED_PATH "")
 endif()
 
-# Migration shim: build directories configured by the pre-ownership
-# version of this module carry a tracked path but no language list.
-# Recover the list from the launchers still holding that path so
-# toggle-off keeps working there.
 if(NOVA_CCACHE_INSTALLED_LANGUAGES STREQUAL "" AND
    NOT NOVA_CCACHE_INSTALLED_PATH STREQUAL "")
     foreach(_lang IN LISTS _nova_ccache_languages)
@@ -129,7 +116,6 @@ foreach(_lang IN LISTS _nova_ccache_languages)
     elseif(_lang IN_LIST NOVA_CCACHE_INSTALLED_LANGUAGES AND
            CMAKE_${_lang}_COMPILER_LAUNCHER STREQUAL
                NOVA_CCACHE_INSTALLED_PATH)
-        # Installed by an earlier configure: follow a changed path.
         if(NOT CMAKE_${_lang}_COMPILER_LAUNCHER STREQUAL
                NOVA_CCACHE_EXECUTABLE)
             set(CMAKE_${_lang}_COMPILER_LAUNCHER
