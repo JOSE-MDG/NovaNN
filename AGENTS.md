@@ -107,7 +107,7 @@ descends to the next available rung; the native rung always closes the ladder.
   range once, classifies the layout once, plans the generator transition, then
   calls `uniform_cpu_impl()` or launches `launchUniformKernel()`. The GPU host
   path commits the generator only after a successful launch; parked lanes are
-  written by the kernel. `version_` advances once in `uniform()`.
+  written by the kernel. The shared version handle advances once in `uniform()`.
 - **Raw RNG fill**: `generator_fill_u32/u64()` and `default_fill_u32/u64()`
   advance a handle. CPU fills use Xoshiro or Philox loops; GPU fills plan the
   Philox transition, call `launchRngFillU32/U64Kernel()`, then commit.
@@ -133,8 +133,10 @@ on NumPy.
 ### Tensor, Storage and Layouts
 
 - **Tensor**: N-dimensional array with `shape`, byte `strides`, byte `offset`,
-  `dtype`, `device`, `item_size`, `size`, `logical_size`, `version_`, autograd
-  placeholders and quantization fields (`scale_`, `zero_point_`).
+  `dtype`, `device`, `item_size`, `size`, `logical_size`, a shared
+  `VersionHandle version`, autograd placeholders and quantization fields
+  (`scale_`, `zero_point_`). Views retain the same version handle, so an
+  advance performed through one alias is visible through every other alias.
   `NOVA_MAX_DIMS` is 64; `NUM_DTYPES` is 22.
 - **Packed dtypes**: FP4 E2M1 (`float4_e2m1fn_x2`) stores two logical values
   per byte. Tensor shape and strides count storage units; `logical_size` and
@@ -251,7 +253,7 @@ on NumPy.
   overlapping strides; supports non-overlapping strided/offset views. Shared
   math lives in `ncore/include/ncore/headeronly/rand/uniform_math.h`; parked
   lanes are written in the kernel, and the public entry owns validation and the
-  single `version_` increment. No cuRAND/hipRAND is used.
+  single shared version handle advance. No cuRAND/hipRAND is used.
 
 ### Threading and Parallel Decisions
 
@@ -314,8 +316,8 @@ allocate or launch work.
 The native autograd engine is paused: `ncore/src/autograd/engine.cpp` contains
 only the scheduler design notes, and no backward execution is implemented in
 `ncore`. Tensor structs still carry `grad`, `grad_fn_`, `requires_grad_`,
-`retain_grad_` and `version_`, and `deepcopy()`/`collect()` traverse gradient
-metadata. The legacy Python autograd under `nova/autograd/` belongs to v4.0.4.
+`retain_grad_` and a `VersionHandle version`, and `deepcopy()`/`collect()`
+traverse gradient metadata. The legacy Python autograd under `nova/autograd/` belongs to v4.0.4.
 
 ---
 
