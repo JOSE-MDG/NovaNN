@@ -103,10 +103,13 @@ Tensor create_tensor(const shape_t shape, DType_ dtype, Device_ device,
   tensor.grad_fn_ = nullptr;
   tensor.scale_ = 1.0F;
   tensor.zero_point_ = 0;
-  tensor.version_ = 0;
   tensor.is_pinned_ = pin_memory;
   compute_tensor_size_(&tensor, storage_shape);
   compute_tensor_strides_(&tensor, ndims, storage_shape, tensor.item_size);
+  tensor.version = version_handle_create(status);
+  if (status->err != novaSuccess) {
+    goto fail;
+  }
   if (device_tag_equal(device, kDeviceMeta)) {
     tensor.storage = nullptr;
     tensor.data.data = nullptr;
@@ -127,7 +130,7 @@ Tensor create_tensor(const shape_t shape, DType_ dtype, Device_ device,
                            nullptr, &tensor, true);
 
   if (status->err != novaSuccess) {
-    goto fail;
+    goto fail_collect;
   }
   if (requires_grad) {
     tensor.grad = create_unallocated_grad_tensor(shape, dtype, device,
@@ -194,8 +197,11 @@ Tensor create_scalar_tensor(DType_ dtype, Device_ device, bool requires_grad,
   tensor.grad_fn_ = nullptr;
   tensor.scale_ = 1.0F;
   tensor.zero_point_ = 0;
-  tensor.version_ = 0;
   tensor.is_pinned_ = pin_memory;
+  tensor.version = version_handle_create(status);
+  if (status->err != novaSuccess) {
+    goto fail;
+  }
 
   if (device_tag_equal(device, kDeviceMeta)) {
     tensor.storage = nullptr;
@@ -217,7 +223,7 @@ Tensor create_scalar_tensor(DType_ dtype, Device_ device, bool requires_grad,
                            nullptr, &tensor, true);
 
   if (status->err != novaSuccess) {
-    goto fail;
+    goto fail_collect;
   }
 
   if (requires_grad) {
@@ -288,12 +294,12 @@ Tensor create_tensor_like(const Tensor *ten, novaStatus_t *status) {
  * @brief Create a view of an existing tensor with a new shape.
  *
  * @details
- * Shallow-copies @p src, bumps the storage reference count via
- * @c retain(), then rewrites shape and strides for @p new_shape.
- * The view shares the source's storage, no data is copied and the
- * source must outlive the view.  If the source carries a gradient,
- * an unallocated gradient tensor is created for the view; on failure
- * the view's storage is collected and the tensor zeroed.
+ * Shallow-copies @p src, retains the shared version handle, bumps the
+ * storage reference count via @c retain(), then rewrites shape and strides
+ * for @p new_shape. The view shares the source's storage and mutation
+ * counter, no data is copied and the source must outlive the view. If the
+ * source carries a gradient, an unallocated gradient tensor is created for
+ * the view; on failure the view's resources are collected and zeroed.
  *
  * A META source has no buffer, so there is nothing to retain: the view
  * shares the source's layout only.  Any other tensor without storage is
@@ -328,18 +334,25 @@ Tensor create_view(const Tensor *restrict src, const shape_t new_shape,
 
   Tensor dst = *src;
 
-  if (dst.storage == nullptr) {
+  if (dst.storage == nullptr && src->device.tag != DeviceMeta) {
     // A META tensor carries metadata only, so the view shares the
-    // source's layout and there is no reference to retain.
-    if (src->device.tag != DeviceMeta) {
-      status->err = novaInvalidTensor;
-      status->message = "A view shares the source's storage.\n"
-                        "Only a META tensor may have no storage.\n";
-      goto fail;
-    }
-  } else {
-    novaStatus_t retain_status = retain(&dst.storage->handle);
+    // source's layout and there is no storage reference to retain.
+    status->err = novaInvalidTensor;
+    status->message = "A view shares the source's storage.\n"
+                      "Only a META tensor may have no storage.\n";
+    goto fail;
+  }
+
+  const novaStatus_t version_status = version_handle_retain(&dst.version);
+  if (version_status.err != novaSuccess) {
+    *status = version_status;
+    goto fail;
+  }
+
+  if (dst.storage != nullptr) {
+    const novaStatus_t retain_status = retain(&dst.storage->handle);
     if (retain_status.err != novaSuccess) {
+      version_handle_release(&dst.version);
       *status = retain_status;
       goto fail;
     }
@@ -491,7 +504,7 @@ fail:
  */
 novaStatus_t fill(Tensor *ten, data_ptr value) {
   if (is_meta(ten)) {
-    ten->version_ += 1;
+    version_handle_bump(&ten->version);
     return (novaStatus_t){
         .err = novaSuccess,
         .message = nova_get_error_msg(novaSuccess, nullptr),
@@ -771,6 +784,7 @@ novaStatus_t move_tensor(Tensor *restrict dst, Tensor *restrict src) {
   src->grad = nullptr;
   src->grad_fn_ = nullptr;
   src->is_allocated_ = false;
+  src->version = (VersionHandle){.cell = nullptr};
   return (novaStatus_t){
       .err = novaSuccess,
       .message = nova_get_error_msg(novaSuccess, nullptr),
@@ -781,9 +795,10 @@ novaStatus_t move_tensor(Tensor *restrict dst, Tensor *restrict src) {
  * @brief Release tensor memory and gradients.
  *
  * @details
- * Releases @c ten->storage with @c release() and, when the reference
- * count reaches zero, frees the @c TensorStorage.  On release
- * failure the storage stays attached for a later cleanup attempt.
+ * Releases the tensor's version reference, then @c ten->storage with
+ * @c release() and, when the reference count reaches zero, frees the
+ * @c TensorStorage. On release failure the storage stays attached for a
+ * later cleanup attempt.
  * The @c grad chain is walked iteratively the same way; a node whose
  * release fails stays linked under @c ten->grad with the remainder
  * of the chain for retry.
@@ -803,6 +818,8 @@ novaStatus_t collect(Tensor *ten) {
   if (ten == nullptr) {
     return st;
   }
+
+  version_handle_release(&ten->version);
 
   if (ten->storage != nullptr) {
     novaStatus_t release_status = {};
@@ -841,6 +858,7 @@ novaStatus_t collect(Tensor *ten) {
         cur->is_allocated_ = false;
       }
     }
+    version_handle_release(&cur->version);
     free(cur);
     cur = nxt;
   }
@@ -1227,13 +1245,15 @@ novaStatus_t broadcast(const Tensor *const inputs[], Tensor *const outputs[],
   size_t i = 0;
   for (; i < count; ++i) {
     if (outputs[i]->storage != nullptr || outputs[i]->grad != nullptr ||
-        outputs[i]->grad_fn_ != nullptr) {
+        outputs[i]->grad_fn_ != nullptr ||
+        outputs[i]->version.cell != nullptr) {
       // Overwriting a destination that owns resources would drop them
       // without releasing them.
       st = (novaStatus_t){
           .err = novaInvalidTensor,
           .message = "Broadcasting needs an empty destination per tensor.\n"
-                     "The destination already holds storage or a gradient.\n",
+                     "The destination already holds storage, a gradient, "
+                     "or a version handle.\n",
       };
       goto fail;
     }
