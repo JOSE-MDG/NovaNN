@@ -210,12 +210,18 @@ pub(crate) fn transfer_op(
     non_blocking: bool,
     device_id: i32,
 ) -> Result<(), StorageError> {
+    let memcpy_kind = kind.to_memcpy_kind().ok_or_else(|| {
+        error::device_error(
+            NovaError::InvalidTransfDirection,
+            "Not a transfer direction.",
+        )
+    })?;
     let backend = get_device_backend();
     match backend {
         #[cfg(feature = "cuda")]
         DeviceKind::CUDA => crate::backend::cuda::io::Io::transfer_with_device(
             bytes,
-            kind.to_memcpy_kind(),
+            memcpy_kind,
             src,
             dst,
             stream,
@@ -225,7 +231,7 @@ pub(crate) fn transfer_op(
         #[cfg(feature = "hip")]
         DeviceKind::HIP => crate::backend::hip::io::Io::transfer_with_device(
             bytes,
-            kind.to_memcpy_kind(),
+            memcpy_kind,
             src,
             dst,
             stream,
