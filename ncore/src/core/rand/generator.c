@@ -28,26 +28,45 @@
 #include <ncore/threading/parallel.h>
 #endif
 
+/// @brief Lanes produced by one Philox4x32 block.
 #define RAND_PHILOX_LANES 4
+/// @brief 32-bit values emitted per Philox block.
 #define RAND_U32_PER_BLOCK 4
+/// @brief 64-bit values emitted per Philox block.
 #define RAND_U64_PER_BLOCK 2
+/// @brief Bit width of one raw lane and Xoshiro sample half.
 #define RAND_LANE_BITS 32
+/// @brief Snapshot entries for Xoshiro256: four state words plus offset.
 #define RAND_XOSHIRO256_SNAPSHOT 5
+/// @brief Snapshot entries for Philox4x32: counter, key, then offset.
 #define RAND_PHILOX_SNAPSHOT 7
 
 #ifdef __linux__
+/// @brief Cross-thread once guard for default-stream initialization.
 static once_flag defaults_once = {};
 #elifdef _WIN64
+/// @brief Cross-thread once guard for default-stream initialization.
 static INIT_ONCE defaults_once = INIT_ONCE_STATIC_INIT;
 #endif
 
+/// @brief Mutex protecting the CPU default stream.
 static MTX_T cpu_default_mtx;
+/// @brief Per-GPU-ordinal mutexes protecting the default streams.
 static MTX_T gpu_default_mtx[NCORE_COMPILE_TIME_MAX_GPUS];
+/// @brief Process default stream for CPU fills.
 static Generator_ cpu_default = {};
+/// @brief Per-GPU-ordinal process default streams.
 static Generator_ gpu_defaults[NCORE_COMPILE_TIME_MAX_GPUS] = {};
 
-/// @brief Initialize process defaults to the zero seed.
 #ifdef __linux__
+/**
+ * @brief Initialize process defaults and their mutexes.
+ *
+ * @details
+ * The CPU default uses Xoshiro256 and every GPU ordinal starts a fresh
+ * Philox4x32 stream at seed zero. The once guard ensures mutexes exist
+ * before any default can be leased.
+ */
 static void init_defaults() {
   (void)mtx_init(&cpu_default_mtx, mtx_plain);
   (void)generator_init(&cpu_default, Xoshiro256, kDeviceCPU, 0, 0);
@@ -62,6 +81,13 @@ static void init_defaults() {
   }
 }
 #elifdef _WIN64
+/**
+ * @brief Initialize process defaults and their critical sections.
+ *
+ * @details
+ * Windows one-shot variant of the default setup. It returns @c TRUE so
+ * @c InitOnceExecuteOnce publishes completion to waiting threads.
+ */
 static BOOL CALLBACK init_defaults(PINIT_ONCE once, PVOID param, PVOID *ctx) {
   (void)once;
   (void)param;
@@ -81,7 +107,9 @@ static BOOL CALLBACK init_defaults(PINIT_ONCE once, PVOID param, PVOID *ctx) {
 }
 #endif
 
-/// Runs init_defaults once per platform.
+/**
+ * @brief Run process default initialization once across all threads.
+ */
 static void ensure_defaults() {
 #ifdef __linux__
   call_once(&defaults_once, init_defaults);
@@ -91,10 +119,20 @@ static void ensure_defaults() {
 }
 
 /**
- * @brief Parks @p count lanes starting at @p first of a fresh block.
+ * @brief Append @p count lanes starting at @p first to the handle cache.
  *
- * @pre The cache has room: parked lanes never exceed
- *      @c RAND_LANE_CACHE_CAP.
+ * @details
+ * Lanes are kept in stream order after any lanes already parked. The
+ * caller guarantees the active count stays within
+ * @c RAND_LANE_CACHE_CAP; slots past the new count are left untouched.
+ *
+ * @param[in,out] gen   Handle receiving the lanes.
+ * @param[in]     lanes Four Philox lanes of the block.
+ * @param[in]     first First lane index to park.
+ * @param[in]     count Number of lanes to park.
+ *
+ * @pre @p first + @p count does not exceed four.
+ * @pre @p gen has room for @p count more parked lanes.
  */
 static inline void lane_cache_put(Generator_ *gen, const uint32_t lanes[4],
                                   uint32_t first, uint32_t count) {
@@ -103,7 +141,19 @@ static inline void lane_cache_put(Generator_ *gen, const uint32_t lanes[4],
   }
 }
 
-/// Drops @p count already emitted lanes from the front of the cache.
+/**
+ * @brief Drop @p count emitted lanes from the front of the cache.
+ *
+ * @details
+ * Remaining active lanes shift down in order. Inactive slots past the
+ * new count retain their previous bytes; consumers always gate on
+ * @c lane_count.
+ *
+ * @param[in,out] gen   Handle whose cache is consumed.
+ * @param[in]     count Number of leading lanes to remove.
+ *
+ * @pre @p count does not exceed @c gen->lane_count.
+ */
 static inline void lane_cache_drop(Generator_ *gen, uint32_t count) {
   gen->lane_count -= count;
   for (uint32_t lane = 0; lane < gen->lane_count; ++lane) {
@@ -111,7 +161,157 @@ static inline void lane_cache_drop(Generator_ *gen, uint32_t count) {
   }
 }
 
-/// @brief Reports success with the module standard message.
+/**
+ * @brief Plan a 32-bit-sourced GPU fill without mutating @p gen.
+ *
+ * @details
+ * Consumes up to all parked lanes first, then covers the remaining
+ * demand with whole four-lane Philox blocks. The last block is evaluated
+ * on the host so unused lanes can be parked by the commit step.
+ *
+ * @param[in]  gen  GPU handle to inspect.
+ * @param[in]  n    Total values requested.
+ * @param[out] plan Receives the planned transition.
+ *
+ * @pre @p gen uses Philox4x32 on a GPU placement.
+ */
+void generator_gpu_plan_u32(const Generator_ *gen, size_t n,
+                            GeneratorGpuFillPlan *plan) {
+  *plan = (GeneratorGpuFillPlan){};
+  plan->n = n;
+  plan->key[0] = gen->state.philox.key[0];
+  plan->key[1] = gen->state.philox.key[1];
+  plan->base_ctr[0] = gen->state.philox.ctr[0];
+  plan->base_ctr[1] = gen->state.philox.ctr[1];
+  plan->base_ctr[2] = gen->state.philox.ctr[2];
+  plan->base_ctr[3] = gen->state.philox.ctr[3];
+  if (n == 0U) {
+    return;
+  }
+  const size_t take = n < (size_t)gen->lane_count ? n : (size_t)gen->lane_count;
+  const size_t fresh = n - take;
+  plan->take = take;
+  plan->fresh = fresh;
+  if (fresh == 0U) {
+    return;
+  }
+  const uint64_t blocks =
+      (fresh + (RAND_U32_PER_BLOCK - 1U)) / RAND_U32_PER_BLOCK;
+  plan->blocks = blocks;
+  uint32_t last_ctr[4] = {};
+  philox_ctr_add(gen->state.philox.ctr, blocks - 1U, last_ctr);
+  philox4x32_10(last_ctr, plan->key, plan->last_block);
+  plan->leftover = (uint32_t)((RAND_U32_PER_BLOCK * blocks) - fresh);
+  plan->park_start = (uint32_t)(fresh % RAND_U32_PER_BLOCK);
+}
+
+/**
+ * @brief Plan a 64-bit-sourced GPU fill without mutating @p gen.
+ *
+ * @details
+ * A complete parked pair supplies one value; an odd trailing lane stays
+ * parked and does not join fresh blocks. Each fresh block contributes
+ * two packed 64-bit values, and a partial block parks its second pair.
+ *
+ * @param[in]  gen  GPU handle to inspect.
+ * @param[in]  n    Total values requested.
+ * @param[out] plan Receives the planned transition.
+ *
+ * @pre @p gen uses Philox4x32 on a GPU placement.
+ */
+void generator_gpu_plan_u64(const Generator_ *gen, size_t n,
+                            GeneratorGpuFillPlan *plan) {
+  *plan = (GeneratorGpuFillPlan){};
+  plan->n = n;
+  plan->key[0] = gen->state.philox.key[0];
+  plan->key[1] = gen->state.philox.key[1];
+  plan->base_ctr[0] = gen->state.philox.ctr[0];
+  plan->base_ctr[1] = gen->state.philox.ctr[1];
+  plan->base_ctr[2] = gen->state.philox.ctr[2];
+  plan->base_ctr[3] = gen->state.philox.ctr[3];
+  if (n == 0U) {
+    return;
+  }
+  const size_t take = gen->lane_count >= 2U ? 1U : 0U;
+  const size_t fresh = n - take;
+  plan->take = take;
+  plan->fresh = fresh;
+  if (fresh == 0U) {
+    return;
+  }
+  const uint64_t blocks =
+      (fresh + (RAND_U64_PER_BLOCK - 1U)) / RAND_U64_PER_BLOCK;
+  plan->blocks = blocks;
+  uint32_t last_ctr[4] = {};
+  philox_ctr_add(gen->state.philox.ctr, blocks - 1U, last_ctr);
+  philox4x32_10(last_ctr, plan->key, plan->last_block);
+  plan->leftover = (uint32_t)((RAND_PHILOX_LANES * blocks) - (2U * fresh));
+  plan->park_start = 2U;
+}
+
+/**
+ * @brief Apply a planned 32-bit-sourced GPU fill transition.
+ *
+ * @details
+ * Drops consumed parked lanes, parks leftovers from the final block,
+ * advances the counter by the planned block count and adds @c n to the
+ * handle offset.
+ *
+ * @param[in,out] gen  Handle to advance.
+ * @param[in]     plan Plan produced by @ref generator_gpu_plan_u32().
+ */
+void generator_gpu_commit_u32(Generator_ *gen,
+                              const GeneratorGpuFillPlan *plan) {
+  if (plan->take > 0U) {
+    lane_cache_drop(gen, (uint32_t)plan->take);
+  }
+  if (plan->leftover > 0U) {
+    lane_cache_put(gen, plan->last_block, plan->park_start, plan->leftover);
+  }
+  if (plan->blocks > 0U) {
+    uint32_t next[4] = {};
+    philox_ctr_add(gen->state.philox.ctr, plan->blocks, next);
+    for (size_t c = 0; c < 4U; ++c) {
+      gen->state.philox.ctr[c] = next[c];
+    }
+  }
+  gen->offset += plan->n;
+}
+
+/**
+ * @brief Apply a planned 64-bit-sourced GPU fill transition.
+ *
+ * @details
+ * Drops a consumed parked pair, parks the leftover pair from an odd
+ * fresh block, advances the counter and adds @c n to the handle offset.
+ *
+ * @param[in,out] gen  Handle to advance.
+ * @param[in]     plan Plan produced by @ref generator_gpu_plan_u64().
+ */
+void generator_gpu_commit_u64(Generator_ *gen,
+                              const GeneratorGpuFillPlan *plan) {
+  if (plan->take > 0U) {
+    lane_cache_drop(gen, 2U);
+  }
+  if (plan->leftover > 0U) {
+    lane_cache_put(gen, plan->last_block, 2U, plan->leftover);
+  }
+  if (plan->blocks > 0U) {
+    uint32_t next[4] = {};
+    philox_ctr_add(gen->state.philox.ctr, plan->blocks, next);
+    for (size_t c = 0; c < 4U; ++c) {
+      gen->state.philox.ctr[c] = next[c];
+    }
+  }
+  gen->offset += plan->n;
+}
+
+/**
+ * @brief Build the module standard success status.
+ *
+ * @return Status with @c err set to @c novaSuccess and the shared
+ *         success message.
+ */
 static inline novaStatus_t ok() {
   return (novaStatus_t){
       .err = novaSuccess,
@@ -136,6 +336,9 @@ static inline novaStatus_t ok() {
  * @param[in]  n        Demand values.
  * @param[in]  no_room  Message reported for a null destination.
  * @param[out] st       Status forwarded when returning @c false.
+ *
+ * @return @c true when validation passed and the fill may run, @c false
+ *         when @p st already carries the result to return.
  */
 static inline bool fill_demand_ok(Generator_ *gen, const void *out, size_t n,
                                   const char *no_room, novaStatus_t *st) {
@@ -179,10 +382,20 @@ static inline bool fill_demand_ok(Generator_ *gen, const void *out, size_t n,
 }
 
 /**
- * @brief Resolves a generator placement to a concrete device value.
+ * @brief Resolve a generator placement to a concrete device value.
  *
- * @param[in,out] device Placement to normalize.
- * @return @c novaSuccess when the placement is valid.
+ * @details
+ * CPU ids normalize to zero. A GPU sentinel of -1 resolves through the
+ * calling thread's current device; an explicit GPU ordinal is kept if it
+ * fits the executable device limit. No runtime probe is performed for an
+ * explicit ordinal.
+ *
+ * @param[in,out] device Placement to normalize. Must not be nullptr.
+ *
+ * @return @c novaSuccess when valid, @c novaInvalidDevice for an unknown
+ *         placement, @c novaInvalidDeviceId for a bad ordinal,
+ *         @c novaDeviceNotAvailable when the GPU sentinel has no current
+ *         device, or @c novaInvalidPointer when @p device is nullptr.
  */
 static inline novaStatus_t resolve_generator_device(Device_ *device) {
   if (device == nullptr) {
@@ -226,6 +439,26 @@ static inline novaStatus_t resolve_generator_device(Device_ *device) {
   return ok();
 }
 
+/**
+ * @brief Initialize a handle from seed and subsequence.
+ *
+ * @details
+ * Xoshiro walks one jump per subsequence unit from a fresh state, so
+ * initialization costs O(subsequence) time; prefer Philox4x32 when many
+ * workers need distinct streams because its subsequence lands directly
+ * in the key. Impossible engine/device pairs are rejected before the
+ * destination is touched.
+ *
+ * @param[out] gen         Destination handle. Must not be nullptr.
+ * @param[in]  engine      Engine backing the handle.
+ * @param[in]  device      Placement the handle fills.
+ * @param[in]  seed        Seed value. Zero is valid.
+ * @param[in]  subsequence Stream index; worker @c w uses @c w.
+ *
+ * @return Status with @c err set to @c novaSuccess on success, or
+ *         @c novaInvalidPointer, @c novaInvalidValue, @c novaInvalidDevice,
+ *         @c novaInvalidDeviceId, or @c novaDeviceNotAvailable.
+ */
 novaStatus_t generator_init(Generator_ *gen, RngEngine engine, Device_ device,
                             uint64_t seed, uint64_t subsequence) {
   if (gen == nullptr) {
@@ -284,6 +517,27 @@ novaStatus_t generator_init(Generator_ *gen, RngEngine engine, Device_ device,
   return ok();
 }
 
+/**
+ * @brief Fill with 64-bit values, advancing the handle.
+ *
+ * @details
+ * Philox packs lane pairs little end first. GPU placements fill device
+ * memory through the native bridge and stage a parked pair when one
+ * exists. Consecutive fills never repeat and offset advances only on
+ * success; zero demand succeeds without touching state or validating the
+ * engine.
+ *
+ * @param[in,out] gen Handle, advanced in place. Must not be nullptr.
+ * @param[out]    out Caller-owned buffer. Must not be nullptr when
+ *                    @p n is nonzero.
+ * @param[in]     n   Values to emit.
+ *
+ * @return Status with @c err set to @c novaSuccess on success,
+ *         @c novaInvalidPointer on null arguments, @c novaInvalidValue
+ *         for Xoshiro on a device, or the bridge status for GPU work.
+ *
+ * @pre @p gen is exclusively owned by the caller for the call.
+ */
 novaStatus_t generator_fill_u64(Generator_ *gen, uint64_t *out, size_t n) {
   novaStatus_t st = {};
   if (!fill_demand_ok(
@@ -300,55 +554,28 @@ novaStatus_t generator_fill_u64(Generator_ *gen, uint64_t *out, size_t n) {
                      "streams.\n",
       };
     }
-    size_t fresh = n;
-    bool pair_pending = false;
+    GeneratorGpuFillPlan plan = {};
+    generator_gpu_plan_u64(gen, n, &plan);
     uint64_t pair = 0;
-    if (gen->lane_count >= 2U) {
-      pair_pending = true;
+    if (plan.take > 0U) {
       pair =
           (uint64_t)gen->lane_cache[0] | ((uint64_t)gen->lane_cache[1] << 32);
-      fresh = n - 1U;
     }
-    if (fresh > 0U) {
-      const uint64_t blocks =
-          (fresh + (RAND_U64_PER_BLOCK - 1U)) / RAND_U64_PER_BLOCK;
-      uint32_t last_ctr[4] = {};
-      philox_ctr_add(gen->state.philox.ctr, blocks - 1U, last_ctr);
-      uint32_t last_block[4] = {};
-      philox4x32_10(last_ctr, gen->state.philox.key, last_block);
-      const uint32_t leftover = (uint32_t)((4U * blocks) - (2U * fresh));
-
-      if (pair_pending) {
-        auto staged = transfer_to(kDeviceCPU, gen->device, &pair, out,
-                                  sizeof(uint64_t), false);
-        if (staged.err != novaSuccess) {
-          return staged;
-        }
-      }
-      auto launched =
-          launchRngFillU64Kernel(gen->state.philox.key, gen->state.philox.ctr,
-                                 out + (n - fresh), fresh, gen->device.id);
-      if (launched.err != novaSuccess) {
-        return launched;
-      }
-      if (pair_pending) {
-        lane_cache_drop(gen, 2U);
-      }
-      lane_cache_put(gen, last_block, 2U, leftover);
-      uint32_t next[4] = {};
-      philox_ctr_add(gen->state.philox.ctr, blocks, next);
-      for (size_t c = 0; c < 4; ++c) {
-        gen->state.philox.ctr[c] = next[c];
-      }
-    } else {
+    if (plan.take > 0U) {
       auto staged = transfer_to(kDeviceCPU, gen->device, &pair, out,
                                 sizeof(uint64_t), false);
       if (staged.err != novaSuccess) {
         return staged;
       }
-      lane_cache_drop(gen, 2U);
     }
-    gen->offset += n;
+    if (plan.fresh > 0U) {
+      auto launched = launchRngFillU64Kernel(
+          plan.key, plan.base_ctr, out + plan.take, plan.fresh, gen->device.id);
+      if (launched.err != novaSuccess) {
+        return launched;
+      }
+    }
+    generator_gpu_commit_u64(gen, &plan);
     return ok();
   }
   if (gen->engine == Xoshiro256) {
@@ -365,11 +592,16 @@ novaStatus_t generator_fill_u64(Generator_ *gen, uint64_t *out, size_t n) {
           (uint64_t)gen->lane_cache[0] | ((uint64_t)gen->lane_cache[1] << 32);
       lane_cache_drop(gen, 2U);
     }
-    const uint32_t key[2] = {gen->state.philox.key[0],
-                             gen->state.philox.key[1]};
+    const uint32_t key[2] = {
+        gen->state.philox.key[0],
+        gen->state.philox.key[1],
+    };
     const uint32_t ctr0[4] = {
-        gen->state.philox.ctr[0], gen->state.philox.ctr[1],
-        gen->state.philox.ctr[2], gen->state.philox.ctr[3]};
+        gen->state.philox.ctr[0],
+        gen->state.philox.ctr[1],
+        gen->state.philox.ctr[2],
+        gen->state.philox.ctr[3],
+    };
     const size_t fresh = n - i;
     const size_t full = fresh / RAND_U64_PER_BLOCK;
     const size_t tail = fresh % RAND_U64_PER_BLOCK;
@@ -411,6 +643,27 @@ novaStatus_t generator_fill_u64(Generator_ *gen, uint64_t *out, size_t n) {
   return ok();
 }
 
+/**
+ * @brief Fill with 32-bit values, advancing the handle.
+ *
+ * @details
+ * Xoshiro emits the upper half of a 64-bit sample first where its
+ * scrambler is strongest. Philox emits blocks in lane order. GPU
+ * placements fill device memory through the native bridge. Offset
+ * advances only on success; zero demand succeeds without touching state
+ * or validating the engine.
+ *
+ * @param[in,out] gen Handle, advanced in place. Must not be nullptr.
+ * @param[out]    out Caller-owned buffer. Must not be nullptr when
+ *                    @p n is nonzero.
+ * @param[in]     n   Values to emit.
+ *
+ * @return Status with @c err set to @c novaSuccess on success,
+ *         @c novaInvalidPointer on null arguments, @c novaInvalidValue
+ *         for Xoshiro on a device, or the bridge status for GPU work.
+ *
+ * @pre @p gen is exclusively owned by the caller for the call.
+ */
 novaStatus_t generator_fill_u32(Generator_ *gen, uint32_t *out, size_t n) {
   novaStatus_t st = {};
   if (!fill_demand_ok(
@@ -427,51 +680,23 @@ novaStatus_t generator_fill_u32(Generator_ *gen, uint32_t *out, size_t n) {
                      "streams.\n",
       };
     }
-    const size_t take = n < gen->lane_count ? n : (size_t)gen->lane_count;
-    const size_t fresh = n - take;
-    if (fresh > 0U) {
-      const uint64_t blocks =
-          (fresh + (RAND_U32_PER_BLOCK - 1U)) / RAND_U32_PER_BLOCK;
-      uint32_t last_ctr[4] = {};
-      philox_ctr_add(gen->state.philox.ctr, blocks - 1U, last_ctr);
-      uint32_t last_block[4] = {};
-      philox4x32_10(last_ctr, gen->state.philox.key, last_block);
-      const uint32_t leftover = (uint32_t)((4U * blocks) - fresh);
-
-      if (take > 0U) {
-        auto staged = transfer_to(kDeviceCPU, gen->device, gen->lane_cache, out,
-                                  take * sizeof(uint32_t), false);
-        if (staged.err != novaSuccess) {
-          return staged;
-        }
-      }
-      auto launched =
-          launchRngFillU32Kernel(gen->state.philox.key, gen->state.philox.ctr,
-                                 out + take, fresh, gen->device.id);
-      if (launched.err != novaSuccess) {
-        return launched;
-      }
-      if (take > 0U) {
-        lane_cache_drop(gen, (uint32_t)take);
-      }
-      if (leftover > 0U) {
-        lane_cache_put(gen, last_block, (uint32_t)(fresh % RAND_U32_PER_BLOCK),
-                       leftover);
-      }
-      uint32_t next[4] = {};
-      philox_ctr_add(gen->state.philox.ctr, blocks, next);
-      for (size_t c = 0; c < 4; ++c) {
-        gen->state.philox.ctr[c] = next[c];
-      }
-    } else {
+    GeneratorGpuFillPlan plan = {};
+    generator_gpu_plan_u32(gen, n, &plan);
+    if (plan.take > 0U) {
       auto staged = transfer_to(kDeviceCPU, gen->device, gen->lane_cache, out,
-                                take * sizeof(uint32_t), false);
+                                plan.take * sizeof(uint32_t), false);
       if (staged.err != novaSuccess) {
         return staged;
       }
-      lane_cache_drop(gen, (uint32_t)take);
     }
-    gen->offset += n;
+    if (plan.fresh > 0U) {
+      auto launched = launchRngFillU32Kernel(
+          plan.key, plan.base_ctr, out + plan.take, plan.fresh, gen->device.id);
+      if (launched.err != novaSuccess) {
+        return launched;
+      }
+    }
+    generator_gpu_commit_u32(gen, &plan);
     return ok();
   }
   if (gen->engine == Xoshiro256) {
@@ -500,11 +725,16 @@ novaStatus_t generator_fill_u32(Generator_ *gen, uint32_t *out, size_t n) {
       out[i++] = gen->lane_cache[0];
       lane_cache_drop(gen, 1U);
     }
-    const uint32_t key[2] = {gen->state.philox.key[0],
-                             gen->state.philox.key[1]};
+    const uint32_t key[2] = {
+        gen->state.philox.key[0],
+        gen->state.philox.key[1],
+    };
     const uint32_t ctr0[4] = {
-        gen->state.philox.ctr[0], gen->state.philox.ctr[1],
-        gen->state.philox.ctr[2], gen->state.philox.ctr[3]};
+        gen->state.philox.ctr[0],
+        gen->state.philox.ctr[1],
+        gen->state.philox.ctr[2],
+        gen->state.philox.ctr[3],
+    };
     const size_t fresh = n - i;
     const size_t full = fresh / RAND_U32_PER_BLOCK;
     const size_t tail = fresh % RAND_U32_PER_BLOCK;
@@ -588,6 +818,25 @@ static inline novaStatus_t stream_at_prepare(const Generator_ *gen,
   return ok();
 }
 
+/**
+ * @brief Position a copy of a handle at a 32-bit value offset.
+ *
+ * @details
+ * Filling the copy yields exactly the values the source would emit from
+ * @p offset on, so contiguous offsets reproduce a serial fill bit for
+ * bit. Parked lanes travel: an offset inside the cached tail keeps the
+ * remaining lanes in the copy.
+ *
+ * @param[in]  gen    Source handle. Must not be nullptr and must fill
+ *                    the CPU.
+ * @param[in]  offset 32-bit values to skip.
+ * @param[out] cursor Copy positioned at @p offset. Must not be nullptr.
+ *
+ * @return Status with @c err set to @c novaSuccess on success,
+ *         @c novaInvalidPointer on null arguments,
+ *         @c novaInvalidDevice for a non-CPU handle, or
+ *         @c novaInvalidValue on offset overflow.
+ */
 novaStatus_t generator_u32_stream_at(const Generator_ *gen, size_t offset,
                                      Generator_ *cursor) {
   uint64_t end = 0;
@@ -647,6 +896,24 @@ novaStatus_t generator_u32_stream_at(const Generator_ *gen, size_t offset,
   return ok();
 }
 
+/**
+ * @brief Position a copy of a handle at a 64-bit value offset.
+ *
+ * @details
+ * Mirrors @ref generator_u32_stream_at() for 64-bit values. For Philox,
+ * only a whole parked pair can be consumed; an odd trailing lane
+ * survives and a fresh partial block parks behind it. Xoshiro ignores a
+ * single parked 32-bit half because its 64-bit fill advances whole
+ * samples.
+ *
+ * @param[in]  gen    Source handle. Must not be nullptr and must fill
+ *                    the CPU.
+ * @param[in]  offset 64-bit values to skip.
+ * @param[out] cursor Copy positioned at @p offset. Must not be nullptr.
+ *
+ * @return Status with @c err set to @c novaSuccess on success, or the
+ *         rejection status from the shared cursor preflight.
+ */
 novaStatus_t generator_u64_stream_at(const Generator_ *gen, size_t offset,
                                      Generator_ *cursor) {
   uint64_t end = 0;
@@ -695,6 +962,26 @@ novaStatus_t generator_u64_stream_at(const Generator_ *gen, size_t offset,
   return ok();
 }
 
+/**
+ * @brief Copy the engine state and offset out of a handle.
+ *
+ * @details
+ * The snapshot serializes live state plus the emitted offset: five
+ * entries for Xoshiro256 (state then offset), seven for Philox4x32
+ * (counter, key, then offset). @p n_snapshot travels both ways: pass
+ * the capacity in; on success it holds the entries written, and for an
+ * undersized buffer nothing is written and it holds the required count.
+ * Parked lanes of a mid-block fill do not travel; a restored handle
+ * resumes on the next block boundary.
+ *
+ * @param[in]     gen        Source handle. Must not be nullptr.
+ * @param[out]    snapshot   Destination for the serialized state.
+ * @param[in,out] n_snapshot Capacity in, entries written or required out.
+ *
+ * @return Status with @c err set to @c novaSuccess on success,
+ *         @c novaInvalidPointer on null arguments, or @c novaInvalidValue
+ *         when the buffer is undersized.
+ */
 novaStatus_t generator_get_state(const Generator_ *gen, uint64_t *snapshot,
                                  size_t *n_snapshot) {
   if (gen == nullptr || snapshot == nullptr || n_snapshot == nullptr) {
@@ -740,6 +1027,25 @@ novaStatus_t generator_get_state(const Generator_ *gen, uint64_t *snapshot,
   return ok();
 }
 
+/**
+ * @brief Restore the engine state and offset of a handle.
+ *
+ * @details
+ * Passing the snapshot back reproduces the stream only when the snapshot
+ * was taken at a block boundary: five entries for Xoshiro256 (state then
+ * offset), seven for Philox4x32 (counter, key, then offset). Philox
+ * counter and key entries beyond the 32-bit range are rejected instead
+ * of silently truncated. Restore drops parked lanes and resumes from the
+ * restored counter; failure leaves prior state untouched.
+ *
+ * @param[in,out] gen        Destination handle. Must not be nullptr.
+ * @param[in]     snapshot   Serialized state to restore.
+ * @param[in]     n_snapshot 5 for Xoshiro256 or 7 for Philox4x32.
+ *
+ * @return Status with @c err set to @c novaSuccess on success,
+ *         @c novaInvalidPointer on null arguments, or @c novaInvalidValue
+ *         on wrong size, out-of-range Philox entries, or all-zero state.
+ */
 novaStatus_t generator_set_state(Generator_ *gen, const uint64_t *snapshot,
                                  size_t n_snapshot) {
   if (gen == nullptr || snapshot == nullptr) {
@@ -797,6 +1103,20 @@ novaStatus_t generator_set_state(Generator_ *gen, const uint64_t *snapshot,
   return ok();
 }
 
+/**
+ * @brief Duplicate a handle including its live state.
+ *
+ * @details
+ * The copy owns the same stream position and parked lanes as @p src and
+ * advances independently afterward. Parked lane slots are copied in full
+ * so identical operation histories remain bit-for-bit reproducible.
+ *
+ * @param[in]  src Source handle. Must not be nullptr.
+ * @param[out] dst Destination handle. Must not be nullptr.
+ *
+ * @return Status with @c err set to @c novaSuccess on success or
+ *         @c novaInvalidPointer on null arguments.
+ */
 novaStatus_t generator_clone(const Generator_ *src, Generator_ *dst) {
   if (src == nullptr || dst == nullptr) {
     return (novaStatus_t){
@@ -822,6 +1142,22 @@ novaStatus_t generator_clone(const Generator_ *src, Generator_ *dst) {
   return ok();
 }
 
+/**
+ * @brief Copy the process default handle for a placement.
+ *
+ * @details
+ * The copy is a frozen snapshot: filling it advances the copy, never the
+ * underlying default. Each GPU ordinal owns a separate default, and a
+ * GPU sentinel resolves to the calling thread's current device before
+ * selecting that default.
+ *
+ * @param[in]  device Placement selecting which default to copy.
+ * @param[out] gen    Destination handle. Must not be nullptr.
+ *
+ * @return Status with @c err set to @c novaSuccess on success,
+ *         @c novaInvalidPointer when @p gen is nullptr, or a placement
+ *         error when the requested GPU sentinel cannot be resolved.
+ */
 novaStatus_t default_generator(Device_ device, Generator_ *gen) {
   if (gen == nullptr) {
     return (novaStatus_t){
@@ -846,6 +1182,24 @@ novaStatus_t default_generator(Device_ device, Generator_ *gen) {
   return ok();
 }
 
+/**
+ * @brief Take a process default for a placement and hold its mutex.
+ *
+ * @details
+ * The lease carries a pointer to the live default, so the caller draws
+ * through the full fill before releasing it. The recorded device holds
+ * the concrete GPU ordinal selected at acquisition. Nested leases on the
+ * same placement are unsupported: they deadlock with the non-recursive
+ * POSIX mutex and nest silently on the recursive Windows one.
+ *
+ * @param[in]  device Placement whose default is taken.
+ * @param[out] lease  Destination lease. Must not be nullptr.
+ *
+ * @return Status with @c err set to @c novaSuccess on success,
+ *         @c novaInvalidPointer when @p lease is nullptr,
+ *         @c novaInvalidDevice for a placement without a default, or a
+ *         placement error when a GPU sentinel cannot be resolved.
+ */
 novaStatus_t default_generator_lease(Device_ device,
                                      DefaultGeneratorLease *lease) {
   if (lease == nullptr) {
@@ -870,6 +1224,21 @@ novaStatus_t default_generator_lease(Device_ device,
   return ok();
 }
 
+/**
+ * @brief Release a lease and unlock the default it covers.
+ *
+ * @details
+ * A null @c lease->gen makes the call a no-op, which permits cleanup
+ * paths to release unconditionally. The device tag must match CPU or a
+ * valid GPU ordinal; otherwise the lease is cleared without unlocking
+ * and an error is reported.
+ *
+ * @param[in,out] lease Lease to release. Must not be nullptr.
+ *
+ * @return Status with @c err set to @c novaSuccess on success,
+ *         @c novaInvalidPointer when @p lease is nullptr, or
+ *         @c novaInvalidDevice for a malformed lease placement.
+ */
 novaStatus_t default_generator_return(DefaultGeneratorLease *lease) {
   if (lease == nullptr) {
     return (novaStatus_t){
@@ -897,6 +1266,20 @@ novaStatus_t default_generator_return(DefaultGeneratorLease *lease) {
   return ok();
 }
 
+/**
+ * @brief Seed the CPU and GPU defaults together.
+ *
+ * @details
+ * Reseeds the CPU default and every per-ordinal GPU default under all
+ * default mutexes so no concurrent default fill observes a partial
+ * reseed. State is built before locking and the call does not require
+ * a GPU to be present.
+ *
+ * @param[in] seed Seed value. Zero is valid.
+ *
+ * @return Status with @c err set to @c novaSuccess on success, or the
+ *         initialization status if a default handle could not be built.
+ */
 novaStatus_t manual_seed(uint64_t seed) {
   Generator_ next_cpu = {};
   Generator_ next_gpu[NCORE_COMPILE_TIME_MAX_GPUS] = {};
@@ -933,15 +1316,22 @@ novaStatus_t manual_seed(uint64_t seed) {
 }
 
 /**
- * @brief Validates placement and demand shared by the default fills.
+ * @brief Validate placement and demand shared by the default fills.
  *
- * @param[in] device Default to draw from.
- * @param[in] out    Destination values.
- * @param[in] n      Values to draw.
+ * @details
+ * A zero demand resolves the placement tag without probing a GPU. A live
+ * GPU demand resolves the sentinel to a concrete ordinal and checks that
+ * the ordinal is currently available.
+ *
+ * @param[in]  device          Default to draw from.
+ * @param[in]  out             Destination values.
+ * @param[in]  n               Values to draw.
+ * @param[out] resolved_device Concrete placement for the fill.
  *
  * @return @c novaSuccess when the call may proceed; otherwise the
- *         rejection status for a null destination with a live demand
- *         or for a placement without a default generator.
+ *         rejection status for a null destination with a live demand,
+ *         an unknown placement, an unresolved sentinel, or an
+ *         unavailable GPU ordinal.
  */
 static inline novaStatus_t default_fill_check(Device_ device, const void *out,
                                               size_t n,
@@ -979,6 +1369,23 @@ static inline novaStatus_t default_fill_check(Device_ device, const void *out,
   return ok();
 }
 
+/**
+ * @brief Fill @p out with 32-bit draws from the process default.
+ *
+ * @details
+ * Holds the selected default mutex across the complete fill so the
+ * shared stream advances atomically. A GPU sentinel resolves to the
+ * calling thread's current device. Zero demand succeeds before the
+ * default is leased.
+ *
+ * @param[in]  device Placement of @p out.
+ * @param[out] out    Destination values. Must not be nullptr when
+ *                    @p n is greater than zero.
+ * @param[in]  n      Values to draw.
+ *
+ * @return Status with @c err set to @c novaSuccess on success, or the
+ *         validation or fill error.
+ */
 novaStatus_t default_fill_u32(Device_ device, uint32_t *out, size_t n) {
   Device_ resolved_device = {};
   auto checked = default_fill_check(device, out, n, &resolved_device);
@@ -1001,6 +1408,22 @@ novaStatus_t default_fill_u32(Device_ device, uint32_t *out, size_t n) {
   return filled;
 }
 
+/**
+ * @brief Fill @p out with 64-bit draws from the process default.
+ *
+ * @details
+ * Holds the selected default mutex across the complete fill so the
+ * shared stream advances atomically. Zero demand succeeds before the
+ * default is leased.
+ *
+ * @param[in]  device Placement of @p out.
+ * @param[out] out    Destination values. Must not be nullptr when
+ *                    @p n is greater than zero.
+ * @param[in]  n      Values to draw.
+ *
+ * @return Status with @c err set to @c novaSuccess on success, or the
+ *         validation or fill error.
+ */
 novaStatus_t default_fill_u64(Device_ device, uint64_t *out, size_t n) {
   Device_ resolved_device = {};
   auto checked = default_fill_check(device, out, n, &resolved_device);
