@@ -155,13 +155,13 @@ caused undefined behaviour on Windows builds with mingw64/ucrt64.
 ```
 
 ```
-refactor(cmake): extract compiler flags into NovaNNBuildFlags.cmake
+refactor(cmake): extract compiler flags into BuildFlags.cmake
 
 Warning flags, debug/release flags, and compile options were
 duplicated across multiple CMakeLists.txt files. This made it
 difficult to maintain consistent flags across all targets.
 
-- Create cmake/Modules/NovaNNBuildFlags.cmake with centralized
+- Create cmake/Modules/BuildFlags.cmake with centralized
   NOVA_WARNING_FLAGS, NOVA_CXX_FLAGS, NOVA_DEBUG_FLAGS, and
   NOVA_RELEASE_FLAGS
 - Add nova_configure_build_flags(TARGET) function that applies
