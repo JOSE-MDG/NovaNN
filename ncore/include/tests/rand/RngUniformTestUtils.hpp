@@ -241,11 +241,9 @@ public:
   [[nodiscard]] Tensor &ref() noexcept { return ten_; }
 
 private:
-  /// @brief Releases the view storage before clearing its slot.
+  /// @brief Releases view resources, including META version references.
   void reset() noexcept {
-    if (ten_.storage != nullptr) {
-      (void)collect(&ten_);
-    }
+    (void)collect(&ten_);
     ten_ = Tensor{};
   }
 
