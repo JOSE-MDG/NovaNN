@@ -1,6 +1,6 @@
 #[=======================================================================[.rst:
-NovaNNCPU
----------
+CPU
+---
 
 Configure a CMake target for the CPU backend: SIMD compiler flags,
 pthreads and OpenMP.  Includes ``DetectPThreads`` and ``DetectOpenMP``
