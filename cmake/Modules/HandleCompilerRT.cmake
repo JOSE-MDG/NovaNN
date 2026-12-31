@@ -1,6 +1,6 @@
 #[=======================================================================[.rst:
-NovaNNHandleCompilerRT
-----------------------
+HandleCompilerRT
+----------------
 
 Detect the Clang compiler-rt builtins library and expose it as a CMake
 IMPORTED target.  On Windows with clang-cl, the compiler does NOT link
