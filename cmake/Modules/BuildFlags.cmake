@@ -1,6 +1,6 @@
 #[=======================================================================[.rst:
-NovaNNBuildFlags
-----------------
+BuildFlags
+----------
 
 Centralized host build flag configuration for the NovaNN project.
 Provides functions to apply compiler warnings, per-configuration
