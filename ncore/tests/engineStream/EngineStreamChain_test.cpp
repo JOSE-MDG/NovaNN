@@ -22,12 +22,11 @@
 #include <ncore/memory/ffi.hpp>
 #include <tests/common/Gpu.hpp>
 #include <tests/common/Status.hpp>
+#include <tests/gpu/HazardKernel.hpp>
 #include <tests/gpu/Stream.hpp>
 #include <tests/memory/DeviceBuffer.hpp>
 #include <tests/memory/PoolStats.hpp>
 #include <tests/tensor/TensorUtils.hpp>
-
-#include "HazardKernel.hpp"
 
 #if defined(NOVA_HAS_CUDA)
 #include <cuda_runtime_api.h>
