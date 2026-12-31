@@ -780,7 +780,7 @@ novaStatus_t launchFillForUnit(unsigned char *base, const FillLayout &layout,
  * @details
  * Validates the dtype set and layout, reads the host value pattern,
  * builds the collapsed stride-sorted layout, launches the matching
- * operation on @p stream, and advances @c ten->version_ once when the
+ * operation on @p stream, and advances @c ten->version once when the
  * launch succeeds. Launch geometry is selected through
  * @ref resolveLaunchConfig().
  *
@@ -802,7 +802,7 @@ novaStatus_t launchCudaFillKernel(Tensor *ten, data_ptr value,
   }
   auto finish = [ten](novaStatus_t status) {
     if (status.err == novaSuccess) {
-      ten->version_ += 1;
+      version_handle_bump(&ten->version);
     }
     return status;
   };

@@ -31,7 +31,7 @@ extern "C" {
  * layouts collapse and sort dimensions before choosing a direct,
  * row-vectorized, or coordinate-decoding path. Launch geometry comes
  * from @ref ncore::heuristics::kernels::resolveLaunchConfig().
- * On success, @c ten->version_ advances once before returning.
+ * On success, @c ten->version advances once before returning.
  *
  * @param[in,out] ten    Tensor in HIP device memory to fill in place.
  * @param[in]     value  Host value, read as @c ten->item_size bytes.
