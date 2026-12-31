@@ -15,7 +15,7 @@
 #include <ncore/core/status.h>
 #include <ncore/headeronly/wrappers/generator.hh>
 #include <ncore/headeronly/wrappers/tensor.hh>
-#include <ncore/native/kernels/contiguous.h>
+#include <ncore/native/kernels/layout/contiguous.h>
 #include <ncore/rand/generator.h>
 #include <ncore/tensor.h>
 
