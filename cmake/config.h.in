@@ -6,7 +6,7 @@
  * the corresponding CMake variable.  The resulting config.h is consumed by
  * C/C++ source files to conditionally enable SIMD paths and feature gates;
  * the HAS_* macros come from DetectSIMD.cmake (wired indirectly through
- * NovaNNRuntime.cmake).
+ * Runtime.cmake).
  *
  * @note This file is NOT a public header — it lives in CMAKE_BINARY_DIR
  *       and is included with a PRIVATE path.
