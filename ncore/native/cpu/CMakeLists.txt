@@ -26,14 +26,4 @@ target_include_directories(cpu_obj
 nova_configure_build_flags(cpu_obj)
 nova_configure_cpu_target(cpu_obj)
 
-# clang-cl LTO crashes in X86 instruction selection for the outlined AVX-512
-# OpenMP kernels in this target. Keep CPU objects native on that toolchain.
-if(NOVA_HAS_LTO AND WIN32 AND
-   CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND
-   CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-    set_target_properties(cpu_obj PROPERTIES
-        INTERPROCEDURAL_OPTIMIZATION OFF
-    )
-endif()
-
 add_dependencies(cpu_obj nova::codegen)
