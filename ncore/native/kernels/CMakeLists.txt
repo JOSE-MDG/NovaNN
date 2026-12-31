@@ -36,3 +36,11 @@ endif()
 if(NOVA_HAS_HIP)
     nova_configure_hip_target(kernels_obj)
 endif()
+
+if(NOVA_HAS_CUDA AND NOVA_HAS_CUDNN)
+    nova_configure_cudnn_target(kernels_obj)
+endif()
+
+if(NOVA_HAS_HIP AND NOVA_HAS_MIOPEN)
+    nova_configure_miopen_target(kernels_obj)
+endif()
