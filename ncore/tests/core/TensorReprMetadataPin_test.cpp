@@ -159,8 +159,11 @@ TEST(TensorReprMetadataPin, DebugGpuMetadata) {
       create_tensor(dims, kBFloat16, kDeviceGPU, /*requires_grad=*/false,
                     /*pin_memory=*/false, /*ndims=*/2, &st);
   ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
+  version_handle_bump(&ten.version);
+  const uint32_t versionBefore = version_handle_load(&ten.version);
 
   const std::string out = renderRepr(&ten, /*debug=*/true);
+  EXPECT_EQ(version_handle_load(&ten.version), versionBefore);
 
   EXPECT_EQ(collect(&ten).err, novaSuccess);
 
