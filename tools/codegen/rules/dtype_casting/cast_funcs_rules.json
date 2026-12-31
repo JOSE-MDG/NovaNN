@@ -9,7 +9,6 @@
             "name": "tfp4e2m1_to_fp8e4m3",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp4e2m1_to_fp8e4m3",
               "funcs": [
                 {
@@ -24,7 +23,6 @@
             "name": "tfp4e2m1_to_fp8e5m2",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp4e2m1_to_fp8e5m2",
               "funcs": [
                 {
@@ -39,7 +37,6 @@
             "name": "tfp4e2m1_to_fp16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp4e2m1_to_fp16",
               "funcs": [
                 {
@@ -54,7 +51,6 @@
             "name": "tfp4e2m1_to_bf16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp4e2m1_to_bf16",
               "funcs": [
                 {
@@ -69,7 +65,6 @@
             "name": "tfp4e2m1_to_f32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp4e2m1_to_f32",
               "funcs": [
                 {
@@ -84,7 +79,6 @@
             "name": "tfp4e2m1_to_f64",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp4e2m1_to_f64",
               "funcs": [
                 {
@@ -99,7 +93,6 @@
             "name": "tfp8e4m3_to_fp4e2m1",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e4m3_to_fp4e2m1",
               "funcs": [
                 {
@@ -114,7 +107,6 @@
             "name": "tfp8e4m3_to_fp8e5m2",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e4m3_to_fp8e5m2",
               "funcs": [
                 {
@@ -129,7 +121,6 @@
             "name": "tfp8e4m3_to_fp16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e4m3_to_fp16",
               "funcs": [
                 {
@@ -144,7 +135,6 @@
             "name": "tfp8e4m3_to_bf16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e4m3_to_bf16",
               "funcs": [
                 {
@@ -159,7 +149,6 @@
             "name": "tfp8e4m3_to_f32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e4m3_to_f32",
               "funcs": [
                 {
@@ -174,7 +163,6 @@
             "name": "tfp8e4m3_to_f64",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e4m3_to_f64",
               "funcs": [
                 {
@@ -189,7 +177,6 @@
             "name": "tfp8e5m2_to_fp4e2m1",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e5m2_to_fp4e2m1",
               "funcs": [
                 {
@@ -204,7 +191,6 @@
             "name": "tfp8e5m2_to_fp8e4m3",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e5m2_to_fp8e4m3",
               "funcs": [
                 {
@@ -219,7 +205,6 @@
             "name": "tfp8e5m2_to_fp16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e5m2_to_fp16",
               "funcs": [
                 {
@@ -234,7 +219,6 @@
             "name": "tfp8e5m2_to_bf16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e5m2_to_bf16",
               "funcs": [
                 {
@@ -249,7 +233,6 @@
             "name": "tfp8e5m2_to_f32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e5m2_to_f32",
               "funcs": [
                 {
@@ -264,7 +247,6 @@
             "name": "tfp8e5m2_to_f64",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e5m2_to_f64",
               "funcs": [
                 {
@@ -279,7 +261,6 @@
             "name": "tfp16_to_fp4e2m1",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp16_to_fp4e2m1",
               "funcs": [
                 {
@@ -294,7 +275,6 @@
             "name": "tfp16_to_fp8e4m3",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp16_to_fp8e4m3",
               "funcs": [
                 {
@@ -309,7 +289,6 @@
             "name": "tfp16_to_fp8e5m2",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp16_to_fp8e5m2",
               "funcs": [
                 {
@@ -324,7 +303,6 @@
             "name": "tfp16_to_f32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tfp16_to_f32",
               "funcs": [
                 {
@@ -332,7 +310,7 @@
                   "idx": 0
                 },
                 {
-                  "name": "tfp16_to_f32_avx_avx2_fp16c",
+                  "name": "tfp16_to_f32_avx_f16c",
                   "idx": 1
                 },
                 {
@@ -347,7 +325,6 @@
             "name": "tfp16_to_f64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tfp16_to_f64",
               "funcs": [
                 {
@@ -355,7 +332,7 @@
                   "idx": 0
                 },
                 {
-                  "name": "tfp16_to_f64_avx_avx2_fp16c",
+                  "name": "tfp16_to_f64_avx_f16c",
                   "idx": 1
                 },
                 {
@@ -370,7 +347,6 @@
             "name": "tfp16_to_bf16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tfp16_to_bf16",
               "funcs": [
                 {
@@ -389,7 +365,6 @@
             "name": "tf32_to_fp4e2m1",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tf32_to_fp4e2m1",
               "funcs": [
                 {
@@ -404,7 +379,6 @@
             "name": "tf32_to_fp8e4m3",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tf32_to_fp8e4m3",
               "funcs": [
                 {
@@ -419,7 +393,6 @@
             "name": "tf32_to_fp8e5m2",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tf32_to_fp8e5m2",
               "funcs": [
                 {
@@ -434,7 +407,6 @@
             "name": "tf32_to_fp16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf32_to_fp16",
               "funcs": [
                 {
@@ -442,7 +414,7 @@
                   "idx": 0
                 },
                 {
-                  "name": "tf32_to_fp16_avx_avx2_f16c",
+                  "name": "tf32_to_fp16_avx_f16c",
                   "idx": 1
                 },
                 {
@@ -457,7 +429,6 @@
             "name": "tf32_to_f64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf32_to_f64",
               "funcs": [
                 {
@@ -484,7 +455,6 @@
             "name": "tf32_to_bf16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf32_to_bf16",
               "funcs": [
                 {
@@ -503,7 +473,6 @@
             "name": "tbf16_to_fp4e2m1",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tbf16_to_fp4e2m1",
               "funcs": [
                 {
@@ -518,7 +487,6 @@
             "name": "tbf16_to_fp8e4m3",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tbf16_to_fp8e4m3",
               "funcs": [
                 {
@@ -533,7 +501,6 @@
             "name": "tbf16_to_fp8e5m2",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tbf16_to_fp8e5m2",
               "funcs": [
                 {
@@ -548,7 +515,6 @@
             "name": "tbf16_to_fp16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tbf16_to_fp16",
               "funcs": [
                 {
@@ -567,7 +533,6 @@
             "name": "tbf16_to_f32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tbf16_to_f32",
               "funcs": [
                 {
@@ -586,7 +551,6 @@
             "name": "tbf16_to_f64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tbf16_to_f64",
               "funcs": [
                 {
@@ -605,7 +569,6 @@
             "name": "tf64_to_fp4e2m1",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tf64_to_fp4e2m1",
               "funcs": [
                 {
@@ -620,7 +583,6 @@
             "name": "tf64_to_fp8e4m3",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tf64_to_fp8e4m3",
               "funcs": [
                 {
@@ -635,7 +597,6 @@
             "name": "tf64_to_fp8e5m2",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tf64_to_fp8e5m2",
               "funcs": [
                 {
@@ -650,7 +611,6 @@
             "name": "tf64_to_fp16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf64_to_fp16",
               "funcs": [
                 {
@@ -669,7 +629,6 @@
             "name": "tf64_to_f32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf64_to_f32",
               "funcs": [
                 {
@@ -696,7 +655,6 @@
             "name": "tf64_to_bf16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf64_to_bf16",
               "funcs": [
                 {
@@ -715,7 +673,6 @@
             "name": "tf32_to_fp8e8m0",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tf32_to_fp8e8m0",
               "funcs": [
                 {
@@ -730,7 +687,6 @@
             "name": "tfp8e8m0_to_f32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e8m0_to_f32",
               "funcs": [
                 {
@@ -747,7 +703,6 @@
             "name": "tfp4e2m1_to_s8",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp4e2m1_to_s8",
               "funcs": [
                 {
@@ -762,7 +717,6 @@
             "name": "tfp4e2m1_to_s16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp4e2m1_to_s16",
               "funcs": [
                 {
@@ -777,7 +731,6 @@
             "name": "tfp4e2m1_to_s32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp4e2m1_to_s32",
               "funcs": [
                 {
@@ -792,7 +745,6 @@
             "name": "tfp4e2m1_to_s64",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp4e2m1_to_s64",
               "funcs": [
                 {
@@ -807,7 +759,6 @@
             "name": "tfp8e4m3_to_s8",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e4m3_to_s8",
               "funcs": [
                 {
@@ -822,7 +773,6 @@
             "name": "tfp8e4m3_to_s16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e4m3_to_s16",
               "funcs": [
                 {
@@ -837,7 +787,6 @@
             "name": "tfp8e4m3_to_s32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e4m3_to_s32",
               "funcs": [
                 {
@@ -852,7 +801,6 @@
             "name": "tfp8e4m3_to_s64",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e4m3_to_s64",
               "funcs": [
                 {
@@ -867,7 +815,6 @@
             "name": "tfp8e5m2_to_s8",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e5m2_to_s8",
               "funcs": [
                 {
@@ -882,7 +829,6 @@
             "name": "tfp8e5m2_to_s16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e5m2_to_s16",
               "funcs": [
                 {
@@ -897,7 +843,6 @@
             "name": "tfp8e5m2_to_s32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e5m2_to_s32",
               "funcs": [
                 {
@@ -912,7 +857,6 @@
             "name": "tfp8e5m2_to_s64",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e5m2_to_s64",
               "funcs": [
                 {
@@ -927,7 +871,6 @@
             "name": "tfp16_to_s8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tfp16_to_s8",
               "funcs": [
                 {
@@ -946,7 +889,6 @@
             "name": "tfp16_to_s16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp16_to_s16",
               "funcs": [
                 {
@@ -961,7 +903,6 @@
             "name": "tfp16_to_s32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tfp16_to_s32",
               "funcs": [
                 {
@@ -980,7 +921,6 @@
             "name": "tfp16_to_s64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tfp16_to_s64",
               "funcs": [
                 {
@@ -999,7 +939,6 @@
             "name": "tf32_to_s8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf32_to_s8",
               "funcs": [
                 {
@@ -1022,7 +961,6 @@
             "name": "tf32_to_s16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tf32_to_s16",
               "funcs": [
                 {
@@ -1037,7 +975,6 @@
             "name": "tf32_to_s32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf32_to_s32",
               "funcs": [
                 {
@@ -1064,7 +1001,6 @@
             "name": "tf32_to_s64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf32_to_s64",
               "funcs": [
                 {
@@ -1083,7 +1019,6 @@
             "name": "tbf16_to_s8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tbf16_to_s8",
               "funcs": [
                 {
@@ -1102,7 +1037,6 @@
             "name": "tbf16_to_s16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tbf16_to_s16",
               "funcs": [
                 {
@@ -1117,7 +1051,6 @@
             "name": "tbf16_to_s32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tbf16_to_s32",
               "funcs": [
                 {
@@ -1136,7 +1069,6 @@
             "name": "tbf16_to_s64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tbf16_to_s64",
               "funcs": [
                 {
@@ -1155,7 +1087,6 @@
             "name": "tf64_to_s8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf64_to_s8",
               "funcs": [
                 {
@@ -1174,7 +1105,6 @@
             "name": "tf64_to_s16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tf64_to_s16",
               "funcs": [
                 {
@@ -1189,7 +1119,6 @@
             "name": "tf64_to_s32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf64_to_s32",
               "funcs": [
                 {
@@ -1216,7 +1145,6 @@
             "name": "tf64_to_s64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf64_to_s64",
               "funcs": [
                 {
@@ -1237,7 +1165,6 @@
             "name": "tfp4e2m1_to_u8",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp4e2m1_to_u8",
               "funcs": [
                 {
@@ -1252,7 +1179,6 @@
             "name": "tfp4e2m1_to_u16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp4e2m1_to_u16",
               "funcs": [
                 {
@@ -1267,7 +1193,6 @@
             "name": "tfp4e2m1_to_u32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp4e2m1_to_u32",
               "funcs": [
                 {
@@ -1282,7 +1207,6 @@
             "name": "tfp4e2m1_to_u64",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp4e2m1_to_u64",
               "funcs": [
                 {
@@ -1297,7 +1221,6 @@
             "name": "tfp8e4m3_to_u8",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e4m3_to_u8",
               "funcs": [
                 {
@@ -1312,7 +1235,6 @@
             "name": "tfp8e4m3_to_u16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e4m3_to_u16",
               "funcs": [
                 {
@@ -1327,7 +1249,6 @@
             "name": "tfp8e4m3_to_u32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e4m3_to_u32",
               "funcs": [
                 {
@@ -1342,7 +1263,6 @@
             "name": "tfp8e4m3_to_u64",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e4m3_to_u64",
               "funcs": [
                 {
@@ -1357,7 +1277,6 @@
             "name": "tfp8e5m2_to_u8",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e5m2_to_u8",
               "funcs": [
                 {
@@ -1372,7 +1291,6 @@
             "name": "tfp8e5m2_to_u16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e5m2_to_u16",
               "funcs": [
                 {
@@ -1387,7 +1305,6 @@
             "name": "tfp8e5m2_to_u32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e5m2_to_u32",
               "funcs": [
                 {
@@ -1402,7 +1319,6 @@
             "name": "tfp8e5m2_to_u64",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp8e5m2_to_u64",
               "funcs": [
                 {
@@ -1417,7 +1333,6 @@
             "name": "tfp16_to_u8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tfp16_to_u8",
               "funcs": [
                 {
@@ -1436,7 +1351,6 @@
             "name": "tfp16_to_u16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tfp16_to_u16",
               "funcs": [
                 {
@@ -1451,7 +1365,6 @@
             "name": "tfp16_to_u32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tfp16_to_u32",
               "funcs": [
                 {
@@ -1470,7 +1383,6 @@
             "name": "tfp16_to_u64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tfp16_to_u64",
               "funcs": [
                 {
@@ -1489,7 +1401,6 @@
             "name": "tf32_to_u8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf32_to_u8",
               "funcs": [
                 {
@@ -1512,7 +1423,6 @@
             "name": "tf32_to_u16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tf32_to_u16",
               "funcs": [
                 {
@@ -1527,7 +1437,6 @@
             "name": "tf32_to_u32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf32_to_u32",
               "funcs": [
                 {
@@ -1546,7 +1455,6 @@
             "name": "tf32_to_u64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf32_to_u64",
               "funcs": [
                 {
@@ -1565,7 +1473,6 @@
             "name": "tbf16_to_u8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tbf16_to_u8",
               "funcs": [
                 {
@@ -1584,7 +1491,6 @@
             "name": "tbf16_to_u16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tbf16_to_u16",
               "funcs": [
                 {
@@ -1599,7 +1505,6 @@
             "name": "tbf16_to_u32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tbf16_to_u32",
               "funcs": [
                 {
@@ -1618,7 +1523,6 @@
             "name": "tbf16_to_u64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tbf16_to_u64",
               "funcs": [
                 {
@@ -1637,7 +1541,6 @@
             "name": "tf64_to_u8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf64_to_u8",
               "funcs": [
                 {
@@ -1656,7 +1559,6 @@
             "name": "tf64_to_u16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tf64_to_u16",
               "funcs": [
                 {
@@ -1671,7 +1573,6 @@
             "name": "tf64_to_u32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf64_to_u32",
               "funcs": [
                 {
@@ -1690,7 +1591,6 @@
             "name": "tf64_to_u64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tf64_to_u64",
               "funcs": [
                 {
@@ -1711,7 +1611,6 @@
             "name": "ts8_to_fp4e2m1",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts8_to_fp4e2m1",
               "funcs": [
                 {
@@ -1726,7 +1625,6 @@
             "name": "ts8_to_fp8e4m3",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts8_to_fp8e4m3",
               "funcs": [
                 {
@@ -1741,7 +1639,6 @@
             "name": "ts8_to_fp8e5m2",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts8_to_fp8e5m2",
               "funcs": [
                 {
@@ -1756,7 +1653,6 @@
             "name": "ts8_to_fp16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts8_to_fp16",
               "funcs": [
                 {
@@ -1775,7 +1671,6 @@
             "name": "ts8_to_bf16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts8_to_bf16",
               "funcs": [
                 {
@@ -1794,7 +1689,6 @@
             "name": "ts8_to_f32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts8_to_f32",
               "funcs": [
                 {
@@ -1817,7 +1711,6 @@
             "name": "ts8_to_f64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts8_to_f64",
               "funcs": [
                 {
@@ -1836,7 +1729,6 @@
             "name": "ts16_to_fp4e2m1",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts16_to_fp4e2m1",
               "funcs": [
                 {
@@ -1851,7 +1743,6 @@
             "name": "ts16_to_fp8e4m3",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts16_to_fp8e4m3",
               "funcs": [
                 {
@@ -1866,7 +1757,6 @@
             "name": "ts16_to_fp8e5m2",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts16_to_fp8e5m2",
               "funcs": [
                 {
@@ -1881,7 +1771,6 @@
             "name": "ts16_to_fp16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts16_to_fp16",
               "funcs": [
                 {
@@ -1896,7 +1785,6 @@
             "name": "ts16_to_bf16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts16_to_bf16",
               "funcs": [
                 {
@@ -1911,7 +1799,6 @@
             "name": "ts16_to_f32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts16_to_f32",
               "funcs": [
                 {
@@ -1926,7 +1813,6 @@
             "name": "ts16_to_f64",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts16_to_f64",
               "funcs": [
                 {
@@ -1941,7 +1827,6 @@
             "name": "ts32_to_fp4e2m1",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts32_to_fp4e2m1",
               "funcs": [
                 {
@@ -1956,7 +1841,6 @@
             "name": "ts32_to_fp8e4m3",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts32_to_fp8e4m3",
               "funcs": [
                 {
@@ -1971,7 +1855,6 @@
             "name": "ts32_to_fp8e5m2",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts32_to_fp8e5m2",
               "funcs": [
                 {
@@ -1986,7 +1869,6 @@
             "name": "ts32_to_fp16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts32_to_fp16",
               "funcs": [
                 {
@@ -2005,7 +1887,6 @@
             "name": "ts32_to_bf16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts32_to_bf16",
               "funcs": [
                 {
@@ -2024,7 +1905,6 @@
             "name": "ts32_to_f32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts32_to_f32",
               "funcs": [
                 {
@@ -2051,7 +1931,6 @@
             "name": "ts32_to_f64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts32_to_f64",
               "funcs": [
                 {
@@ -2078,7 +1957,6 @@
             "name": "ts64_to_fp4e2m1",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts64_to_fp4e2m1",
               "funcs": [
                 {
@@ -2093,7 +1971,6 @@
             "name": "ts64_to_fp8e4m3",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts64_to_fp8e4m3",
               "funcs": [
                 {
@@ -2108,7 +1985,6 @@
             "name": "ts64_to_fp8e5m2",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts64_to_fp8e5m2",
               "funcs": [
                 {
@@ -2123,7 +1999,6 @@
             "name": "ts64_to_fp16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts64_to_fp16",
               "funcs": [
                 {
@@ -2142,7 +2017,6 @@
             "name": "ts64_to_bf16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts64_to_bf16",
               "funcs": [
                 {
@@ -2161,7 +2035,6 @@
             "name": "ts64_to_f32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts64_to_f32",
               "funcs": [
                 {
@@ -2180,7 +2053,6 @@
             "name": "ts64_to_f64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts64_to_f64",
               "funcs": [
                 {
@@ -2201,7 +2073,6 @@
             "name": "ts8_to_s16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts8_to_s16",
               "funcs": [
                 {
@@ -2216,7 +2087,6 @@
             "name": "ts8_to_s32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts8_to_s32",
               "funcs": [
                 {
@@ -2243,7 +2113,6 @@
             "name": "ts8_to_s64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts8_to_s64",
               "funcs": [
                 {
@@ -2270,7 +2139,6 @@
             "name": "ts16_to_s8",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts16_to_s8",
               "funcs": [
                 {
@@ -2285,7 +2153,6 @@
             "name": "ts16_to_s32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts16_to_s32",
               "funcs": [
                 {
@@ -2300,7 +2167,6 @@
             "name": "ts16_to_s64",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts16_to_s64",
               "funcs": [
                 {
@@ -2315,7 +2181,6 @@
             "name": "ts32_to_s8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts32_to_s8",
               "funcs": [
                 {
@@ -2334,7 +2199,6 @@
             "name": "ts32_to_s16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts32_to_s16",
               "funcs": [
                 {
@@ -2349,7 +2213,6 @@
             "name": "ts32_to_s64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts32_to_s64",
               "funcs": [
                 {
@@ -2376,7 +2239,6 @@
             "name": "ts64_to_s8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts64_to_s8",
               "funcs": [
                 {
@@ -2395,7 +2257,6 @@
             "name": "ts64_to_s16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts64_to_s16",
               "funcs": [
                 {
@@ -2410,7 +2271,6 @@
             "name": "ts64_to_s32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts64_to_s32",
               "funcs": [
                 {
@@ -2431,7 +2291,6 @@
             "name": "ts8_to_u8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts8_to_u8",
               "funcs": [
                 {
@@ -2458,7 +2317,6 @@
             "name": "ts8_to_u16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts8_to_u16",
               "funcs": [
                 {
@@ -2473,7 +2331,6 @@
             "name": "ts8_to_u32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts8_to_u32",
               "funcs": [
                 {
@@ -2500,7 +2357,6 @@
             "name": "ts8_to_u64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts8_to_u64",
               "funcs": [
                 {
@@ -2519,7 +2375,6 @@
             "name": "ts16_to_u8",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts16_to_u8",
               "funcs": [
                 {
@@ -2534,7 +2389,6 @@
             "name": "ts16_to_u16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts16_to_u16",
               "funcs": [
                 {
@@ -2549,7 +2403,6 @@
             "name": "ts16_to_u32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts16_to_u32",
               "funcs": [
                 {
@@ -2564,7 +2417,6 @@
             "name": "ts16_to_u64",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts16_to_u64",
               "funcs": [
                 {
@@ -2579,7 +2431,6 @@
             "name": "ts32_to_u8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts32_to_u8",
               "funcs": [
                 {
@@ -2606,7 +2457,6 @@
             "name": "ts32_to_u16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts32_to_u16",
               "funcs": [
                 {
@@ -2621,7 +2471,6 @@
             "name": "ts32_to_u32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts32_to_u32",
               "funcs": [
                 {
@@ -2648,7 +2497,6 @@
             "name": "ts32_to_u64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts32_to_u64",
               "funcs": [
                 {
@@ -2675,7 +2523,6 @@
             "name": "ts64_to_u8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts64_to_u8",
               "funcs": [
                 {
@@ -2694,7 +2541,6 @@
             "name": "ts64_to_u16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_ts64_to_u16",
               "funcs": [
                 {
@@ -2709,7 +2555,6 @@
             "name": "ts64_to_u32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts64_to_u32",
               "funcs": [
                 {
@@ -2728,7 +2573,6 @@
             "name": "ts64_to_u64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_ts64_to_u64",
               "funcs": [
                 {
@@ -2757,7 +2601,6 @@
             "name": "tu8_to_fp4e2m1",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu8_to_fp4e2m1",
               "funcs": [
                 {
@@ -2772,7 +2615,6 @@
             "name": "tu8_to_fp8e4m3",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu8_to_fp8e4m3",
               "funcs": [
                 {
@@ -2787,7 +2629,6 @@
             "name": "tu8_to_fp8e5m2",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu8_to_fp8e5m2",
               "funcs": [
                 {
@@ -2802,7 +2643,6 @@
             "name": "tu8_to_fp16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu8_to_fp16",
               "funcs": [
                 {
@@ -2821,7 +2661,6 @@
             "name": "tu8_to_bf16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu8_to_bf16",
               "funcs": [
                 {
@@ -2840,7 +2679,6 @@
             "name": "tu8_to_f32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu8_to_f32",
               "funcs": [
                 {
@@ -2863,7 +2701,6 @@
             "name": "tu8_to_f64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu8_to_f64",
               "funcs": [
                 {
@@ -2882,7 +2719,6 @@
             "name": "tu16_to_fp4e2m1",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu16_to_fp4e2m1",
               "funcs": [
                 {
@@ -2897,7 +2733,6 @@
             "name": "tu16_to_fp8e4m3",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu16_to_fp8e4m3",
               "funcs": [
                 {
@@ -2912,7 +2747,6 @@
             "name": "tu16_to_fp8e5m2",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu16_to_fp8e5m2",
               "funcs": [
                 {
@@ -2927,7 +2761,6 @@
             "name": "tu16_to_fp16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu16_to_fp16",
               "funcs": [
                 {
@@ -2942,7 +2775,6 @@
             "name": "tu16_to_bf16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu16_to_bf16",
               "funcs": [
                 {
@@ -2957,7 +2789,6 @@
             "name": "tu16_to_f32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu16_to_f32",
               "funcs": [
                 {
@@ -2972,7 +2803,6 @@
             "name": "tu16_to_f64",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu16_to_f64",
               "funcs": [
                 {
@@ -2987,7 +2817,6 @@
             "name": "tu32_to_fp4e2m1",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu32_to_fp4e2m1",
               "funcs": [
                 {
@@ -3002,7 +2831,6 @@
             "name": "tu32_to_fp8e4m3",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu32_to_fp8e4m3",
               "funcs": [
                 {
@@ -3017,7 +2845,6 @@
             "name": "tu32_to_fp8e5m2",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu32_to_fp8e5m2",
               "funcs": [
                 {
@@ -3032,7 +2859,6 @@
             "name": "tu32_to_fp16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu32_to_fp16",
               "funcs": [
                 {
@@ -3051,7 +2877,6 @@
             "name": "tu32_to_bf16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu32_to_bf16",
               "funcs": [
                 {
@@ -3070,7 +2895,6 @@
             "name": "tu32_to_f32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu32_to_f32",
               "funcs": [
                 {
@@ -3089,7 +2913,6 @@
             "name": "tu32_to_f64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu32_to_f64",
               "funcs": [
                 {
@@ -3108,7 +2931,6 @@
             "name": "tu64_to_fp4e2m1",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu64_to_fp4e2m1",
               "funcs": [
                 {
@@ -3123,7 +2945,6 @@
             "name": "tu64_to_fp8e4m3",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu64_to_fp8e4m3",
               "funcs": [
                 {
@@ -3138,7 +2959,6 @@
             "name": "tu64_to_fp8e5m2",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu64_to_fp8e5m2",
               "funcs": [
                 {
@@ -3153,7 +2973,6 @@
             "name": "tu64_to_fp16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu64_to_fp16",
               "funcs": [
                 {
@@ -3172,7 +2991,6 @@
             "name": "tu64_to_bf16",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu64_to_bf16",
               "funcs": [
                 {
@@ -3191,7 +3009,6 @@
             "name": "tu64_to_f32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu64_to_f32",
               "funcs": [
                 {
@@ -3210,7 +3027,6 @@
             "name": "tu64_to_f64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu64_to_f64",
               "funcs": [
                 {
@@ -3231,7 +3047,6 @@
             "name": "tu8_to_s8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu8_to_s8",
               "funcs": [
                 {
@@ -3258,7 +3073,6 @@
             "name": "tu8_to_s16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu8_to_s16",
               "funcs": [
                 {
@@ -3273,7 +3087,6 @@
             "name": "tu8_to_s32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu8_to_s32",
               "funcs": [
                 {
@@ -3300,7 +3113,6 @@
             "name": "tu8_to_s64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu8_to_s64",
               "funcs": [
                 {
@@ -3327,7 +3139,6 @@
             "name": "tu16_to_s8",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu16_to_s8",
               "funcs": [
                 {
@@ -3342,7 +3153,6 @@
             "name": "tu16_to_s16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu16_to_s16",
               "funcs": [
                 {
@@ -3357,7 +3167,6 @@
             "name": "tu16_to_s32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu16_to_s32",
               "funcs": [
                 {
@@ -3372,7 +3181,6 @@
             "name": "tu16_to_s64",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu16_to_s64",
               "funcs": [
                 {
@@ -3387,7 +3195,6 @@
             "name": "tu32_to_s8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu32_to_s8",
               "funcs": [
                 {
@@ -3406,7 +3213,6 @@
             "name": "tu32_to_s16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu32_to_s16",
               "funcs": [
                 {
@@ -3421,7 +3227,6 @@
             "name": "tu32_to_s32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu32_to_s32",
               "funcs": [
                 {
@@ -3448,7 +3253,6 @@
             "name": "tu32_to_s64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu32_to_s64",
               "funcs": [
                 {
@@ -3475,7 +3279,6 @@
             "name": "tu64_to_s8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu64_to_s8",
               "funcs": [
                 {
@@ -3494,7 +3297,6 @@
             "name": "tu64_to_s16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu64_to_s16",
               "funcs": [
                 {
@@ -3509,7 +3311,6 @@
             "name": "tu64_to_s32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu64_to_s32",
               "funcs": [
                 {
@@ -3528,7 +3329,6 @@
             "name": "tu64_to_s64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu64_to_s64",
               "funcs": [
                 {
@@ -3557,7 +3357,6 @@
             "name": "tu8_to_u16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu8_to_u16",
               "funcs": [
                 {
@@ -3572,7 +3371,6 @@
             "name": "tu8_to_u32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu8_to_u32",
               "funcs": [
                 {
@@ -3595,7 +3393,6 @@
             "name": "tu8_to_u64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu8_to_u64",
               "funcs": [
                 {
@@ -3622,7 +3419,6 @@
             "name": "tu16_to_u8",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu16_to_u8",
               "funcs": [
                 {
@@ -3637,7 +3433,6 @@
             "name": "tu16_to_u32",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu16_to_u32",
               "funcs": [
                 {
@@ -3652,7 +3447,6 @@
             "name": "tu16_to_u64",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu16_to_u64",
               "funcs": [
                 {
@@ -3667,7 +3461,6 @@
             "name": "tu32_to_u8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu32_to_u8",
               "funcs": [
                 {
@@ -3686,7 +3479,6 @@
             "name": "tu32_to_u16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu32_to_u16",
               "funcs": [
                 {
@@ -3701,7 +3493,6 @@
             "name": "tu32_to_u64",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu32_to_u64",
               "funcs": [
                 {
@@ -3728,7 +3519,6 @@
             "name": "tu64_to_u8",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu64_to_u8",
               "funcs": [
                 {
@@ -3747,7 +3537,6 @@
             "name": "tu64_to_u16",
             "scalar_only": true,
             "lookup_table": {
-              "guard_required": false,
               "name": "lookup_tu64_to_u16",
               "funcs": [
                 {
@@ -3762,7 +3551,6 @@
             "name": "tu64_to_u32",
             "scalar_only": false,
             "lookup_table": {
-              "guard_required": true,
               "name": "lookup_tu64_to_u32",
               "funcs": [
                 {
