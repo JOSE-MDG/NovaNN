@@ -484,7 +484,7 @@ flowchart TB
 | **GPU Backends** | `-DUSE_CUDA=ON` or `-DUSE_HIP=ON` (Linux only, mutually exclusive) |
 | **Vendor Backends** | `-DUSE_DNNL=ON`, `-DUSE_CUDNN=ON`, `-DUSE_MIOPEN=ON` (all default OFF) |
 | **SIMD** | Runtime detection: SSE4.2, AVX/AVX2, FMA3, F16C, VNNI, AVX-512F/BW/DQ/VL/FP16/BF16, AVX10.1/2, AMX capability flags; kernels use the ISA tiers they implement with scalar fallback |
-| **Optimizations** | LTO enabled by default (`USE_LTO=ON`; HIP preset disables it), hardening linker flags, optional ccache (`USE_CCACHE=ON`) |
+| **Optimizations** | LTO enabled by default (`USE_LTO=ON`; HIP preset disables it and clang-cl CPU objects opt out), hardening linker flags, optional ccache (`USE_CCACHE=ON`) |
 | **Sanitizers** | ASan/UBSan (Linux): `-DUSE_ASAN=ON`, `-DUSE_UBSAN=ON` |
 | **Tests** | GoogleTest + CTest (C/C++); pytest for legacy v4 Python |
 
@@ -497,7 +497,7 @@ flowchart TB
 | `USE_DNNL` | `OFF` | Enables oneDNN CPU rung, vcpkg `onednn` feature. |
 | `USE_CUDNN` | `OFF` | Requires `USE_CUDA`; enables vcpkg `cudnn` feature and cuDNN rung. |
 | `USE_MIOPEN` | `OFF` | Requires `USE_HIP`; finds MIOpen from ROCm (`ROCM_PATH`/`/opt/rocm`), not vcpkg. |
-| `USE_LTO` | `ON` | Link-time optimization; disabled by `hip` preset. |
+| `USE_LTO` | `ON` | Link-time optimization; disabled by `hip` preset, and CPU objects opt out on clang-cl. |
 | `USE_CCACHE` | `ON` | Uses ccache as launcher when installed; optional. |
 | `USE_ASAN` / `USE_UBSAN` | `OFF` | Sanitizer builds (UBSan Linux only). |
 | `NCORE_MAX_GPUS` | `16` | Compile-time GPU ordinal cap exposed as `NCORE_COMPILE_TIME_MAX_GPUS`. |
