@@ -2,7 +2,7 @@
 
 Derives the dispatch rules (lookup tables, variant indices) needed
 to generate the header-only cast.h file. The output JSON contains only dispatch
-information: function names, lookup table references, guard requirements, and
+information: function names, lookup table references, the scalar-only flag, and
 variant order.
 """
 
@@ -108,7 +108,6 @@ def build_rules() -> dict:
             "name": cast_name,
             "scalar_only": scalar_only,
             "lookup_table": {
-                "guard_required": guard,
                 "name": lookup,
                 "funcs": variants,
             },
