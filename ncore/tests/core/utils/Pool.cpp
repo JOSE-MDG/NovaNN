@@ -3,7 +3,7 @@
  * @brief ThreadPool worker loop and task queue.
  */
 
-#include "Pool.hpp"
+#include <tests/common/Pool.hpp>
 
 tests::pool::ThreadPool::ThreadPool(unsigned int workers) {
   workers_.reserve(workers);
