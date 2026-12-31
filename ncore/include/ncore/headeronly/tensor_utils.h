@@ -405,10 +405,14 @@ static inline Tensor create_unallocated_tensor(const shape_t shape,
   tensor.storage = nullptr;
   tensor.data.data = nullptr;
   tensor.is_allocated_ = false;
-  tensor.version_ = 0;
   tensor.is_pinned_ = pin_memory;
   compute_tensor_size_(&tensor, storage_shape);
   compute_tensor_strides_(&tensor, ndims, storage_shape, tensor.item_size);
+  tensor.version = version_handle_create(status);
+  if (status->err != novaSuccess) {
+    memset(&tensor, 0, sizeof(Tensor));
+    return tensor;
+  }
 
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -421,6 +425,7 @@ static inline Tensor create_unallocated_tensor(const shape_t shape,
       // here or zeroing the tensor would leak it.
       (void)collect(tensor.grad);
       free(tensor.grad);
+      version_handle_release(&tensor.version);
       memset(&tensor, 0, sizeof(Tensor));
       return tensor;
     }
@@ -523,8 +528,12 @@ static inline Tensor create_unallocated_scalar_tensor(DType_ dtype,
   tensor.storage = nullptr;
   tensor.data.data = nullptr;
   tensor.is_allocated_ = false;
-  tensor.version_ = 0;
   tensor.is_pinned_ = pin_memory;
+  tensor.version = version_handle_create(status);
+  if (status->err != novaSuccess) {
+    memset(&tensor, 0, sizeof(Tensor));
+    return tensor;
+  }
 
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -537,6 +546,7 @@ static inline Tensor create_unallocated_scalar_tensor(DType_ dtype,
       // here or zeroing the tensor would leak it.
       (void)collect(tensor.grad);
       free(tensor.grad);
+      version_handle_release(&tensor.version);
       memset(&tensor, 0, sizeof(Tensor));
       return tensor;
     }
