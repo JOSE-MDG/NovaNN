@@ -4,8 +4,7 @@ RNG Tests
 
 GoogleTest suite for the random number generation subsystem: generator
 handle validation, deterministic host and device fills, snapshots, leases,
-stream offsets, manual seed sequencing, uniform scaling, xoshiro jumps, and
-GPU parity.
+stream offsets, manual seed sequencing, xoshiro jumps, and GPU parity.
 
 The executable is only created when ``*.cpp`` files exist, so the file
 stays valid even if the directory is emptied.
