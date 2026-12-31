@@ -64,7 +64,14 @@ novaStatus_t sum_cpu_dispatch(const TraversalSumOpParams *params) {
     const BackendTag tag = queue[(start + step) % queue_count];
     switch (tag) {
     case kDnnl:
+#ifdef NOVA_HAS_DNNL
       status = sum_dnnl_impl(params);
+#else
+      status = (novaStatus_t){
+          .err = novaStepDown,
+          .message = "The oneDNN sum is not available in this build.\n",
+      };
+#endif
       break;
     default:
       status = sum_cpu_impl(params);

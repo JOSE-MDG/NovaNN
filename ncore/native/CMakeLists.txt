@@ -17,7 +17,10 @@ set(NATIVE_SOURCES "")
 
 add_subdirectory(kernels)
 add_subdirectory(cpu)
-add_subdirectory(dnnl)
+
+if(NOVA_HAS_DNNL)
+    add_subdirectory(dnnl)
+endif()
 
 if(NOVA_HAS_CUDA)
     add_subdirectory(cuda)
