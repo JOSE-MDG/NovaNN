@@ -675,21 +675,73 @@ static inline bool sum_dtype_supported(DTypeTag dtype) {
  * ========================================================================= */
 
 /**
- * @brief Sum a contiguous f64 tensor over reduced dims.
+ * @typedef SumRunFn
+ * @brief Vector body for a range of contiguous reduction rows.
+ */
+typedef void (*SumRunFn)(const Tensor *src, Tensor *dst,
+                         const ReduceCanonicalForm *form, size_t idle_begin,
+                         size_t idle_end);
+
+/**
+ * @brief Dispatch a contiguous reduction body across idle-row ranges.
+ *
+ * @details
+ * Keeps OpenMP in baseline code and calls @p run through a function pointer,
+ * so an outlined parallel loop never contains instructions for a stronger
+ * target than the build baseline.
+ *
+ * @param[in]     run     Target-specific body for one range of idle rows.
+ * @param[in]     src     Source operand.
+ * @param[in,out] dst     Destination operand.
+ * @param[in]     form    Canonical form of the problem.
+ * @param[in,out] status  Receives the operation status.
+ */
+static inline void sum_dispatch_runs(SumRunFn run, const Tensor *src,
+                                     Tensor *dst,
+                                     const ReduceCanonicalForm *form,
+                                     novaStatus_t *status) {
+  const size_t idle_count = form->idle_size;
+#ifdef NOVA_OPENMP
+  auto threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const ReductionWork work =
+      make_reduction_work(dst, form->reduce_size, idle_count);
+  const ParallelDecision decision = decide_reduction(&work, threads);
+  if (decision.go && decision.num_threads > 1 && idle_count > 1) {
+    const size_t chunk =
+        (idle_count + decision.num_threads - 1) / decision.num_threads;
+#pragma omp parallel for num_threads(decision.num_threads) schedule(static)
+    for (size_t idle_begin = 0; idle_begin < idle_count; idle_begin += chunk) {
+      const size_t idle_end =
+          idle_begin + chunk < idle_count ? idle_begin + chunk : idle_count;
+      run(src, dst, form, idle_begin, idle_end);
+    }
+    status->err = novaSuccess;
+    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    return;
+  }
+#endif
+  run(src, dst, form, 0, idle_count);
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+}
+
+/**
+ * @brief Sum a contiguous f64 range over reduced dims.
  *
  * Requires: SSE4.2
  *
- * @param[in]      src    Source operand, dense reduced run.
- * @param[in,out]  dst    Destination operand.
- * @param[in]      form   Canonical form of the problem.
- * @param[in,out]  status Receives the operation status.
- *
- * @pre @p status must not be @c nullptr.
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
  */
-[[gnu::target("sse4.2")]] static inline void
-sum_contiguous_map_f64_sse(const Tensor *src, Tensor *dst,
-                           const ReduceCanonicalForm *form,
-                           novaStatus_t *status) {
+[[gnu::target("sse4.2")]] static void
+sum_f64_run_sse(const Tensor *src, Tensor *dst, const ReduceCanonicalForm *form,
+                size_t idle_begin, size_t idle_end) {
   const size_t step = NOVA_SIMD_F64_WITH_SSE;
   const size_t unroll_step = step * 4;
   const float64 *s = src->data.f64 + (src->offset / src->item_size);
@@ -699,18 +751,7 @@ sum_contiguous_map_f64_sse(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -744,14 +785,10 @@ sum_contiguous_map_f64_sse(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous f32 tensor over reduced dims.
- *
- * Requires: SSE4.2
+ * @brief Sum a contiguous f64 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -760,10 +797,26 @@ sum_contiguous_map_f64_sse(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("sse4.2")]] static inline void
-sum_contiguous_map_f32_sse(const Tensor *src, Tensor *dst,
-                           const ReduceCanonicalForm *form,
-                           novaStatus_t *status) {
+static inline void sum_contiguous_map_f64_sse(const Tensor *src, Tensor *dst,
+                                              const ReduceCanonicalForm *form,
+                                              novaStatus_t *status) {
+  sum_dispatch_runs(sum_f64_run_sse, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous f32 range over reduced dims.
+ *
+ * Requires: SSE4.2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("sse4.2")]] static void
+sum_f32_run_sse(const Tensor *src, Tensor *dst, const ReduceCanonicalForm *form,
+                size_t idle_begin, size_t idle_end) {
   const size_t step = NOVA_SIMD_F32_WITH_SSE;
   const size_t unroll_step = step * 4;
   const float32 *s = src->data.f32 + (src->offset / src->item_size);
@@ -773,18 +826,7 @@ sum_contiguous_map_f32_sse(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -819,14 +861,10 @@ sum_contiguous_map_f32_sse(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous f64 tensor over reduced dims.
- *
- * Requires: AVX/AVX2
+ * @brief Sum a contiguous f32 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -835,10 +873,27 @@ sum_contiguous_map_f32_sse(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx,avx2")]] static inline void
-sum_contiguous_map_f64_avx_avx2(const Tensor *src, Tensor *dst,
-                                const ReduceCanonicalForm *form,
-                                novaStatus_t *status) {
+static inline void sum_contiguous_map_f32_sse(const Tensor *src, Tensor *dst,
+                                              const ReduceCanonicalForm *form,
+                                              novaStatus_t *status) {
+  sum_dispatch_runs(sum_f32_run_sse, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous f64 range over reduced dims.
+ *
+ * Requires: AVX/AVX2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx,avx2")]] static void
+sum_f64_run_avx_avx2(const Tensor *src, Tensor *dst,
+                     const ReduceCanonicalForm *form, size_t idle_begin,
+                     size_t idle_end) {
   const size_t step = NOVA_SIMD_F64_WITH_AVX_AVX2;
   const size_t unroll_step = step * 4;
   const float64 *s = src->data.f64 + (src->offset / src->item_size);
@@ -848,18 +903,7 @@ sum_contiguous_map_f64_avx_avx2(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -895,13 +939,10 @@ sum_contiguous_map_f64_avx_avx2(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
+
 /**
- * @brief Sum a contiguous f32 tensor over reduced dims.
- *
- * Requires: AVX/AVX2
+ * @brief Sum a contiguous f64 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -910,10 +951,28 @@ sum_contiguous_map_f64_avx_avx2(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx,avx2")]] static inline void
-sum_contiguous_map_f32_avx_avx2(const Tensor *src, Tensor *dst,
+static inline void
+sum_contiguous_map_f64_avx_avx2(const Tensor *src, Tensor *dst,
                                 const ReduceCanonicalForm *form,
                                 novaStatus_t *status) {
+  sum_dispatch_runs(sum_f64_run_avx_avx2, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous f32 range over reduced dims.
+ *
+ * Requires: AVX/AVX2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx,avx2")]] static void
+sum_f32_run_avx_avx2(const Tensor *src, Tensor *dst,
+                     const ReduceCanonicalForm *form, size_t idle_begin,
+                     size_t idle_end) {
   const size_t step = NOVA_SIMD_F32_WITH_AVX_AVX2;
   const size_t unroll_step = step * 4;
   const float32 *s = src->data.f32 + (src->offset / src->item_size);
@@ -923,18 +982,7 @@ sum_contiguous_map_f32_avx_avx2(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -971,14 +1019,10 @@ sum_contiguous_map_f32_avx_avx2(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous f64 tensor over reduced dims.
- *
- * Requires: AVX512F
+ * @brief Sum a contiguous f32 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -987,10 +1031,28 @@ sum_contiguous_map_f32_avx_avx2(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx512f")]] static inline void
-sum_contiguous_map_f64_avx512(const Tensor *src, Tensor *dst,
-                              const ReduceCanonicalForm *form,
-                              novaStatus_t *status) {
+static inline void
+sum_contiguous_map_f32_avx_avx2(const Tensor *src, Tensor *dst,
+                                const ReduceCanonicalForm *form,
+                                novaStatus_t *status) {
+  sum_dispatch_runs(sum_f32_run_avx_avx2, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous f64 range over reduced dims.
+ *
+ * Requires: AVX512F
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx512f")]] static void
+sum_f64_run_avx512(const Tensor *src, Tensor *dst,
+                   const ReduceCanonicalForm *form, size_t idle_begin,
+                   size_t idle_end) {
   const size_t step = NOVA_SIMD_F64_WITH_AVX512F;
   const size_t unroll_step = step * 8;
   const float64 *s = src->data.f64 + (src->offset / src->item_size);
@@ -1000,18 +1062,7 @@ sum_contiguous_map_f64_avx512(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -1054,13 +1105,10 @@ sum_contiguous_map_f64_avx512(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
+
 /**
- * @brief Sum a contiguous f32 tensor over reduced dims.
- *
- * Requires: AVX512F
+ * @brief Sum a contiguous f64 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -1069,10 +1117,28 @@ sum_contiguous_map_f64_avx512(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx512f")]] static inline void
-sum_contiguous_map_f32_avx512(const Tensor *src, Tensor *dst,
+static inline void
+sum_contiguous_map_f64_avx512(const Tensor *src, Tensor *dst,
                               const ReduceCanonicalForm *form,
                               novaStatus_t *status) {
+  sum_dispatch_runs(sum_f64_run_avx512, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous f32 range over reduced dims.
+ *
+ * Requires: AVX512F
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx512f")]] static void
+sum_f32_run_avx512(const Tensor *src, Tensor *dst,
+                   const ReduceCanonicalForm *form, size_t idle_begin,
+                   size_t idle_end) {
   const size_t step = NOVA_SIMD_F32_WITH_AVX512F;
   const size_t unroll_step = step * 8;
   const float32 *s = src->data.f32 + (src->offset / src->item_size);
@@ -1082,18 +1148,7 @@ sum_contiguous_map_f32_avx512(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -1136,13 +1191,10 @@ sum_contiguous_map_f32_avx512(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
+
 /**
- * @brief Sum a contiguous fp16 tensor over reduced dims.
- *
- * Requires: AVX512F,  AVX512DQ
+ * @brief Sum a contiguous f32 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -1151,10 +1203,28 @@ sum_contiguous_map_f32_avx512(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx512f,avx512dq")]] static inline void
-sum_contiguous_map_fp16_avx512(const Tensor *src, Tensor *dst,
-                               const ReduceCanonicalForm *form,
-                               novaStatus_t *status) {
+static inline void
+sum_contiguous_map_f32_avx512(const Tensor *src, Tensor *dst,
+                              const ReduceCanonicalForm *form,
+                              novaStatus_t *status) {
+  sum_dispatch_runs(sum_f32_run_avx512, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous fp16 range over reduced dims.
+ *
+ * Requires: AVX512F,  AVX512DQ
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx512f,avx512dq")]] static void
+sum_fp16_run_avx512(const Tensor *src, Tensor *dst,
+                    const ReduceCanonicalForm *form, size_t idle_begin,
+                    size_t idle_end) {
   const size_t step = NOVA_SIMD_FP16_WITH_AVX512F;
   const size_t unroll_step = step * 8;
   const float16 *s = src->data.half + (src->offset / src->item_size);
@@ -1164,18 +1234,7 @@ sum_contiguous_map_fp16_avx512(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -1255,14 +1314,10 @@ sum_contiguous_map_fp16_avx512(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = fp16_from_float(total);
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous bf16 tensor over reduced dims.
- *
- * Requires: AVX10.2, AVX512F, AVX512DQ, AVX512BF16
+ * @brief Sum a contiguous fp16 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -1271,10 +1326,28 @@ sum_contiguous_map_fp16_avx512(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx10.2,avx512f,avx512dq,avx512bf16")]] static inline void
-sum_contiguous_map_bf16_avx10_2(const Tensor *src, Tensor *dst,
-                                const ReduceCanonicalForm *form,
-                                novaStatus_t *status) {
+static inline void
+sum_contiguous_map_fp16_avx512(const Tensor *src, Tensor *dst,
+                               const ReduceCanonicalForm *form,
+                               novaStatus_t *status) {
+  sum_dispatch_runs(sum_fp16_run_avx512, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous bf16 range over reduced dims.
+ *
+ * Requires: AVX10.2, AVX512F, AVX512DQ, AVX512BF16
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx10.2,avx512f,avx512dq,avx512bf16")]] static void
+sum_bf16_run_avx10_2(const Tensor *src, Tensor *dst,
+                     const ReduceCanonicalForm *form, size_t idle_begin,
+                     size_t idle_end) {
   const size_t step = NOVA_SIMD_BF16_WITH_AVX512F;
   const size_t unroll_step = step * 8;
   const bfloat16 *s = src->data.bf16 + (src->offset / src->item_size);
@@ -1284,18 +1357,7 @@ sum_contiguous_map_bf16_avx10_2(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -1435,14 +1497,10 @@ sum_contiguous_map_bf16_avx10_2(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = bf16_from_float(total);
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous s8 tensor over reduced dims.
- *
- * Requires: SSE4.2
+ * @brief Sum a contiguous bf16 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -1451,10 +1509,27 @@ sum_contiguous_map_bf16_avx10_2(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("sse4.2")]] static inline void
-sum_contiguous_map_s8_sse(const Tensor *src, Tensor *dst,
-                          const ReduceCanonicalForm *form,
-                          novaStatus_t *status) {
+static inline void
+sum_contiguous_map_bf16_avx10_2(const Tensor *src, Tensor *dst,
+                                const ReduceCanonicalForm *form,
+                                novaStatus_t *status) {
+  sum_dispatch_runs(sum_bf16_run_avx10_2, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous s8 range over reduced dims.
+ *
+ * Requires: SSE4.2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("sse4.2")]] static void
+sum_s8_run_sse(const Tensor *src, Tensor *dst, const ReduceCanonicalForm *form,
+               size_t idle_begin, size_t idle_end) {
   const size_t step = NOVA_SIMD_S8_WITH_SSE;
   const size_t unroll_step = step * 4;
   const int8 *s = src->data.s8 + (src->offset / src->item_size);
@@ -1464,18 +1539,7 @@ sum_contiguous_map_s8_sse(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -1526,14 +1590,10 @@ sum_contiguous_map_s8_sse(const Tensor *src, Tensor *dst,
                  : total < INT8_MIN ? INT8_MIN
                                     : (int8)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous u8 tensor over reduced dims.
- *
- * Requires: SSE4.2
+ * @brief Sum a contiguous s8 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -1542,10 +1602,26 @@ sum_contiguous_map_s8_sse(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("sse4.2")]] static inline void
-sum_contiguous_map_u8_sse(const Tensor *src, Tensor *dst,
-                          const ReduceCanonicalForm *form,
-                          novaStatus_t *status) {
+static inline void sum_contiguous_map_s8_sse(const Tensor *src, Tensor *dst,
+                                             const ReduceCanonicalForm *form,
+                                             novaStatus_t *status) {
+  sum_dispatch_runs(sum_s8_run_sse, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous u8 range over reduced dims.
+ *
+ * Requires: SSE4.2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("sse4.2")]] static void
+sum_u8_run_sse(const Tensor *src, Tensor *dst, const ReduceCanonicalForm *form,
+               size_t idle_begin, size_t idle_end) {
   const size_t step = NOVA_SIMD_U8_WITH_SSE;
   const size_t unroll_step = step * 4;
   const uint8 *s = src->data.u8 + (src->offset / src->item_size);
@@ -1555,18 +1631,7 @@ sum_contiguous_map_u8_sse(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -1608,14 +1673,10 @@ sum_contiguous_map_u8_sse(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = total > UINT8_MAX ? UINT8_MAX : (uint8)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous s16 tensor over reduced dims.
- *
- * Requires: SSE4.2
+ * @brief Sum a contiguous u8 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -1624,10 +1685,26 @@ sum_contiguous_map_u8_sse(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("sse4.2")]] static inline void
-sum_contiguous_map_s16_sse(const Tensor *src, Tensor *dst,
-                           const ReduceCanonicalForm *form,
-                           novaStatus_t *status) {
+static inline void sum_contiguous_map_u8_sse(const Tensor *src, Tensor *dst,
+                                             const ReduceCanonicalForm *form,
+                                             novaStatus_t *status) {
+  sum_dispatch_runs(sum_u8_run_sse, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous s16 range over reduced dims.
+ *
+ * Requires: SSE4.2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("sse4.2")]] static void
+sum_s16_run_sse(const Tensor *src, Tensor *dst, const ReduceCanonicalForm *form,
+                size_t idle_begin, size_t idle_end) {
   const size_t step = NOVA_SIMD_S16_WITH_SSE;
   const size_t unroll_step = step * 4;
   const size_t block = unroll_step * 32768;
@@ -1638,18 +1715,7 @@ sum_contiguous_map_s16_sse(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -1710,14 +1776,10 @@ sum_contiguous_map_s16_sse(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = (int16)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous u16 tensor over reduced dims.
- *
- * Requires: SSE4.2
+ * @brief Sum a contiguous s16 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -1726,10 +1788,26 @@ sum_contiguous_map_s16_sse(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("sse4.2")]] static inline void
-sum_contiguous_map_u16_sse(const Tensor *src, Tensor *dst,
-                           const ReduceCanonicalForm *form,
-                           novaStatus_t *status) {
+static inline void sum_contiguous_map_s16_sse(const Tensor *src, Tensor *dst,
+                                              const ReduceCanonicalForm *form,
+                                              novaStatus_t *status) {
+  sum_dispatch_runs(sum_s16_run_sse, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous u16 range over reduced dims.
+ *
+ * Requires: SSE4.2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("sse4.2")]] static void
+sum_u16_run_sse(const Tensor *src, Tensor *dst, const ReduceCanonicalForm *form,
+                size_t idle_begin, size_t idle_end) {
   const size_t step = NOVA_SIMD_U16_WITH_SSE;
   const size_t unroll_step = step * 4;
   const size_t block = unroll_step * 32768;
@@ -1740,18 +1818,7 @@ sum_contiguous_map_u16_sse(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -1817,14 +1884,10 @@ sum_contiguous_map_u16_sse(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = (uint16)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous s32 tensor over reduced dims.
- *
- * Requires: SSE4.2
+ * @brief Sum a contiguous u16 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -1833,10 +1896,26 @@ sum_contiguous_map_u16_sse(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("sse4.2")]] static inline void
-sum_contiguous_map_s32_sse(const Tensor *src, Tensor *dst,
-                           const ReduceCanonicalForm *form,
-                           novaStatus_t *status) {
+static inline void sum_contiguous_map_u16_sse(const Tensor *src, Tensor *dst,
+                                              const ReduceCanonicalForm *form,
+                                              novaStatus_t *status) {
+  sum_dispatch_runs(sum_u16_run_sse, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous s32 range over reduced dims.
+ *
+ * Requires: SSE4.2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("sse4.2")]] static void
+sum_s32_run_sse(const Tensor *src, Tensor *dst, const ReduceCanonicalForm *form,
+                size_t idle_begin, size_t idle_end) {
   const size_t step = NOVA_SIMD_S32_WITH_SSE;
   const size_t unroll_step = step * 4;
   const int32 *s = src->data.s32 + (src->offset / src->item_size);
@@ -1846,18 +1925,7 @@ sum_contiguous_map_s32_sse(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -1906,14 +1974,10 @@ sum_contiguous_map_s32_sse(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = (int32)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous u32 tensor over reduced dims.
- *
- * Requires: SSE4.2
+ * @brief Sum a contiguous s32 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -1922,10 +1986,26 @@ sum_contiguous_map_s32_sse(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("sse4.2")]] static inline void
-sum_contiguous_map_u32_sse(const Tensor *src, Tensor *dst,
-                           const ReduceCanonicalForm *form,
-                           novaStatus_t *status) {
+static inline void sum_contiguous_map_s32_sse(const Tensor *src, Tensor *dst,
+                                              const ReduceCanonicalForm *form,
+                                              novaStatus_t *status) {
+  sum_dispatch_runs(sum_s32_run_sse, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous u32 range over reduced dims.
+ *
+ * Requires: SSE4.2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("sse4.2")]] static void
+sum_u32_run_sse(const Tensor *src, Tensor *dst, const ReduceCanonicalForm *form,
+                size_t idle_begin, size_t idle_end) {
   const size_t step = NOVA_SIMD_U32_WITH_SSE;
   const size_t unroll_step = step * 4;
   const uint32 *s = src->data.u32 + (src->offset / src->item_size);
@@ -1935,18 +2015,7 @@ sum_contiguous_map_u32_sse(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -1993,14 +2062,10 @@ sum_contiguous_map_u32_sse(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = (uint32)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous s64 tensor over reduced dims.
- *
- * Requires: SSE4.2
+ * @brief Sum a contiguous u32 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -2009,10 +2074,26 @@ sum_contiguous_map_u32_sse(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("sse4.2")]] static inline void
-sum_contiguous_map_s64_sse(const Tensor *src, Tensor *dst,
-                           const ReduceCanonicalForm *form,
-                           novaStatus_t *status) {
+static inline void sum_contiguous_map_u32_sse(const Tensor *src, Tensor *dst,
+                                              const ReduceCanonicalForm *form,
+                                              novaStatus_t *status) {
+  sum_dispatch_runs(sum_u32_run_sse, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous s64 range over reduced dims.
+ *
+ * Requires: SSE4.2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("sse4.2")]] static void
+sum_s64_run_sse(const Tensor *src, Tensor *dst, const ReduceCanonicalForm *form,
+                size_t idle_begin, size_t idle_end) {
   const size_t step = NOVA_SIMD_S64_WITH_SSE;
   const size_t unroll_step = step * 4;
   const int64 *s = src->data.s64 + (src->offset / src->item_size);
@@ -2022,18 +2103,7 @@ sum_contiguous_map_s64_sse(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -2070,14 +2140,10 @@ sum_contiguous_map_s64_sse(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous u64 tensor over reduced dims.
- *
- * Requires: SSE4.2
+ * @brief Sum a contiguous s64 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -2086,10 +2152,26 @@ sum_contiguous_map_s64_sse(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("sse4.2")]] static inline void
-sum_contiguous_map_u64_sse(const Tensor *src, Tensor *dst,
-                           const ReduceCanonicalForm *form,
-                           novaStatus_t *status) {
+static inline void sum_contiguous_map_s64_sse(const Tensor *src, Tensor *dst,
+                                              const ReduceCanonicalForm *form,
+                                              novaStatus_t *status) {
+  sum_dispatch_runs(sum_s64_run_sse, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous u64 range over reduced dims.
+ *
+ * Requires: SSE4.2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("sse4.2")]] static void
+sum_u64_run_sse(const Tensor *src, Tensor *dst, const ReduceCanonicalForm *form,
+                size_t idle_begin, size_t idle_end) {
   const size_t step = NOVA_SIMD_U64_WITH_SSE;
   const size_t unroll_step = step * 4;
   const uint64 *s = src->data.u64 + (src->offset / src->item_size);
@@ -2099,18 +2181,7 @@ sum_contiguous_map_u64_sse(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -2147,14 +2218,10 @@ sum_contiguous_map_u64_sse(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous s8 tensor over reduced dims.
- *
- * Requires: AVX2
+ * @brief Sum a contiguous u64 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -2163,10 +2230,26 @@ sum_contiguous_map_u64_sse(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx2")]] static inline void
-sum_contiguous_map_s8_avx2(const Tensor *src, Tensor *dst,
-                           const ReduceCanonicalForm *form,
-                           novaStatus_t *status) {
+static inline void sum_contiguous_map_u64_sse(const Tensor *src, Tensor *dst,
+                                              const ReduceCanonicalForm *form,
+                                              novaStatus_t *status) {
+  sum_dispatch_runs(sum_u64_run_sse, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous s8 range over reduced dims.
+ *
+ * Requires: AVX2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx2")]] static void
+sum_s8_run_avx2(const Tensor *src, Tensor *dst, const ReduceCanonicalForm *form,
+                size_t idle_begin, size_t idle_end) {
   const size_t step = NOVA_SIMD_S8_WITH_AVX_AVX2;
   const size_t unroll_step = step * 4;
   const int8 *s = src->data.s8 + (src->offset / src->item_size);
@@ -2176,18 +2259,7 @@ sum_contiguous_map_s8_avx2(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -2242,14 +2314,10 @@ sum_contiguous_map_s8_avx2(const Tensor *src, Tensor *dst,
                  : total < INT8_MIN ? INT8_MIN
                                     : (int8)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous u8 tensor over reduced dims.
- *
- * Requires: AVX2
+ * @brief Sum a contiguous s8 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -2258,10 +2326,26 @@ sum_contiguous_map_s8_avx2(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx2")]] static inline void
-sum_contiguous_map_u8_avx2(const Tensor *src, Tensor *dst,
-                           const ReduceCanonicalForm *form,
-                           novaStatus_t *status) {
+static inline void sum_contiguous_map_s8_avx2(const Tensor *src, Tensor *dst,
+                                              const ReduceCanonicalForm *form,
+                                              novaStatus_t *status) {
+  sum_dispatch_runs(sum_s8_run_avx2, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous u8 range over reduced dims.
+ *
+ * Requires: AVX2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx2")]] static void
+sum_u8_run_avx2(const Tensor *src, Tensor *dst, const ReduceCanonicalForm *form,
+                size_t idle_begin, size_t idle_end) {
   const size_t step = NOVA_SIMD_U8_WITH_AVX_AVX2;
   const size_t unroll_step = step * 4;
   const uint8 *s = src->data.u8 + (src->offset / src->item_size);
@@ -2271,18 +2355,7 @@ sum_contiguous_map_u8_avx2(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -2326,14 +2399,10 @@ sum_contiguous_map_u8_avx2(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = total > UINT8_MAX ? UINT8_MAX : (uint8)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous s16 tensor over reduced dims.
- *
- * Requires: AVX2
+ * @brief Sum a contiguous u8 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -2342,10 +2411,27 @@ sum_contiguous_map_u8_avx2(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx2")]] static inline void
-sum_contiguous_map_s16_avx2(const Tensor *src, Tensor *dst,
-                            const ReduceCanonicalForm *form,
-                            novaStatus_t *status) {
+static inline void sum_contiguous_map_u8_avx2(const Tensor *src, Tensor *dst,
+                                              const ReduceCanonicalForm *form,
+                                              novaStatus_t *status) {
+  sum_dispatch_runs(sum_u8_run_avx2, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous s16 range over reduced dims.
+ *
+ * Requires: AVX2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx2")]] static void
+sum_s16_run_avx2(const Tensor *src, Tensor *dst,
+                 const ReduceCanonicalForm *form, size_t idle_begin,
+                 size_t idle_end) {
   const size_t step = NOVA_SIMD_S16_WITH_AVX_AVX2;
   const size_t unroll_step = step * 4;
   const size_t block = unroll_step * 32768;
@@ -2356,18 +2442,7 @@ sum_contiguous_map_s16_avx2(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -2438,14 +2513,10 @@ sum_contiguous_map_s16_avx2(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = (int16)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous u16 tensor over reduced dims.
- *
- * Requires: AVX2
+ * @brief Sum a contiguous s16 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -2454,10 +2525,27 @@ sum_contiguous_map_s16_avx2(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx2")]] static inline void
-sum_contiguous_map_u16_avx2(const Tensor *src, Tensor *dst,
-                            const ReduceCanonicalForm *form,
-                            novaStatus_t *status) {
+static inline void sum_contiguous_map_s16_avx2(const Tensor *src, Tensor *dst,
+                                               const ReduceCanonicalForm *form,
+                                               novaStatus_t *status) {
+  sum_dispatch_runs(sum_s16_run_avx2, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous u16 range over reduced dims.
+ *
+ * Requires: AVX2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx2")]] static void
+sum_u16_run_avx2(const Tensor *src, Tensor *dst,
+                 const ReduceCanonicalForm *form, size_t idle_begin,
+                 size_t idle_end) {
   const size_t step = NOVA_SIMD_U16_WITH_AVX_AVX2;
   const size_t unroll_step = step * 4;
   const size_t block = unroll_step * 32768;
@@ -2468,18 +2556,7 @@ sum_contiguous_map_u16_avx2(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -2557,14 +2634,10 @@ sum_contiguous_map_u16_avx2(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = (uint16)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous s32 tensor over reduced dims.
- *
- * Requires: AVX2
+ * @brief Sum a contiguous u16 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -2573,10 +2646,27 @@ sum_contiguous_map_u16_avx2(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx2")]] static inline void
-sum_contiguous_map_s32_avx2(const Tensor *src, Tensor *dst,
-                            const ReduceCanonicalForm *form,
-                            novaStatus_t *status) {
+static inline void sum_contiguous_map_u16_avx2(const Tensor *src, Tensor *dst,
+                                               const ReduceCanonicalForm *form,
+                                               novaStatus_t *status) {
+  sum_dispatch_runs(sum_u16_run_avx2, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous s32 range over reduced dims.
+ *
+ * Requires: AVX2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx2")]] static void
+sum_s32_run_avx2(const Tensor *src, Tensor *dst,
+                 const ReduceCanonicalForm *form, size_t idle_begin,
+                 size_t idle_end) {
   const size_t step = NOVA_SIMD_S32_WITH_AVX_AVX2;
   const size_t unroll_step = step * 4;
   const int32 *s = src->data.s32 + (src->offset / src->item_size);
@@ -2586,18 +2676,7 @@ sum_contiguous_map_s32_avx2(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -2654,14 +2733,10 @@ sum_contiguous_map_s32_avx2(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = (int32)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous u32 tensor over reduced dims.
- *
- * Requires: AVX2
+ * @brief Sum a contiguous s32 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -2670,10 +2745,27 @@ sum_contiguous_map_s32_avx2(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx2")]] static inline void
-sum_contiguous_map_u32_avx2(const Tensor *src, Tensor *dst,
-                            const ReduceCanonicalForm *form,
-                            novaStatus_t *status) {
+static inline void sum_contiguous_map_s32_avx2(const Tensor *src, Tensor *dst,
+                                               const ReduceCanonicalForm *form,
+                                               novaStatus_t *status) {
+  sum_dispatch_runs(sum_s32_run_avx2, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous u32 range over reduced dims.
+ *
+ * Requires: AVX2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx2")]] static void
+sum_u32_run_avx2(const Tensor *src, Tensor *dst,
+                 const ReduceCanonicalForm *form, size_t idle_begin,
+                 size_t idle_end) {
   const size_t step = NOVA_SIMD_U32_WITH_AVX_AVX2;
   const size_t unroll_step = step * 4;
   const uint32 *s = src->data.u32 + (src->offset / src->item_size);
@@ -2683,18 +2775,7 @@ sum_contiguous_map_u32_avx2(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -2747,14 +2828,10 @@ sum_contiguous_map_u32_avx2(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = (uint32)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous s64 tensor over reduced dims.
- *
- * Requires: AVX2
+ * @brief Sum a contiguous u32 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -2763,10 +2840,27 @@ sum_contiguous_map_u32_avx2(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx2")]] static inline void
-sum_contiguous_map_s64_avx2(const Tensor *src, Tensor *dst,
-                            const ReduceCanonicalForm *form,
-                            novaStatus_t *status) {
+static inline void sum_contiguous_map_u32_avx2(const Tensor *src, Tensor *dst,
+                                               const ReduceCanonicalForm *form,
+                                               novaStatus_t *status) {
+  sum_dispatch_runs(sum_u32_run_avx2, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous s64 range over reduced dims.
+ *
+ * Requires: AVX2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx2")]] static void
+sum_s64_run_avx2(const Tensor *src, Tensor *dst,
+                 const ReduceCanonicalForm *form, size_t idle_begin,
+                 size_t idle_end) {
   const size_t step = NOVA_SIMD_S64_WITH_AVX_AVX2;
   const size_t unroll_step = step * 4;
   const int64 *s = src->data.s64 + (src->offset / src->item_size);
@@ -2776,18 +2870,7 @@ sum_contiguous_map_s64_avx2(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -2829,14 +2912,10 @@ sum_contiguous_map_s64_avx2(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous u64 tensor over reduced dims.
- *
- * Requires: AVX2
+ * @brief Sum a contiguous s64 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -2845,10 +2924,27 @@ sum_contiguous_map_s64_avx2(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx2")]] static inline void
-sum_contiguous_map_u64_avx2(const Tensor *src, Tensor *dst,
-                            const ReduceCanonicalForm *form,
-                            novaStatus_t *status) {
+static inline void sum_contiguous_map_s64_avx2(const Tensor *src, Tensor *dst,
+                                               const ReduceCanonicalForm *form,
+                                               novaStatus_t *status) {
+  sum_dispatch_runs(sum_s64_run_avx2, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous u64 range over reduced dims.
+ *
+ * Requires: AVX2
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx2")]] static void
+sum_u64_run_avx2(const Tensor *src, Tensor *dst,
+                 const ReduceCanonicalForm *form, size_t idle_begin,
+                 size_t idle_end) {
   const size_t step = NOVA_SIMD_U64_WITH_AVX_AVX2;
   const size_t unroll_step = step * 4;
   const uint64 *s = src->data.u64 + (src->offset / src->item_size);
@@ -2858,18 +2954,7 @@ sum_contiguous_map_u64_avx2(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -2911,14 +2996,10 @@ sum_contiguous_map_u64_avx2(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous s8 tensor over reduced dims.
- *
- * Requires: AVX512F, AVX512BW
+ * @brief Sum a contiguous u64 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -2927,10 +3008,27 @@ sum_contiguous_map_u64_avx2(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx512f,avx512bw")]] static inline void
-sum_contiguous_map_s8_avx512(const Tensor *src, Tensor *dst,
-                             const ReduceCanonicalForm *form,
-                             novaStatus_t *status) {
+static inline void sum_contiguous_map_u64_avx2(const Tensor *src, Tensor *dst,
+                                               const ReduceCanonicalForm *form,
+                                               novaStatus_t *status) {
+  sum_dispatch_runs(sum_u64_run_avx2, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous s8 range over reduced dims.
+ *
+ * Requires: AVX512F, AVX512BW
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx512f,avx512bw")]] static void
+sum_s8_run_avx512(const Tensor *src, Tensor *dst,
+                  const ReduceCanonicalForm *form, size_t idle_begin,
+                  size_t idle_end) {
   const size_t step = NOVA_SIMD_S8_WITH_AVX512F;
   const size_t unroll_step = step * 8;
   const int8 *s = src->data.s8 + (src->offset / src->item_size);
@@ -2940,18 +3038,7 @@ sum_contiguous_map_s8_avx512(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -3024,14 +3111,10 @@ sum_contiguous_map_s8_avx512(const Tensor *src, Tensor *dst,
                  : total < INT8_MIN ? INT8_MIN
                                     : (int8)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous u8 tensor over reduced dims.
- *
- * Requires: AVX512F, AVX512BW
+ * @brief Sum a contiguous s8 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -3040,10 +3123,27 @@ sum_contiguous_map_s8_avx512(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx512f,avx512bw")]] static inline void
-sum_contiguous_map_u8_avx512(const Tensor *src, Tensor *dst,
-                             const ReduceCanonicalForm *form,
-                             novaStatus_t *status) {
+static inline void sum_contiguous_map_s8_avx512(const Tensor *src, Tensor *dst,
+                                                const ReduceCanonicalForm *form,
+                                                novaStatus_t *status) {
+  sum_dispatch_runs(sum_s8_run_avx512, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous u8 range over reduced dims.
+ *
+ * Requires: AVX512F, AVX512BW
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx512f,avx512bw")]] static void
+sum_u8_run_avx512(const Tensor *src, Tensor *dst,
+                  const ReduceCanonicalForm *form, size_t idle_begin,
+                  size_t idle_end) {
   const size_t step = NOVA_SIMD_U8_WITH_AVX512F;
   const size_t unroll_step = step * 8;
   const uint8 *s = src->data.u8 + (src->offset / src->item_size);
@@ -3053,18 +3153,7 @@ sum_contiguous_map_u8_avx512(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -3124,14 +3213,10 @@ sum_contiguous_map_u8_avx512(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = total > UINT8_MAX ? UINT8_MAX : (uint8)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous s16 tensor over reduced dims.
- *
- * Requires: AVX512F, AVX512BW
+ * @brief Sum a contiguous u8 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -3140,10 +3225,27 @@ sum_contiguous_map_u8_avx512(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx512f,avx512bw")]] static inline void
-sum_contiguous_map_s16_avx512(const Tensor *src, Tensor *dst,
-                              const ReduceCanonicalForm *form,
-                              novaStatus_t *status) {
+static inline void sum_contiguous_map_u8_avx512(const Tensor *src, Tensor *dst,
+                                                const ReduceCanonicalForm *form,
+                                                novaStatus_t *status) {
+  sum_dispatch_runs(sum_u8_run_avx512, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous s16 range over reduced dims.
+ *
+ * Requires: AVX512F, AVX512BW
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx512f,avx512bw")]] static void
+sum_s16_run_avx512(const Tensor *src, Tensor *dst,
+                   const ReduceCanonicalForm *form, size_t idle_begin,
+                   size_t idle_end) {
   const size_t step = NOVA_SIMD_S16_WITH_AVX512F;
   const size_t unroll_step = step * 8;
   const size_t block = unroll_step * 32768;
@@ -3154,18 +3256,7 @@ sum_contiguous_map_s16_avx512(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -3264,14 +3355,10 @@ sum_contiguous_map_s16_avx512(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = (int16)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous u16 tensor over reduced dims.
- *
- * Requires: AVX512F, AVX512BW
+ * @brief Sum a contiguous s16 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -3280,10 +3367,28 @@ sum_contiguous_map_s16_avx512(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx512f,avx512bw")]] static inline void
-sum_contiguous_map_u16_avx512(const Tensor *src, Tensor *dst,
+static inline void
+sum_contiguous_map_s16_avx512(const Tensor *src, Tensor *dst,
                               const ReduceCanonicalForm *form,
                               novaStatus_t *status) {
+  sum_dispatch_runs(sum_s16_run_avx512, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous u16 range over reduced dims.
+ *
+ * Requires: AVX512F, AVX512BW
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx512f,avx512bw")]] static void
+sum_u16_run_avx512(const Tensor *src, Tensor *dst,
+                   const ReduceCanonicalForm *form, size_t idle_begin,
+                   size_t idle_end) {
   const size_t step = NOVA_SIMD_U16_WITH_AVX512F;
   const size_t unroll_step = step * 8;
   const size_t block = unroll_step * 32768;
@@ -3294,18 +3399,7 @@ sum_contiguous_map_u16_avx512(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -3415,14 +3509,10 @@ sum_contiguous_map_u16_avx512(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = (uint16)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous s32 tensor over reduced dims.
- *
- * Requires: AVX512F
+ * @brief Sum a contiguous u16 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -3431,10 +3521,28 @@ sum_contiguous_map_u16_avx512(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx512f")]] static inline void
-sum_contiguous_map_s32_avx512(const Tensor *src, Tensor *dst,
+static inline void
+sum_contiguous_map_u16_avx512(const Tensor *src, Tensor *dst,
                               const ReduceCanonicalForm *form,
                               novaStatus_t *status) {
+  sum_dispatch_runs(sum_u16_run_avx512, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous s32 range over reduced dims.
+ *
+ * Requires: AVX512F
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx512f")]] static void
+sum_s32_run_avx512(const Tensor *src, Tensor *dst,
+                   const ReduceCanonicalForm *form, size_t idle_begin,
+                   size_t idle_end) {
   const size_t step = NOVA_SIMD_S32_WITH_AVX512F;
   const size_t unroll_step = step * 8;
   const int32 *s = src->data.s32 + (src->offset / src->item_size);
@@ -3444,18 +3552,7 @@ sum_contiguous_map_s32_avx512(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -3540,14 +3637,10 @@ sum_contiguous_map_s32_avx512(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = (int32)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous u32 tensor over reduced dims.
- *
- * Requires: AVX512F
+ * @brief Sum a contiguous s32 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -3556,10 +3649,28 @@ sum_contiguous_map_s32_avx512(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx512f")]] static inline void
-sum_contiguous_map_u32_avx512(const Tensor *src, Tensor *dst,
+static inline void
+sum_contiguous_map_s32_avx512(const Tensor *src, Tensor *dst,
                               const ReduceCanonicalForm *form,
                               novaStatus_t *status) {
+  sum_dispatch_runs(sum_s32_run_avx512, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous u32 range over reduced dims.
+ *
+ * Requires: AVX512F
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx512f")]] static void
+sum_u32_run_avx512(const Tensor *src, Tensor *dst,
+                   const ReduceCanonicalForm *form, size_t idle_begin,
+                   size_t idle_end) {
   const size_t step = NOVA_SIMD_U32_WITH_AVX512F;
   const size_t unroll_step = step * 8;
   const uint32 *s = src->data.u32 + (src->offset / src->item_size);
@@ -3569,18 +3680,7 @@ sum_contiguous_map_u32_avx512(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -3657,14 +3757,10 @@ sum_contiguous_map_u32_avx512(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = (uint32)total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous s64 tensor over reduced dims.
- *
- * Requires: AVX512F
+ * @brief Sum a contiguous u32 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -3673,10 +3769,28 @@ sum_contiguous_map_u32_avx512(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx512f")]] static inline void
-sum_contiguous_map_s64_avx512(const Tensor *src, Tensor *dst,
+static inline void
+sum_contiguous_map_u32_avx512(const Tensor *src, Tensor *dst,
                               const ReduceCanonicalForm *form,
                               novaStatus_t *status) {
+  sum_dispatch_runs(sum_u32_run_avx512, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous s64 range over reduced dims.
+ *
+ * Requires: AVX512F
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx512f")]] static void
+sum_s64_run_avx512(const Tensor *src, Tensor *dst,
+                   const ReduceCanonicalForm *form, size_t idle_begin,
+                   size_t idle_end) {
   const size_t step = NOVA_SIMD_S64_WITH_AVX512F;
   const size_t unroll_step = step * 8;
   const int64 *s = src->data.s64 + (src->offset / src->item_size);
@@ -3686,18 +3800,7 @@ sum_contiguous_map_s64_avx512(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -3755,14 +3858,10 @@ sum_contiguous_map_s64_avx512(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous u64 tensor over reduced dims.
- *
- * Requires: AVX512F
+ * @brief Sum a contiguous s64 tensor over reduced dims.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -3771,10 +3870,28 @@ sum_contiguous_map_s64_avx512(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx512f")]] static inline void
-sum_contiguous_map_u64_avx512(const Tensor *src, Tensor *dst,
+static inline void
+sum_contiguous_map_s64_avx512(const Tensor *src, Tensor *dst,
                               const ReduceCanonicalForm *form,
                               novaStatus_t *status) {
+  sum_dispatch_runs(sum_s64_run_avx512, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous u64 range over reduced dims.
+ *
+ * Requires: AVX512F
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx512f")]] static void
+sum_u64_run_avx512(const Tensor *src, Tensor *dst,
+                   const ReduceCanonicalForm *form, size_t idle_begin,
+                   size_t idle_end) {
   const size_t step = NOVA_SIMD_U64_WITH_AVX512F;
   const size_t unroll_step = step * 8;
   const uint64 *s = src->data.u64 + (src->offset / src->item_size);
@@ -3784,18 +3901,7 @@ sum_contiguous_map_u64_avx512(const Tensor *src, Tensor *dst,
   const size_t n = run - (run % step);
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
 
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -3853,8 +3959,23 @@ sum_contiguous_map_u64_avx512(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = total;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+}
+
+/**
+ * @brief Sum a contiguous u64 tensor over reduced dims.
+ *
+ * @param[in]      src    Source operand, dense reduced run.
+ * @param[in,out]  dst    Destination operand.
+ * @param[in]      form   Canonical form of the problem.
+ * @param[in,out]  status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+static inline void
+sum_contiguous_map_u64_avx512(const Tensor *src, Tensor *dst,
+                              const ReduceCanonicalForm *form,
+                              novaStatus_t *status) {
+  sum_dispatch_runs(sum_u64_run_avx512, src, dst, form, status);
 }
 
 /**
@@ -4128,37 +4249,25 @@ sum_contiguous_map_fp8e5m2_scalar(const Tensor *src, Tensor *dst,
 }
 
 /**
- * @brief Sum a contiguous fp8e4m3 tensor with AVX-512 table lookup.
+ * @brief Sum a contiguous fp8e4m3 range over reduced dims.
  *
  * Requires: AVX512F
  *
- * @param[in]      src    Source operand, dense reduced run.
- * @param[in,out]  dst    Destination operand.
- * @param[in]      form   Canonical form of the problem.
- * @param[in,out]  status Receives the operation status.
- *
- * @pre @p status must not be @c nullptr.
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
  */
-[[gnu::target("avx512f")]] static inline void
-sum_contiguous_map_fp8e4m3_avx512(const Tensor *src, Tensor *dst,
-                                  const ReduceCanonicalForm *form,
-                                  novaStatus_t *status) {
+[[gnu::target("avx512f")]] static void
+sum_fp8e4m3_run_avx512(const Tensor *src, Tensor *dst,
+                       const ReduceCanonicalForm *form, size_t idle_begin,
+                       size_t idle_end) {
   const float8_e4m3fn *s = src->data.fp8e4m3fn + (src->offset / src->item_size);
   float8_e4m3fn *d = dst->data.fp8e4m3fn + (dst->offset / dst->item_size);
   const size_t run = form->reduce_size;
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -4178,14 +4287,10 @@ sum_contiguous_map_fp8e4m3_avx512(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = fp8e4m3fn_from_float(total);
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
 }
 
 /**
- * @brief Sum a contiguous fp8e5m2 tensor with AVX-512 table lookup.
- *
- * Requires: AVX512F
+ * @brief Sum a contiguous fp8e4m3 tensor with AVX-512 table lookup.
  *
  * @param[in]      src    Source operand, dense reduced run.
  * @param[in,out]  dst    Destination operand.
@@ -4194,26 +4299,33 @@ sum_contiguous_map_fp8e4m3_avx512(const Tensor *src, Tensor *dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx512f")]] static inline void
-sum_contiguous_map_fp8e5m2_avx512(const Tensor *src, Tensor *dst,
+static inline void
+sum_contiguous_map_fp8e4m3_avx512(const Tensor *src, Tensor *dst,
                                   const ReduceCanonicalForm *form,
                                   novaStatus_t *status) {
+  sum_dispatch_runs(sum_fp8e4m3_run_avx512, src, dst, form, status);
+}
+
+/**
+ * @brief Sum a contiguous fp8e5m2 range over reduced dims.
+ *
+ * Requires: AVX512F
+ *
+ * @param[in]      src         Source operand, dense reduced runs.
+ * @param[in,out]  dst         Destination operand.
+ * @param[in]      form        Canonical form of the problem.
+ * @param[in]      idle_begin  First idle row in the range.
+ * @param[in]      idle_end    One past the last idle row in the range.
+ */
+[[gnu::target("avx512f")]] static void
+sum_fp8e5m2_run_avx512(const Tensor *src, Tensor *dst,
+                       const ReduceCanonicalForm *form, size_t idle_begin,
+                       size_t idle_end) {
   const float8_e5m2 *s = src->data.fp8e5m2 + (src->offset / src->item_size);
   float8_e5m2 *d = dst->data.fp8e5m2 + (dst->offset / dst->item_size);
   const size_t run = form->reduce_size;
   const size_t idle_ndims = form->ndims != 0 ? form->ndims - 1 : 0;
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const ReductionWork work =
-      make_reduction_work(dst, form->reduce_size, form->idle_size);
-  const ParallelDecision decision = decide_reduction(&work, threads);
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-#endif
-  for (size_t idle = 0; idle < form->idle_size; ++idle) {
+  for (size_t idle = idle_begin; idle < idle_end; ++idle) {
     size_t src_off = 0;
     size_t dst_off = 0;
     size_t *offsets[2] = {&src_off, &dst_off};
@@ -4233,8 +4345,23 @@ sum_contiguous_map_fp8e5m2_avx512(const Tensor *src, Tensor *dst,
     }
     d[dst_off] = fp8e5m2_from_float(total);
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+}
+
+/**
+ * @brief Sum a contiguous fp8e5m2 tensor with AVX-512 table lookup.
+ *
+ * @param[in]      src    Source operand, dense reduced run.
+ * @param[in,out]  dst    Destination operand.
+ * @param[in]      form   Canonical form of the problem.
+ * @param[in,out]  status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+static inline void
+sum_contiguous_map_fp8e5m2_avx512(const Tensor *src, Tensor *dst,
+                                  const ReduceCanonicalForm *form,
+                                  novaStatus_t *status) {
+  sum_dispatch_runs(sum_fp8e5m2_run_avx512, src, dst, form, status);
 }
 
 /**
