@@ -484,7 +484,8 @@ static inline Tensor create_unallocated_tensor(const shape_t shape,
  * The gradient is a metadata-only shell. @p status gets
  * @ref novaInvalidPointer and the return is @c nullptr when the
  * heap allocation fails. The caller owns the returned pointer and
- * must free it (or let @ref collect() on the parent handle it).
+ * must release it with @ref free_grad_shell() (or let @ref collect() on
+ * the parent handle its chain).
  *
  * @param[in]  shape      Dimension sizes.
  * @param[in]  dtype      Element data type (@c DType_).
@@ -605,7 +606,7 @@ static inline Tensor create_unallocated_scalar_tensor(DType_ dtype,
  *
  * @return Newly allocated scalar @c Tensor (as @c TensorGrad), or
  *         @c nullptr on allocation failure. Heap memory: the caller
- *         owns it.
+ *         owns it and must release it with @ref free_grad_shell().
  */
 static inline TensorGrad
 create_unallocated_scalar_grad_tensor(DType_ dtype, Device_ device,
