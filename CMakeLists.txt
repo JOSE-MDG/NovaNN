@@ -21,6 +21,18 @@ Project Options
   with ``USE_CUDA``.  Not available on Windows.  Also enables the
   ``rocm`` vcpkg manifest feature.
 
+``USE_DNNL``
+  Enable oneDNN CPU support.  Default: ``OFF``.  Also enables the
+  ``onednn`` vcpkg manifest feature.
+
+``USE_CUDNN``
+  Enable cuDNN support.  Default: ``OFF``.  Requires ``USE_CUDA``.
+  Also enables the ``cudnn`` vcpkg manifest feature.
+
+``USE_MIOPEN``
+  Enable MIOpen support.  Default: ``OFF``.  Requires ``USE_HIP``.
+  MIOpen comes from the ROCm installation, not from vcpkg.
+
 ``USE_LTO``
   Enable Link-Time Optimization.  Default: ``ON``.
 
@@ -45,25 +57,46 @@ Invalid combinations are rejected at configure time with a fatal error.
 #]=======================================================================]
 option(USE_CUDA "Compile with NVIDIA CUDA support" OFF)
 option(USE_HIP "Compile with AMD HIP/ROCm support" OFF)
+option(USE_DNNL "Compile with oneDNN CPU support" OFF)
+option(USE_CUDNN "Compile with cuDNN support (needs USE_CUDA)" OFF)
+option(USE_MIOPEN "Compile with MIOpen support (needs USE_HIP)" OFF)
 set(NCORE_MAX_GPUS 16 CACHE STRING "Maximum number of GPU ordinals usable in one process.")
 
 # The vcpkg toolchain file loads during project() and reads
-# VCPKG_MANIFEST_FEATURES at that point, so the mapping has to happen
-# before it. The helper ports install and verify the backend SDK.
+# VCPKG_MANIFEST_FEATURES at that point, so the mapping (and the
+# backend option guards below) have to happen before it.
 if(USE_CUDA)
     list(APPEND VCPKG_MANIFEST_FEATURES cuda)
 endif()
 if(USE_HIP)
     list(APPEND VCPKG_MANIFEST_FEATURES rocm)
 endif()
+if(USE_DNNL)
+    list(APPEND VCPKG_MANIFEST_FEATURES onednn)
+endif()
+if(USE_CUDNN)
+    list(APPEND VCPKG_MANIFEST_FEATURES cudnn)
+endif()
+
+if(USE_CUDNN AND NOT USE_CUDA)
+    message(FATAL_ERROR
+        "cuDNN needs the CUDA backend. "
+        "Set USE_CUDA to ON or USE_CUDNN to OFF."
+    )
+endif()
+
+if(USE_MIOPEN AND NOT USE_HIP)
+    message(FATAL_ERROR
+        "MIOpen needs the HIP backend. "
+        "Set USE_HIP to ON or USE_MIOPEN to OFF."
+    )
+endif()
 
 project(NovaNN VERSION 5.0.0 LANGUAGES C CXX)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 
-# Fail fast when the build keeps re-running CMake: the guard counts the
-# configures of this build tree and aborts with a diagnostic.
-include(Modules/NovaNNReconfigureGuard)
+include(Modules/ReconfigureGuard)
 nova_guard_reconfigure_loop()
 
 option(USE_LTO "Enable Link-Time Optimization" ON)
@@ -107,7 +140,7 @@ endif()
 
 include(GNUInstallDirs)
 include(Utils/CheckCompilerVersion)
-include(Modules/NovaNNRuntime)
+include(Modules/Runtime)
 
 check_min_compiler_version()
 
@@ -124,9 +157,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-# clangd searches parent directories for compile_commands.json, so
-# symlink the build tree's copy into the source root.  Skipped on
-# Windows, where creating symlinks requires elevated privileges.
 if(NOT WIN32)
     set(NOVA_CLANGD_DB "${CMAKE_SOURCE_DIR}/compile_commands.json")
     if(IS_SYMLINK "${NOVA_CLANGD_DB}")
@@ -181,7 +211,6 @@ endif()
 # `--whole-archive` / `/WHOLEARCHIVE` ensure every object in the static libs
 # is pulled into the shared library, not just those with referenced symbols.
 if(WIN32)
-    # lld-link uses /WHOLEARCHIVE:<lib>
     target_link_options(nova PRIVATE
         /WHOLEARCHIVE:$<TARGET_FILE:ncore::memory>
         /WHOLEARCHIVE:$<TARGET_FILE:ncore::native>
