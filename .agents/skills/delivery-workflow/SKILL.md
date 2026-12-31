@@ -17,6 +17,8 @@ and skills that already exist here.
    much ceremony runs. See `references/sizing.md`.
 2. Write the ticket first. It is the source of truth for the session and the
    thing an auto-compact resumes from. See `references/ticket-schema.md`.
+   Before proposing behavior changes, map the executed path with
+   `implementation-trace`; the trace facts, not memory, feed the ticket.
 3. Get the owner's approval on the plan before code. A silent scope expansion
    is how trust gets spent.
 4. Run the loop for the lane: implement under red/green TDD, dispatch a
