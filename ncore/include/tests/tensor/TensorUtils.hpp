@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <string_view>
 
@@ -36,6 +37,11 @@ inline void expectBytesDiffer(const void *a, const void *b, size_t bytes,
   EXPECT_NE(0, std::memcmp(a, b, bytes)) << ctx;
 }
 
+/// @brief Read a tensor's current shared mutation version.
+inline uint32_t tensorVersion(const Tensor &ten) {
+  return version_handle_load(&ten.version);
+}
+
 /// @brief Field-by-field metadata equality including the fixed fields.
 inline void expectMetadataEqual(const Tensor &a, const Tensor &b) {
   ASSERT_EQ(a.ndims, b.ndims);
@@ -57,7 +63,7 @@ inline void expectMetadataEqual(const Tensor &a, const Tensor &b) {
   EXPECT_TRUE(b.is_leaf_);
   EXPECT_FALSE(b.is_view_);
   EXPECT_EQ(b.offset, size_t{0});
-  EXPECT_EQ(b.version_, int64_t{0});
+  EXPECT_EQ(tensorVersion(b), uint32_t{0});
   EXPECT_EQ(b.grad_fn_, nullptr);
 }
 
