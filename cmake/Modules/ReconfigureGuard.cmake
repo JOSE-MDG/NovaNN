@@ -1,6 +1,6 @@
 #[=======================================================================[.rst:
-NovaNNReconfigureGuard
-----------------------
+ReconfigureGuard
+----------------
 
 Fail the configure when it is being re-run in a tight loop.
 
