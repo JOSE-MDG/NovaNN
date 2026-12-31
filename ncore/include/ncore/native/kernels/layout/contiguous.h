@@ -52,8 +52,7 @@ extern "C" {
  * @pre  @p src and @p dst must have the same device tag and ordinal.
  * @post On success, @p dst holds a contiguous copy of @p src.
  */
-novaStatus_t launchContiguousKernel(const Tensor *restrict src,
-                                    Tensor *restrict dst);
+novaStatus_t launchContiguousKernel(const Tensor *src, Tensor *dst);
 
 #ifdef __cplusplus
 }
