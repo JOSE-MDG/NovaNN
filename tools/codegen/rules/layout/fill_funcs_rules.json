@@ -91,6 +91,26 @@
               "avx512": "broadcast_byte"
             },
             "scalar": "broadcast_byte"
+          },
+          {
+            "name": "fp8e8m0",
+            "offset_div": false,
+            "variants": {
+              "sse": "broadcast_byte",
+              "avx_avx2": "broadcast_byte",
+              "avx512": "broadcast_byte"
+            },
+            "scalar": "broadcast_byte"
+          },
+          {
+            "name": "fp4e2m1",
+            "offset_div": false,
+            "variants": {
+              "sse": "broadcast_byte",
+              "avx_avx2": "broadcast_byte",
+              "avx512": "broadcast_byte"
+            },
+            "scalar": "broadcast_byte"
           }
         ]
       },
