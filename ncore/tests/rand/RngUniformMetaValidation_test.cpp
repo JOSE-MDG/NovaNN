@@ -46,6 +46,7 @@ using tests::rand::ScopedTensor;
 using tests::rand::uniformCaseFor;
 using tests::rand::UniformDtypeCase;
 using tests::tensor::expectBytesEqual;
+using tests::tensor::tensorVersion;
 
 /// @brief Copy @p pattern into a host tensor's backing bytes.
 void stampHostBytes(TensorCXX &ten, const std::vector<unsigned char> &pattern) {
@@ -73,7 +74,7 @@ TEST(RngUniformValidation, RejectsStorageOnlyAndNonFloatingDtypes) {
         .generator = nullptr,
     };
     expectError(uniform(&params), novaNotImplemented, "storage-only dtype");
-    EXPECT_EQ(ten.mutableCTensor().version_, int64_t{0});
+    EXPECT_EQ(tensorVersion(ten.mutableCTensor()), uint32_t{0});
     expectBytesEqual(ten.mutableCTensor().data.data, pattern.data(),
                      pattern.size(), "rejected dtype wrote buffer");
   }
@@ -95,7 +96,7 @@ TEST(RngUniformValidation, RejectsStorageOnlyAndNonFloatingDtypes) {
         .generator = nullptr,
     };
     expectError(uniform(&params), novaInvalidDtype, "non-floating dtype");
-    EXPECT_EQ(ten.mutableCTensor().version_, int64_t{0});
+    EXPECT_EQ(tensorVersion(ten.mutableCTensor()), uint32_t{0});
     expectBytesEqual(ten.mutableCTensor().data.data, pattern.data(),
                      pattern.size(), "rejected non-float wrote buffer");
   }
@@ -157,7 +158,7 @@ TEST(RngUniformValidation, RejectsInvalidAndUnrepresentableBounds) {
         .generator = &gen,
     };
     expectError(uniform(&params), novaInvalidValue, "invalid bounds");
-    EXPECT_EQ(ten.mutableCTensor().version_, int64_t{0});
+    EXPECT_EQ(tensorVersion(ten.mutableCTensor()), uint32_t{0});
     expectGeneratorExactEqual(gen, before, "invalid bounds touched generator");
     expectBytesEqual(ten.mutableCTensor().data.data, pattern.data(),
                      pattern.size(), "invalid bounds wrote buffer");
@@ -179,7 +180,7 @@ TEST(RngUniformValidation, RejectsInvalidAndUnrepresentableBounds) {
   };
   expectError(uniform(&params), novaInvalidValue,
               "unrepresentable float32 range");
-  EXPECT_EQ(ten.mutableCTensor().version_, int64_t{0});
+  EXPECT_EQ(tensorVersion(ten.mutableCTensor()), uint32_t{0});
   expectGeneratorExactEqual(gen, before, "unrepresentable range touched gen");
   expectBytesEqual(ten.mutableCTensor().data.data, pattern.data(),
                    pattern.size(), "unrepresentable range wrote buffer");
@@ -219,7 +220,7 @@ TEST(RngUniformValidation, ZeroSizeInvalidRangeRejectedOnCpuAndMeta) {
       ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
       Generator_ gen = makeGenerator(Philox4x32, kDeviceCPU);
       Generator_ before = cloneGenerator(gen);
-      const int64_t versionBefore = ten.mutableCTensor().version_;
+      const uint32_t versionBefore = tensorVersion(ten.mutableCTensor());
       UniformParams params{
           .ten = &ten.mutableCTensor(),
           .low = rc.low,
@@ -228,7 +229,7 @@ TEST(RngUniformValidation, ZeroSizeInvalidRangeRejectedOnCpuAndMeta) {
       };
       expectError(uniform(&params), novaInvalidValue,
                   "zero-size invalid range");
-      EXPECT_EQ(ten.mutableCTensor().version_, versionBefore);
+      EXPECT_EQ(tensorVersion(ten.mutableCTensor()), versionBefore);
       expectGeneratorExactEqual(gen, before,
                                 "zero-size invalid range touched generator");
     }
@@ -246,8 +247,8 @@ TEST(RngUniformValidation, RejectsGpuGeneratorOnCpuTensor) {
   stampHostBytes(ten, pattern);
 
   Generator_ gpuGen{};
-  expectOk(generator_init(&gpuGen, Philox4x32, gpuAt(0), kUniformSeed,
-                          kUniformSubsequence),
+  expectOk(generator_init(&gpuGen, Philox4x32, gpuAt(0),
+                          kUniformSeed, kUniformSubsequence),
            "explicit gpu handle");
   Generator_ before = cloneGenerator(gpuGen);
   UniformParams params{
@@ -258,7 +259,7 @@ TEST(RngUniformValidation, RejectsGpuGeneratorOnCpuTensor) {
   };
   expectError(uniform(&params), novaInvalidDevice,
               "gpu generator on cpu tensor");
-  EXPECT_EQ(ten.mutableCTensor().version_, int64_t{0});
+  EXPECT_EQ(tensorVersion(ten.mutableCTensor()), uint32_t{0});
   expectGeneratorExactEqual(gpuGen, before,
                             "device mismatch touched generator");
   expectBytesEqual(ten.mutableCTensor().data.data, pattern.data(),
@@ -290,7 +291,7 @@ TEST(RngUniformValidation, RejectsCpuGeneratorOnGpuTensor) {
   };
   expectError(uniform(&params), novaInvalidDevice,
               "cpu generator on gpu tensor");
-  EXPECT_EQ(ten.mutableCTensor().version_, int64_t{0});
+  EXPECT_EQ(tensorVersion(ten.mutableCTensor()), uint32_t{0});
   expectGeneratorExactEqual(cpuGen, before,
                             "device mismatch touched generator");
   expectOk(transf_tensor_from_device(&ten.mutableCTensor(),
@@ -308,7 +309,7 @@ TEST(RngUniformMeta, ValidUniformIsNoOpAndBumpsVersionOnce) {
   Tensor &mten = meta.mutableCTensor();
   EXPECT_TRUE(is_meta(&mten));
   EXPECT_EQ(mten.storage, nullptr);
-  EXPECT_EQ(mten.version_, int64_t{0});
+  EXPECT_EQ(tensorVersion(mten), uint32_t{0});
   const UniformDtypeCase &cs = uniformCaseFor(kFloat32);
 
   Generator_ gen = makeGenerator(Philox4x32, kDeviceCPU);
@@ -320,9 +321,9 @@ TEST(RngUniformMeta, ValidUniformIsNoOpAndBumpsVersionOnce) {
       .generator = &gen,
   };
   expectOk(uniform(&params), "meta uniform first");
-  EXPECT_EQ(mten.version_, int64_t{1});
+  EXPECT_EQ(tensorVersion(mten), uint32_t{1});
   expectOk(uniform(&params), "meta uniform second");
-  EXPECT_EQ(mten.version_, int64_t{2});
+  EXPECT_EQ(tensorVersion(mten), uint32_t{2});
   expectGeneratorExactEqual(gen, before, "meta uniform advanced generator");
 
   Generator_ defaultBefore{};
@@ -334,7 +335,7 @@ TEST(RngUniformMeta, ValidUniformIsNoOpAndBumpsVersionOnce) {
       .generator = nullptr,
   };
   expectOk(uniform(&defaultParams), "meta uniform default");
-  EXPECT_EQ(mten.version_, int64_t{3});
+  EXPECT_EQ(tensorVersion(mten), uint32_t{3});
   Generator_ defaultAfter{};
   expectOk(default_generator(kDeviceCPU, &defaultAfter), "default after");
   expectGeneratorExactEqual(defaultAfter, defaultBefore,
@@ -376,7 +377,7 @@ TEST(RngUniformMeta, InvalidLayoutsRejectedWithoutVersionBump) {
 
     Generator_ gen = makeGenerator(Philox4x32, kDeviceCPU);
     Generator_ before = cloneGenerator(gen);
-    const int64_t versionBefore = view.get()->version_;
+    const uint32_t versionBefore = tensorVersion(*view.get());
     UniformParams params{
         .ten = view.get(),
         .low = cs.low,
@@ -385,7 +386,7 @@ TEST(RngUniformMeta, InvalidLayoutsRejectedWithoutVersionBump) {
     };
     expectError(uniform(&params), novaInvalidMemoryLayout,
                 "meta invalid layout");
-    EXPECT_EQ(view.get()->version_, versionBefore);
+    EXPECT_EQ(tensorVersion(*view.get()), versionBefore);
     expectGeneratorExactEqual(gen, before,
                               "meta layout rejection touched generator");
   }
@@ -423,7 +424,7 @@ TEST(RngUniformMeta, UnrepresentableRangeRejectedWithoutVersionBump) {
     ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
     Generator_ gen = makeGenerator(Philox4x32, kDeviceCPU);
     Generator_ before = cloneGenerator(gen);
-    const int64_t versionBefore = meta.mutableCTensor().version_;
+    const uint32_t versionBefore = tensorVersion(meta.mutableCTensor());
     UniformParams params{
         .ten = &meta.mutableCTensor(),
         .low = rc.low,
@@ -432,7 +433,7 @@ TEST(RngUniformMeta, UnrepresentableRangeRejectedWithoutVersionBump) {
     };
     expectError(uniform(&params), novaInvalidValue,
                 "meta unrepresentable range");
-    EXPECT_EQ(meta.mutableCTensor().version_, versionBefore);
+    EXPECT_EQ(tensorVersion(meta.mutableCTensor()), versionBefore);
     expectGeneratorExactEqual(gen, before,
                               "meta range rejection touched generator");
   }
@@ -450,7 +451,7 @@ TEST(RngUniformMeta, InvalidDtypeAndRangeLeaveVersionUnchanged) {
       .generator = nullptr,
   };
   expectError(uniform(&intParams), novaInvalidDtype, "meta invalid dtype");
-  EXPECT_EQ(metaInt.mutableCTensor().version_, int64_t{0});
+  EXPECT_EQ(tensorVersion(metaInt.mutableCTensor()), uint32_t{0});
 
   TensorCXX metaStorage({2U, 2U}, kFloat8E8M0fnu, kDeviceMeta, false, false,
                         &st);
@@ -463,7 +464,7 @@ TEST(RngUniformMeta, InvalidDtypeAndRangeLeaveVersionUnchanged) {
   };
   expectError(uniform(&storageParams), novaNotImplemented,
               "meta storage-only dtype");
-  EXPECT_EQ(metaStorage.mutableCTensor().version_, int64_t{0});
+  EXPECT_EQ(tensorVersion(metaStorage.mutableCTensor()), uint32_t{0});
 
   TensorCXX metaRange({2U, 2U}, kFloat32, kDeviceMeta, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
@@ -474,11 +475,11 @@ TEST(RngUniformMeta, InvalidDtypeAndRangeLeaveVersionUnchanged) {
       .generator = nullptr,
   };
   expectError(uniform(&rangeParams), novaInvalidValue, "meta invalid order");
-  EXPECT_EQ(metaRange.mutableCTensor().version_, int64_t{0});
+  EXPECT_EQ(tensorVersion(metaRange.mutableCTensor()), uint32_t{0});
   rangeParams.low = std::numeric_limits<float>::quiet_NaN();
   rangeParams.high = 1.0F;
   expectError(uniform(&rangeParams), novaInvalidValue, "meta nan bound");
-  EXPECT_EQ(metaRange.mutableCTensor().version_, int64_t{0});
+  EXPECT_EQ(tensorVersion(metaRange.mutableCTensor()), uint32_t{0});
 }
 
 /// @brief Meta fill succeeds as a no-op and bumps version once per call.
@@ -493,9 +494,9 @@ TEST(RngUniformMeta, FillAdvancesVersionOncePerCall) {
   data_ptr value{};
   value.f32 = &fillValue;
   expectOk(fill(&mten, value), "meta fill first");
-  EXPECT_EQ(mten.version_, int64_t{1});
+  EXPECT_EQ(tensorVersion(mten), uint32_t{1});
   expectOk(fill(&mten, value), "meta fill second");
-  EXPECT_EQ(mten.version_, int64_t{2});
+  EXPECT_EQ(tensorVersion(mten), uint32_t{2});
   EXPECT_EQ(mten.storage, nullptr);
   EXPECT_FALSE(is_allocated(&mten));
 }
