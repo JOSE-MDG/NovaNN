@@ -59,8 +59,8 @@ static inline novaStatus_t repr_status(novaError_t err) {
  * appends metadata. The shadow copy is released on every exit after
  * a successful allocation, including transfer failure (which the
  * triplicated predecessors handled inconsistently). The shadow aliases
- * the source's gradient through the bitwise copy, so every release path
- * drops that alias first and never frees the source's gradient chain.
+ * the source's gradient and version handle through the bitwise copy, so
+ * the shadow drops both aliases before any release path can touch them.
  *
  * @param[in]  ten  Pointer to the tensor to render. Allocated, or
  *                  META.
@@ -85,6 +85,8 @@ static inline novaStatus_t render_owned(const Tensor *ten,
   ReprContext ctx = {};
   StringBuilder sb;
   memcpy(&rten, ten, sizeof(Tensor));
+  // The shadow borrows rendering metadata; it does not own the source version.
+  rten.version = (VersionHandle){.cell = nullptr};
 
   if (device_tag_equal(ten->device, kDeviceGPU)) {
     if (!in_device(ten)) {

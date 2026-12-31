@@ -1,9 +1,6 @@
 /**
  * @file Patterns_test.cpp
  * @brief Unit tests for per-pattern Fast/Full launch geometry.
- *
- * Host-side arithmetic with stub device caps; no GPU is required.
- * Each case pins one documented decision from its pattern SPEC.
  */
 
 #include <array>
@@ -15,13 +12,11 @@
 #include <ncore/headeronly/macros.h>
 #include <tests/heuristics/Caps.hpp>
 
+using tests::heuristics::makeFp32TuningEntry;
 using tests::heuristics::testCaps;
 using tests::heuristics::testKernel;
 
-/**
- * @brief Aligned contiguous fp32 stream takes the capped Fast grid.
- * @test 1M elements: 256 threads, 1024-elem waves, 64-block cap.
- */
+/// @brief Aligned contiguous fp32 stream takes the capped Fast grid.
 TEST(ElementWiseFast, VectorizedCappedGrid) {
   hk::ElementWiseParams p{};
   p.device = testCaps();
@@ -37,7 +32,7 @@ TEST(ElementWiseFast, VectorizedCappedGrid) {
   p.numInputs = 2U;
   p.arithmeticIntensity = 0.08F;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Fast);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Fast);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 256U);
   EXPECT_EQ(cfg.blocks.x, 64U);
@@ -76,16 +71,13 @@ TEST(ReductionFast, OneBlockPerReduction) {
   p.inputItemSize = 4U;
   p.accumItemSize = 4U;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Fast);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Fast);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 256U);
   EXPECT_EQ(cfg.blocks.x, 4U);
 }
 
-/**
- * @brief Unknown caps still cap the Full thread budget.
- * @test 1M elements with zero caps: 256 threads, 256 blocks.
- */
+/// @brief Unknown caps still cap the Full thread budget.
 TEST(ElementWiseFull, UnknownCapsCapped) {
   hk::ElementWiseParams p{};
   p.numElements = 1ULL << 20U;
@@ -105,10 +97,7 @@ TEST(ElementWiseFull, UnknownCapsCapped) {
   EXPECT_EQ(cfg.blocks.y, 1U);
 }
 
-/**
- * @brief Wide axis splits keep every piece the combiner expects.
- * @test 1M extent x batch 2: 256 pieces, none trimmed to a wave budget.
- */
+/// @brief Wide axis splits keep every piece the combiner expects.
 TEST(ReductionFull, SplitPiecesCapped) {
   hk::ReductionParams p{};
   p.device = testCaps();
@@ -120,7 +109,7 @@ TEST(ReductionFull, SplitPiecesCapped) {
   p.inputItemSize = 4U;
   p.accumItemSize = 4U;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 256U);
   EXPECT_EQ(cfg.blocks.x, 2U);
@@ -139,7 +128,7 @@ TEST(LayoutFast, IdentityStreams) {
   p.perm[0] = 0U;
   p.perm[1] = 1U;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Fast);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Fast);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 256U);
   EXPECT_EQ(cfg.blocks.x, 64U);
@@ -157,7 +146,7 @@ TEST(LayoutFast, TransposeFixedTile) {
   p.perm[0] = 1U;
   p.perm[1] = 0U;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Fast);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Fast);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 32U);
   EXPECT_EQ(cfg.threads.y, 8U);
@@ -195,11 +184,7 @@ TEST(LayoutFull, OversizedRankFloors) {
   EXPECT_EQ(cfg.blocks.x, 1U);
 }
 
-/**
- * @brief Every legal tensor rank resolves one streaming geometry.
- * @test Ranks 1..64 with a fixed element count: no rank cliff and no
- *       undefined shift in the permutation mask.
- */
+/// @brief Every legal tensor rank resolves one streaming geometry.
 TEST(LayoutFull, RankSweepStreams) {
   hk::LayoutTransformParams base{};
   base.device = testCaps();
@@ -231,10 +216,7 @@ TEST(LayoutFull, RankSweepStreams) {
   }
 }
 
-/**
- * @brief Rank past the staging cap streams instead of serializing.
- * @test Rank 65 with 1M elements must not fall to the all-ones floor.
- */
+/// @brief Rank past the staging cap streams instead of serializing.
 TEST(LayoutFull, RankPastStagingStreams) {
   hk::LayoutTransformParams p{};
   p.device = testCaps();
@@ -252,10 +234,7 @@ TEST(LayoutFull, RankPastStagingStreams) {
   EXPECT_EQ(cfg.blocks.x, 64U);
 }
 
-/**
- * @brief The permutation seen-set covers ranks past 32.
- * @test Rank-33 identity is valid; a duplicate inside it is not.
- */
+/// @brief The permutation seen-set covers ranks past 32.
 TEST(LayoutValidation, PermMaskCoversRank33) {
   hk::LayoutTransformParams p{};
   p.layout.ndim = 33U;
@@ -278,7 +257,7 @@ TEST(ScanFast, OneBlockPerScan) {
   p.inclusive = true;
   p.op = hk::ScanOp::Add;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Fast);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Fast);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.blocks.x, 8U);
 }
@@ -296,10 +275,7 @@ TEST(ScanFast, RestrictedOpFailsCoverage) {
   EXPECT_FALSE(hk::coversParallelScanFast(p));
 }
 
-/**
- * @brief Long axis splits into pieces across the batch grid.
- * @test 8192-wide axis, 2 scans: 5 pieces of 1792, grid 2x5.
- */
+/// @brief Long axis splits into pieces across the batch grid.
 TEST(ScanFull, MultiPieceGrid) {
   hk::ParallelScanParams p{};
   p.device = testCaps();
@@ -310,7 +286,7 @@ TEST(ScanFull, MultiPieceGrid) {
   p.inclusive = true;
   p.op = hk::ScanOp::Add;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 256U);
   EXPECT_EQ(cfg.threads.y, 1U);
@@ -329,7 +305,7 @@ TEST(SortHistogramFast, SmallHistogram) {
   p.mode = hk::SortHistMode::Histogram;
   p.keyItemSize = 4U;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Fast);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Fast);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 256U);
   EXPECT_EQ(cfg.blocks.x, 64U);
@@ -350,10 +326,7 @@ TEST(SortHistogramFast, OversizedBinsFailCoverage) {
   EXPECT_FALSE(hk::coversSortHistogramFast(p));
 }
 
-/**
- * @brief Sort mode past the Fast element bound takes the Full grid.
- * @test 1M keys: 8-bit radix fits shared, 256 threads, capped at 64.
- */
+/// @brief Sort mode past the Fast element bound takes the Full grid.
 TEST(SortFull, SortModeGrid) {
   hk::SortHistogramParams p{};
   p.device = testCaps();
@@ -363,7 +336,7 @@ TEST(SortFull, SortModeGrid) {
   p.keyItemSize = 4U;
   p.valueItemSize = 4U;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 256U);
   EXPECT_EQ(cfg.blocks.x, 64U);
@@ -392,7 +365,7 @@ TEST(SpatialFast, PointwiseTile) {
   p.dilationW = 1U;
   p.dilationD = 1U;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Fast);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Fast);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 16U);
   EXPECT_EQ(cfg.threads.y, 16U);
@@ -420,10 +393,7 @@ TEST(SpatialFast, StridedFailsCoverage) {
   EXPECT_FALSE(hk::coversSpatialNeighborhoodFast(p));
 }
 
-/**
- * @brief Strided 3D convolution takes the scored Full grid.
- * @test 64-cubed, 8 channels, stride 2: D tiles live in z only.
- */
+/// @brief Strided 3D convolution takes the scored Full grid.
 TEST(SpatialFull, StridedGrid) {
   hk::SpatialNeighborhoodParams p{};
   p.device = testCaps();
@@ -444,7 +414,7 @@ TEST(SpatialFull, StridedGrid) {
   p.dilationW = 1U;
   p.dilationD = 1U;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 8U);
   EXPECT_EQ(cfg.threads.y, 4U);
@@ -453,10 +423,7 @@ TEST(SpatialFull, StridedGrid) {
   EXPECT_EQ(cfg.blocks.z, 8U);
 }
 
-/**
- * @brief 512-cubed GEMM takes block-per-tile without splits.
- * @test 16 tiles of 128, K too short to split.
- */
+/// @brief 512-cubed GEMM takes block-per-tile without splits.
 TEST(GemmFull, MediumBlockPerTile) {
   hk::GemmParams p{};
   p.device = testCaps();
@@ -469,31 +436,19 @@ TEST(GemmFull, MediumBlockPerTile) {
   p.aRowMajor = true;
   p.bRowMajor = true;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 256U);
   EXPECT_EQ(cfg.blocks.x, 32U);
 }
 
-/**
- * @brief Tuning-table hit overrides tiles and splits.
- * @test Persistent schedule collapses the grid to one resident wave.
- */
+/// @brief Tuning-table hit overrides tiles and splits.
 TEST(GemmFull, TuningHitOverrides) {
-  const std::array<hk::GemmTuningEntry, 1> entries{{{
-      .mBucket = 1024ULL,
-      .nBucket = 1024ULL,
-      .kBucket = 1024ULL,
-      .dtypeTag =
-          hk::detail::foldDtypeTag(static_cast<uint64_t>(DTypeTag::Float32),
-                                   static_cast<uint64_t>(DTypeTag::Float32)),
-      .archTag = 90U,
-      .tileM = 64U,
-      .tileN = 64U,
-      .tileK = 32U,
-      .stages = 3U,
-      .numSplits = 4U,
-  }}};
+  const std::array<hk::GemmTuningEntry, 1> entries{
+      {
+          makeFp32TuningEntry(1024ULL, 1024ULL, 1024ULL, 64U, 64U, 32U, 3U, 4U),
+      },
+  };
   const hk::GemmTuningTable table{.entries = entries.data(), .numEntries = 1U};
 
   hk::GemmParams p{};
@@ -508,31 +463,18 @@ TEST(GemmFull, TuningHitOverrides) {
   p.bRowMajor = true;
   p.tuningTable = &table;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.blocks.x, 64U);
 }
 
-/**
- * @brief Tuning-table row tagged for another dtype must miss.
- * @test fp32-tagged row with an fp16 query falls back to the
- * analytic 64-block grid instead of the recorded 8.
- */
+/// @brief Tuning-table row tagged for another dtype must miss.
 TEST(GemmFull, TuningWrongDtypeMisses) {
-  const std::array<hk::GemmTuningEntry, 1> entries{{{
-      .mBucket = 1024ULL,
-      .nBucket = 1024ULL,
-      .kBucket = 1024ULL,
-      .dtypeTag =
-          hk::detail::foldDtypeTag(static_cast<uint64_t>(DTypeTag::Float32),
-                                   static_cast<uint64_t>(DTypeTag::Float32)),
-      .archTag = 90U,
-      .tileM = 64U,
-      .tileN = 64U,
-      .tileK = 32U,
-      .stages = 3U,
-      .numSplits = 4U,
-  }}};
+  const std::array<hk::GemmTuningEntry, 1> entries{
+      {
+          makeFp32TuningEntry(1024ULL, 1024ULL, 1024ULL, 64U, 64U, 32U, 3U, 4U),
+      },
+  };
   const hk::GemmTuningTable table{.entries = entries.data(), .numEntries = 1U};
 
   hk::GemmParams p{};
@@ -547,7 +489,7 @@ TEST(GemmFull, TuningWrongDtypeMisses) {
   p.bRowMajor = true;
   p.tuningTable = &table;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 256U);
   EXPECT_EQ(cfg.blocks.x, 64U);
@@ -555,10 +497,7 @@ TEST(GemmFull, TuningWrongDtypeMisses) {
   EXPECT_EQ(cfg.blocks.y, 1U);
 }
 
-/**
- * @brief Analytic split-K refills idle waves on large K.
- * @test 256x256x4096 on 8 SMs: 4 tiles, last wave short, 2 splits.
- */
+/// @brief Analytic split-K refills idle waves on large K.
 TEST(GemmFull, SplitKRefillsWaves) {
   hk::GemmParams p{};
   p.device = testCaps();
@@ -571,7 +510,7 @@ TEST(GemmFull, SplitKRefillsWaves) {
   p.aRowMajor = true;
   p.bRowMajor = true;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 256U);
   EXPECT_EQ(cfg.blocks.x, 32U);
@@ -579,10 +518,7 @@ TEST(GemmFull, SplitKRefillsWaves) {
   EXPECT_EQ(cfg.blocks.y, 1U);
 }
 
-/**
- * @brief Tile counts past eight waves switch to the persistent grid.
- * @test 1152x1152 output tiles dwarf the device: grid collapses to one wave.
- */
+/// @brief Tile counts past eight waves switch to the persistent grid.
 TEST(GemmFull, PersistentCollapsesGrid) {
   hk::GemmParams p{};
   p.device = testCaps();
@@ -595,7 +531,7 @@ TEST(GemmFull, PersistentCollapsesGrid) {
   p.aRowMajor = true;
   p.bRowMajor = true;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 256U);
   EXPECT_EQ(cfg.blocks.x, 64U);
@@ -614,7 +550,7 @@ TEST(GatherFast, SmallSegmentsStream) {
   p.indicesUnique = true;
   p.segmentSize = 2ULL;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Fast);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Fast);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 256U);
 }
@@ -631,10 +567,7 @@ TEST(GatherFast, LargeSegmentsFailCoverage) {
   EXPECT_FALSE(hk::coversGatherScatterFast(p));
 }
 
-/**
- * @brief Medium segments take one warp per segment group.
- * @test 128-byte segments: 3200 elements in 25 warp-sized groups.
- */
+/// @brief Medium segments take one warp per segment group.
 TEST(GatherFull, WarpPerSegment) {
   hk::GatherScatterParams p{};
   p.device = testCaps();
@@ -645,7 +578,7 @@ TEST(GatherFull, WarpPerSegment) {
   p.indicesUnique = true;
   p.segmentSize = 32ULL;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 32U);
   EXPECT_EQ(cfg.blocks.x, 25U);
@@ -653,10 +586,7 @@ TEST(GatherFull, WarpPerSegment) {
   EXPECT_EQ(cfg.blocks.y, 1U);
 }
 
-/**
- * @brief Unlisted epilogue work never claims the cheap path.
- * @test 64-cubed is Fast-sized, but Custom forces Full; grid stays trivial.
- */
+/// @brief Unlisted epilogue work never claims the cheap path.
 TEST(GemmFull, CustomEpilogueForcesFull) {
   hk::GemmParams p{};
   p.device = testCaps();
@@ -670,7 +600,7 @@ TEST(GemmFull, CustomEpilogueForcesFull) {
   p.bRowMajor = true;
   p.epilogue.activation = hk::ActivationKind::Custom;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 256U);
   EXPECT_EQ(cfg.blocks.x, 1U);
@@ -678,10 +608,7 @@ TEST(GemmFull, CustomEpilogueForcesFull) {
   EXPECT_EQ(cfg.blocks.y, 1U);
 }
 
-/**
- * @brief Forced StreamK takes the resident-wave fixed grid.
- * @test 256x256x16: Auto sizes 4 block-per-tile, StreamK takes the wave.
- */
+/// @brief Forced StreamK takes the resident-wave fixed grid.
 TEST(GemmFull, StreamKFixesGrid) {
   hk::GemmParams p{};
   p.device = testCaps();
@@ -695,7 +622,7 @@ TEST(GemmFull, StreamKFixesGrid) {
   p.bRowMajor = true;
   p.schedule = hk::CtaSchedule::StreamK;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
   const hk::LaunchConfig forced = hk::resolveLaunchConfig(p);
   EXPECT_EQ(forced.threads.x, 256U);
   EXPECT_EQ(forced.blocks.x, 64U);
@@ -706,10 +633,7 @@ TEST(GemmFull, StreamKFixesGrid) {
   EXPECT_EQ(analytic.blocks.x, 4U);
 }
 
-/**
- * @brief Grouped traversal is record-only for downstream pid mapping.
- * @test Same shape sizes the identical grid under both orders.
- */
+/// @brief Grouped traversal is record-only for downstream pid mapping.
 TEST(GemmFull, TraversalGroupedRecordOnly) {
   hk::GemmParams p{};
   p.device = testCaps();
@@ -723,7 +647,7 @@ TEST(GemmFull, TraversalGroupedRecordOnly) {
   p.bRowMajor = true;
   p.traversal = hk::TraversalOrder::RowMajor;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
   const hk::LaunchConfig row = hk::resolveLaunchConfig(p);
   p.traversal = hk::TraversalOrder::Grouped;
   const hk::LaunchConfig grouped = hk::resolveLaunchConfig(p);
@@ -756,7 +680,7 @@ TEST(FusedFast, SingleStageMatchesStage) {
   p.numStages = 1U;
   p.smemReusable = true;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Fast);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Fast);
   const hk::LaunchConfig stageCfg = hk::resolveLaunchConfig(stage);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, stageCfg.threads.x);
@@ -765,10 +689,7 @@ TEST(FusedFast, SingleStageMatchesStage) {
   EXPECT_EQ(cfg.blocks.x, 4U);
 }
 
-/**
- * @brief Tiny fusion shrinks the grid to its stage work.
- * @test 64 elements need one 256-thread block, not the device-wide grid.
- */
+/// @brief Tiny fusion shrinks the grid to its stage work.
 TEST(FusedFast, TinyFusionShrinksGrid) {
   hk::ElementWiseParams stage{};
   stage.device = testCaps();
@@ -791,16 +712,13 @@ TEST(FusedFast, TinyFusionShrinksGrid) {
   p.numStages = 1U;
   p.smemReusable = true;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Fast);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Fast);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 256U);
   EXPECT_EQ(cfg.blocks.x, 1U);
 }
 
-/**
- * @brief Rank-3 transpose takes the budgeted Full tile.
- * @test 4x4x4 reversed: 32-wide tile, 8 rows, outer dim in z.
- */
+/// @brief Rank-3 transpose takes the budgeted Full tile.
 TEST(LayoutFull, Rank3Geometry) {
   hk::LayoutTransformParams p{};
   p.device = testCaps();
@@ -814,7 +732,7 @@ TEST(LayoutFull, Rank3Geometry) {
   p.perm[1] = 1U;
   p.perm[2] = 0U;
 
-  ASSERT_TRUE(hk::resolveTier(p) == hk::HeuristicTier::Full);
+  ASSERT_EQ(hk::resolveTier(p), hk::HeuristicTier::Full);
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p);
   EXPECT_EQ(cfg.threads.x, 32U);
   EXPECT_EQ(cfg.threads.y, 8U);
@@ -849,11 +767,7 @@ TEST(FusedValidation, OversizedStageCountFloors) {
   EXPECT_EQ(cfg.blocks.x, 1U);
 }
 
-/**
- * @brief Self-referential fusion terminates instead of recursing forever.
- * @test A stage pointing at its own params degrades to the device-wide
- * grid past the nesting cap.
- */
+/// @brief Self-referential fusion terminates instead of recursing forever.
 TEST(FusedValidation, SelfCycleTerminates) {
   hk::FusedOperatorParams p{};
   p.device = testCaps();
@@ -867,10 +781,7 @@ TEST(FusedValidation, SelfCycleTerminates) {
   EXPECT_EQ(cfg.blocks.x, 64U);
 }
 
-/**
- * @brief Stateful partials shrink the single-block cap.
- * @test Tight shared budget: Add fits 2048, ArgMax only 1024.
- */
+/// @brief Stateful partials shrink the single-block cap.
 TEST(ReductionOps, StatefulPartialsShrinkCap) {
   auto make = [](hk::ReductionOp op) {
     hk::ReductionParams p{};
@@ -907,10 +818,7 @@ TEST(ReductionOps, MeanVarTriplesCap) {
   EXPECT_TRUE(hk::coversReductionFast(p));
 }
 
-/**
- * @brief Non-combinable ops keep full thread blocks.
- * @test Median at extent 512 skips the single-warp shrink Add takes.
- */
+/// @brief Non-combinable ops keep full thread blocks.
 TEST(ReductionOps, MedianSkipsShuffleShrink) {
   auto make = [](hk::ReductionOp op) {
     hk::ReductionParams p{};

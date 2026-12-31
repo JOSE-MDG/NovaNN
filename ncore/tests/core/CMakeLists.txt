@@ -11,7 +11,7 @@ stays valid even if the directory is emptied.
 
 Targets created:
 
-``ncore_core_tests`` — alias ``ncore::tests::native::core``
+``ncore_core_tests`` - alias ``ncore::tests::native::core``
   GoogleTest executable built from all ``*.cpp`` files in this
   directory.
 #]=======================================================================]
@@ -42,17 +42,16 @@ if(TEST_SOURCES)
     nova_configure_build_flags(ncore_core_tests)
     nova_configure_cpu_target(ncore_core_tests)
 
+    if(NOVA_HAS_CUDA)
+        nova_configure_cuda_target(ncore_core_tests)
+        nova_configure_cuda_runtime_target(ncore_core_tests)
+    endif()
 
-if(NOVA_HAS_CUDA)
-    nova_configure_cuda_target(ncore_core_tests)
-    nova_configure_cuda_runtime_target(ncore_core_tests)
-endif()
-
-if(NOVA_HAS_HIP)
-    nova_configure_hip_target(ncore_core_tests)
-    nova_configure_hip_includes_target(ncore_core_tests)
-    nova_configure_hip_runtime_target(ncore_core_tests)
-endif()
+    if(NOVA_HAS_HIP)
+        nova_configure_hip_target(ncore_core_tests)
+        nova_configure_hip_includes_target(ncore_core_tests)
+        nova_configure_hip_runtime_target(ncore_core_tests)
+    endif()
 
     add_dependencies(ncore_core_tests nova::codegen)
 

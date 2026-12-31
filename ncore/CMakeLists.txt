@@ -8,8 +8,8 @@ subdirectories and builds the core object libraries.
 Targets created:
 
 ``ncore_obj`` — alias ``ncore::obj::core``
-  OBJECT library with C sources from ``repr/``, ``core/`` and
-  ``heuristics/``.
+  OBJECT library with C sources from ``repr/``, ``core/``,
+  ``heuristics/`` and ``ops/``.
 
 ``autograd_obj`` — alias ``ncore::obj::autograd``
   OBJECT library with the autograd C++ sources.
@@ -26,6 +26,7 @@ file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_SOURCE_DIR}/ncore/src/repr/*.c"
     "${CMAKE_SOURCE_DIR}/ncore/src/core/*.c"
     "${CMAKE_SOURCE_DIR}/ncore/src/heuristics/*.c"
+    "${CMAKE_SOURCE_DIR}/ncore/src/ops/*.c"
 )
 
 add_library(ncore_obj OBJECT ${CORE_SOURCES})
@@ -51,6 +52,9 @@ target_link_libraries(ncore_obj PRIVATE ncore::native)
 
 nova_configure_build_flags(ncore_obj)
 nova_configure_cpu_target(ncore_obj)
+nova_configure_dnnl_target(ncore_obj)
+nova_configure_cudnn_target(ncore_obj)
+nova_configure_miopen_target(ncore_obj)
 
 if(NOVA_HAS_CUDA)
     nova_configure_cuda_target(ncore_obj)

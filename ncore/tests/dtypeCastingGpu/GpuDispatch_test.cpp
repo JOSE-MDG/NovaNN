@@ -1,13 +1,6 @@
 /**
  * @file GpuDispatch_test.cpp
  * @brief Device dispatch coverage for the GPU dtype casting path.
- *
- * Verifies the full pair registry resolves in GPU test binaries,
- * converts absolute-value smoke cases on the active backend, covers
- * a large multi-block tensor, and pins the status edges that need no
- * device launch (shape mismatch and empty tensors through the
- * backend launcher directly; unsupported and identity pairs through
- * cast() on CPU tensors).
  */
 
 #include <gtest/gtest.h>
@@ -23,6 +16,7 @@
 #include <ncore/tensor.h>
 
 #include <tests/common/Gpu.hpp>
+#include <tests/common/Status.hpp>
 #include <tests/gpu/Casting.hpp>
 #include <tests/oracle/CastingOracle.hpp>
 #include <tests/rng/Fill.hpp>
@@ -33,65 +27,22 @@ using ncore::wrappers::TensorCXX;
 using tests::casting::allPairs;
 using tests::casting::findPairFor;
 using tests::casting::kExpectedCastPairCount;
+using tests::casting::kFamilySamples;
 using tests::casting::readRaw;
 using tests::casting::writeRaw;
+using tests::common::expectError;
+using tests::common::expectOk;
 using tests::gpu::callBackendLauncher;
+using tests::gpu::castOnDevice;
 using tests::gpu::expectHomeEqualRef;
+using tests::gpu::fetchHome;
 using tests::gpu::makeDevicePair;
 using tests::gpu::scalarRef;
+using tests::gpu::stageToDevice;
 using tests::rng::kDefaultSeed;
-
-/// One absolute conversion with exact expectations in both formats.
-struct GpuFamilySample {
-  DType_ src;
-  DType_ dst;
-  uint64_t srcPattern;
-  uint64_t dstPattern;
-  const char *label;
-};
-
-/// Representatives mirroring the CPU dispatch families.
-constexpr std::array<GpuFamilySample, 7> kGpuFamilySamples{{
-    {.src = kFloat16,
-     .dst = kFloat32,
-     .srcPattern = 0x3C00,
-     .dstPattern = 0x3F800000,
-     .label = "fp->fp"},
-    {.src = kFloat32,
-     .dst = kSigned8,
-     .srcPattern = 0x40600000,
-     .dstPattern = 0x03,
-     .label = "fp->int"},
-    {.src = kSigned8,
-     .dst = kFloat32,
-     .srcPattern = 0xFD,
-     .dstPattern = 0xC0400000,
-     .label = "int->fp"},
-    {.src = kSigned8,
-     .dst = kSigned32,
-     .srcPattern = 0xFB,
-     .dstPattern = 0xFFFFFFFBULL,
-     .label = "s->s"},
-    {.src = kUnSigned8,
-     .dst = kUnSigned32,
-     .srcPattern = 0xC8,
-     .dstPattern = 0xC8,
-     .label = "u->u"},
-    {.src = kSigned16,
-     .dst = kUnSigned8,
-     .srcPattern = 0xFFFF,
-     .dstPattern = 0x00,
-     .label = "s->u"},
-    {.src = kUnSigned64,
-     .dst = kSigned8,
-     .srcPattern = 100,
-     .dstPattern = 100,
-     .label = "u->s"},
-}};
 
 } // namespace
 
-/// @brief Verifies the full pair registry resolves in GPU test binaries.
 TEST(GpuDispatch, AllSupportedPairsResolve) {
   const auto &pairs = allPairs();
   ASSERT_EQ(pairs.size(), kExpectedCastPairCount);
@@ -103,15 +54,15 @@ TEST(GpuDispatch, AllSupportedPairsResolve) {
 /// @brief Converts one absolute value per family on the device.
 TEST(GpuDispatch, FamilySmokeValuesMatchBitwise) {
   NOVA_TEST_REQUIRE_GPU();
-  for (const auto &sample : kGpuFamilySamples) {
+  for (const auto &sample : kFamilySamples) {
     SCOPED_TRACE(sample.label);
     auto gp = makeDevicePair(sample.src, sample.dst, 4, kDefaultSeed);
     ASSERT_TRUE(gp.ok);
     writeRaw(gp.host.src.mutableCTensor(), 0, sample.srcPattern);
-    ASSERT_EQ(stageToDevice(gp).err, novaSuccess);
-    ASSERT_EQ(castOnDevice(gp, sample.dst).err, novaSuccess);
+    expectOk(stageToDevice(gp), "stage smoke value");
+    expectOk(castOnDevice(gp, sample.dst), "device cast");
     scalarRef(gp, findPairFor(sample.src, sample.dst));
-    ASSERT_EQ(fetchHome(gp).err, novaSuccess);
+    expectOk(fetchHome(gp), "fetch home");
     expectHomeEqualRef(gp, sample.label);
     EXPECT_EQ(readRaw(gp.home.getCTensor(), 0), sample.dstPattern)
         << sample.label;
@@ -156,7 +107,6 @@ TEST(GpuDispatch, TailSizesMatchBitwise) {
   }
 }
 
-/// @brief Verifies packed FP4 device pairs relate widths by two.
 TEST(GpuDispatch, Fp4DevicePairWidthsMatch) {
   NOVA_TEST_REQUIRE_GPU();
   auto up = makeDevicePair(kFloat4E2M1fn, kFloat32, 10, kDefaultSeed);
@@ -175,12 +125,6 @@ TEST(GpuDispatch, Fp4DevicePairWidthsMatch) {
   expectHomeEqualRef(pk, "fp4 pack");
 }
 
-/**
- * @brief Verifies shape mismatch reports without any device launch.
- *
- * Uses hand-built metadata structs because the shape check precedes
- * the device query; no hardware is required.
- */
 TEST(GpuDispatch, ShapeMismatchReportsStatus) {
 #if !defined(NOVA_HAS_CUDA) && !defined(NOVA_HAS_HIP)
   GTEST_SKIP() << "no GPU backend compiled in";
@@ -195,13 +139,6 @@ TEST(GpuDispatch, ShapeMismatchReportsStatus) {
 #endif
 }
 
-/**
- * @brief Verifies empty tensors succeed without any device launch.
- *
- * Uses hand-built metadata structs because the public tensor API
- * cannot construct zero-size tensors; the launcher returns before
- * any device query, so no hardware is required.
- */
 TEST(GpuDispatch, EmptyTensorsSucceed) {
 #if !defined(NOVA_HAS_CUDA) && !defined(NOVA_HAS_HIP)
   GTEST_SKIP() << "no GPU backend compiled in";
@@ -212,16 +149,10 @@ TEST(GpuDispatch, EmptyTensorsSucceed) {
   Tensor dst{};
   dst.size = 0;
   dst.dtype = kFloat16;
-  EXPECT_EQ(callBackendLauncher(&src, &dst).err, novaSuccess);
+  expectOk(callBackendLauncher(&src, &dst), "empty tensors");
 #endif
 }
 
-/**
- * @brief Verifies identity and quantized pairs report unsupported.
- *
- * Runs on CPU tensors through cast(), so no hardware is required:
- * both cases land in the null-dispatch guard.
- */
 TEST(GpuDispatch, UnsupportedPairsReportStatus) {
   novaStatus_t st{};
   TensorCXX src({4}, kFloat32, kDeviceCPU, false, false, &st);
@@ -230,7 +161,7 @@ TEST(GpuDispatch, UnsupportedPairsReportStatus) {
   ASSERT_EQ(st.err, novaSuccess);
   Tensor sv = src.mutableCTensor();
   Tensor dv = dst.mutableCTensor();
-  EXPECT_EQ(cast(&sv, &dv, kFloat32).err, novaCastNotSupported);
+  expectError(cast(&sv, &dv, kFloat32), novaCastNotSupported, "identity cast");
 
   TensorCXX qsrc({4}, kQSigned8, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
@@ -238,5 +169,6 @@ TEST(GpuDispatch, UnsupportedPairsReportStatus) {
   ASSERT_EQ(st.err, novaSuccess);
   Tensor qsv = qsrc.mutableCTensor();
   Tensor qdv = qdst.mutableCTensor();
-  EXPECT_EQ(cast(&qsv, &qdv, kFloat32).err, novaCastNotSupported);
+  expectError(cast(&qsv, &qdv, kFloat32), novaCastNotSupported,
+              "quantized cast");
 }

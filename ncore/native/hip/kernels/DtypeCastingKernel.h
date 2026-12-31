@@ -16,6 +16,7 @@
 
 #include <ncore/core/status.h>
 #include <ncore/headeronly/macros.h>
+#include <ncore/headeronly/stream_types.h>
 #include <ncore/tensor.h>
 
 #ifdef __cplusplus
@@ -34,6 +35,8 @@ extern "C" {
  * @param[in,out] dst  Destination tensor.  Must reside in HIP device
  *                     memory, have the target dtype, and match
  *                     @p src in shape.
+ * @param[in]     stream  HIP stream that receives the launch, normally
+ *                        the device engine stream.
  *
  * @return @ref novaSuccess on success, or an error status describing
  *         the failure.
@@ -44,8 +47,8 @@ extern "C" {
  *
  * @see launchDtypeCastingKernel()  Device-agnostic dispatch entry point.
  */
-novaStatus_t launchHipDtypeCastingKernel(const Tensor *restrict src,
-                                         Tensor *restrict dst);
+novaStatus_t launchHipDtypeCastingKernel(const Tensor *src, Tensor *dst,
+                                         hipStream_t stream);
 
 #ifdef __cplusplus
 }

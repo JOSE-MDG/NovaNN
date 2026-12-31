@@ -9,11 +9,13 @@ and the rocclr null-stream orphan behavior.
 The batched-vs-sync-per-op ratio is a measurement of the host, not of the
 code, so it ships as a disabled test that CTest never schedules.
 
-The executable is only created when *.cpp files exist, so the file stays
-valid even if the directory is emptied.
+The executable is only created when ``*.cpp`` files exist, so the file
+stays valid even if the directory is emptied.
 
 Targets created:
-  ``ncore_engine_stream_tests`` (alias ``ncore::tests::native::engine_stream``)
+
+``ncore_engine_stream_tests`` - alias ``ncore::tests::native::engine_stream``
+  GoogleTest executable built from all ``*.cpp`` files in this directory.
 #]=======================================================================]
 
 file(GLOB TEST_SOURCES CONFIGURE_DEPENDS

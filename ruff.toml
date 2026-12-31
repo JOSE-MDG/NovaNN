@@ -1,22 +1,35 @@
 line-length = 80
 target-version = "py312"
 
+extend-exclude = [
+    "build",
+    "thirdParty",
+    ".agents",
+]
+
 [lint]
 extend-select = [
-    "B",
     "C4",
     "D",
     "I",
-    "UP",
-    "SIM",
-    "TCH",
-    "RUF",
+    "TC",
     "PERF",
     "FLY",
-    "FURB",
 ]
 
-ignore = ["D100", "D104", "D203", "D213"]
+ignore = [
+    "D100",  # missing docstring in public module
+    "D101",  # missing docstring in public class
+    "D102",  # missing docstring in public method
+    "D103",  # missing docstring in public function
+    "D104",  # missing docstring in public package
+    "D105",  # missing docstring in magic method
+    "D107",  # missing docstring in __init__
+    "D415",  # docstring summary without terminal punctuation
+    "RUF001",  # ambiguous unicode character in string
+    "RUF002",  # ambiguous unicode character in docstring
+    "RUF003",  # ambiguous unicode character in comment
+]
 
 [lint.pydocstyle]
 convention = "google"
@@ -28,6 +41,5 @@ known-first-party = ["nova"]
 "__init__.py" = ["F401"]
 
 [format]
-preview = true
 quote-style = "double"
 indent-style = "space"

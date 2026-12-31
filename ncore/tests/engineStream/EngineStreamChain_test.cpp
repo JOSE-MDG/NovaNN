@@ -1,7 +1,6 @@
 /**
  * @file EngineStreamChain_test.cpp
- * @brief Engine-stream pattern gates: reuse, pageable pipeline correctness,
- *        cross-stream reuse guards, and batched-vs-sync-per-op ratio.
+ * @brief Engine-stream pattern gates and non-blocking transfer tests.
  */
 
 #include <gtest/gtest.h>
@@ -13,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -21,12 +21,12 @@
 
 #include <ncore/memory/ffi.hpp>
 #include <tests/common/Gpu.hpp>
+#include <tests/common/Status.hpp>
+#include <tests/gpu/HazardKernel.hpp>
 #include <tests/gpu/Stream.hpp>
 #include <tests/memory/DeviceBuffer.hpp>
 #include <tests/memory/PoolStats.hpp>
 #include <tests/tensor/TensorUtils.hpp>
-
-#include "HazardKernel.hpp"
 
 #if defined(NOVA_HAS_CUDA)
 #include <cuda_runtime_api.h>
@@ -38,10 +38,15 @@ namespace {
 
 #if defined(NOVA_HAS_CUDA) || defined(NOVA_HAS_HIP)
 
-using namespace tests::gpu;
-
-using tests::memory::getPoolStats;
+using tests::common::messageOf;
+using tests::gpu::kRuntimeErrorNotReady;
+using tests::gpu::kRuntimeSuccess;
+using tests::gpu::runtimeGetDevice;
+using tests::gpu::runtimeStreamQuery;
+using tests::gpu::runtimeStreamSynchronize;
+using tests::gpu::ScopedStream;
 using tests::memory::ScopedDeviceBuffer;
+using tests::tensor::expectBytesEqual;
 
 #endif // NOVA_HAS_CUDA || NOVA_HAS_HIP
 
@@ -51,6 +56,7 @@ using tests::memory::ScopedDeviceBuffer;
 
 TEST(EngineStreamChain, SameStreamImmediateReuse) {
   NOVA_TEST_REQUIRE_GPU();
+  novaStatus_t status{};
   ScopedStream stream;
   ASSERT_EQ(stream.create(), kRuntimeSuccess);
 
@@ -58,17 +64,14 @@ TEST(EngineStreamChain, SameStreamImmediateReuse) {
   ASSERT_EQ(runtimeGetDevice(&deviceId), kRuntimeSuccess);
 
   DeviceMemoryPoolStats before{};
-  novaStatus_t status = getPoolStats(deviceId, &before);
-  if (status.err == novaMemoryPoolsNotNativelySupported) {
-    GTEST_SKIP() << "Current device does not support native memory pools";
-  }
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
-  ASSERT_TRUE(before.native_pool_supported);
+  NOVA_TEST_REQUIRE_NATIVE_POOL(deviceId, &before);
 
-  constexpr std::array<std::uint8_t, 12> expected{
-      0x11, 0x21, 0x31, 0x41, 0x51, 0x61, 0x71, 0x81, 0x91, 0xa1, 0xb1, 0xc1};
-  constexpr std::array<std::uint8_t, 12> expected2{
-      0x12, 0x22, 0x32, 0x42, 0x52, 0x62, 0x72, 0x82, 0x92, 0xa2, 0xb2, 0xc2};
+  constexpr std::array<uint8_t, 12> expected{
+      0x11, 0x21, 0x31, 0x41, 0x51, 0x61, 0x71, 0x81, 0x91, 0xa1, 0xb1, 0xc1,
+  };
+  constexpr std::array<uint8_t, 12> expected2{
+      0x12, 0x22, 0x32, 0x42, 0x52, 0x62, 0x72, 0x82, 0x92, 0xa2, 0xb2, 0xc2,
+  };
 
   int reuseCount = 0;
   int dataOk = 0;
@@ -76,20 +79,20 @@ TEST(EngineStreamChain, SameStreamImmediateReuse) {
   for (int round = 0; round < rounds; ++round) {
     ScopedDeviceBuffer buffer(stream.opaque());
     status = buffer.reserve(expected.size());
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
     ASSERT_EQ(buffer.deviceId(), deviceId);
 
     const void *firstPtr = buffer.get().ptr;
     status = deviceTransfer(expected.data(), buffer.get().ptr,
                             deviceMemcpyHostToDevice, expected.size(),
                             stream.opaque(), true);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
     status = buffer.release();
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
     status = buffer.reserve(expected.size());
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
     if (buffer.get().ptr == firstPtr) {
       ++reuseCount;
     }
@@ -97,13 +100,13 @@ TEST(EngineStreamChain, SameStreamImmediateReuse) {
     status = deviceTransfer(expected2.data(), buffer.get().ptr,
                             deviceMemcpyHostToDevice, expected2.size(),
                             stream.opaque(), true);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
-    std::array<std::uint8_t, expected2.size()> actual{};
+    std::array<uint8_t, expected2.size()> actual{};
     status = deviceTransfer(buffer.get().ptr, actual.data(),
                             deviceMemcpyDeviceToHost, actual.size(),
                             stream.opaque(), true);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
     ASSERT_EQ(runtimeStreamSynchronize(stream.get()), kRuntimeSuccess);
 
     if (actual == expected2) {
@@ -111,7 +114,7 @@ TEST(EngineStreamChain, SameStreamImmediateReuse) {
     }
 
     status = buffer.release();
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   }
 
   RecordProperty("reuse_count", reuseCount);
@@ -124,18 +127,19 @@ TEST(EngineStreamChain, SameStreamImmediateReuse) {
 
 TEST(EngineStreamChain, PageablePipelineCorrect) {
   NOVA_TEST_REQUIRE_GPU();
+  novaStatus_t status{};
   const int rounds = 60;
   int failRounds = 0;
   for (int round = 0; round < rounds; ++round) {
     const int n =
         4096 + static_cast<int>((static_cast<unsigned>(round) & 3U) * 128U);
-    const std::size_t sz = static_cast<std::size_t>(n) * sizeof(float);
+    const size_t sz = static_cast<size_t>(n) * sizeof(float);
 
     std::vector<float> hIn(sz / sizeof(float));
-    std::vector<float> hOut(sz / sizeof(float), 0.0f);
+    std::vector<float> hOut(sz / sizeof(float), 0.0F);
     for (int j = 0; j < n; ++j) {
-      hIn[static_cast<std::size_t>(j)] = (static_cast<float>(j) * 0.25f) +
-                                         (static_cast<float>(round) * 0.001f);
+      hIn[static_cast<size_t>(j)] = (static_cast<float>(j) * 0.25F) +
+                                    (static_cast<float>(round) * 0.001F);
     }
 
     ScopedStream stream;
@@ -145,22 +149,18 @@ TEST(EngineStreamChain, PageablePipelineCorrect) {
     ASSERT_EQ(runtimeGetDevice(&deviceId), kRuntimeSuccess);
 
     DeviceMemoryPoolStats before{};
-    novaStatus_t status = getPoolStats(deviceId, &before);
-    if (status.err == novaMemoryPoolsNotNativelySupported) {
-      GTEST_SKIP() << "Current device does not support native memory pools";
-    }
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    NOVA_TEST_REQUIRE_NATIVE_POOL(deviceId, &before);
 
     ScopedDeviceBuffer src(stream.opaque());
     ScopedDeviceBuffer dst(stream.opaque());
     status = src.reserve(sz);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
     status = dst.reserve(sz);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
     status = deviceTransfer(hIn.data(), src.get().ptr, deviceMemcpyHostToDevice,
                             sz, stream.opaque(), true);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
     ASSERT_EQ(runtimeStreamSynchronize(stream.get()), kRuntimeSuccess);
 
@@ -169,24 +169,24 @@ TEST(EngineStreamChain, PageablePipelineCorrect) {
     status =
         deviceTransfer(src.get().ptr, dst.get().ptr, deviceMemcpyDeviceToDevice,
                        sz, stream.opaque(), true);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
     status =
         deviceTransfer(dst.get().ptr, hOut.data(), deviceMemcpyDeviceToHost, sz,
                        stream.opaque(), true);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
     status = src.release();
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
     status = dst.release();
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
     ASSERT_EQ(runtimeStreamSynchronize(stream.get()), kRuntimeSuccess);
 
     int bad = 0;
     for (int j = 0; j < n; ++j) {
-      if (std::fabs(hOut[static_cast<std::size_t>(j)] -
-                    hIn[static_cast<std::size_t>(j)]) > 0.05f) {
+      if (std::fabs(hOut[static_cast<size_t>(j)] -
+                    hIn[static_cast<size_t>(j)]) > 0.05F) {
         ++bad;
       }
     }
@@ -204,9 +204,10 @@ TEST(EngineStreamChain, PageablePipelineCorrect) {
 
 TEST(EngineStreamChain, CrossStreamNoLiveHandoffWithoutEvent) {
   NOVA_TEST_REQUIRE_GPU();
+  novaStatus_t status{};
   const int rounds = 10;
   const int n = 4096;
-  const std::size_t sz = static_cast<std::size_t>(n) * sizeof(float);
+  const size_t sz = static_cast<size_t>(n) * sizeof(float);
 
   ScopedStream s0, s1, s2;
   ASSERT_EQ(s0.create(), kRuntimeSuccess);
@@ -217,60 +218,55 @@ TEST(EngineStreamChain, CrossStreamNoLiveHandoffWithoutEvent) {
   ASSERT_EQ(runtimeGetDevice(&deviceId), kRuntimeSuccess);
 
   DeviceMemoryPoolStats before{};
-  novaStatus_t status = getPoolStats(deviceId, &before);
-  if (status.err == novaMemoryPoolsNotNativelySupported) {
-    GTEST_SKIP() << "Current device does not support native memory pools";
-  }
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
-  ASSERT_TRUE(before.native_pool_supported);
+  NOVA_TEST_REQUIRE_NATIVE_POOL(deviceId, &before);
 
   {
     ScopedDeviceBuffer warm(s0.opaque());
     status = warm.reserve(sz);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
     status = warm.release();
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   }
   ASSERT_EQ(runtimeStreamSynchronize(s0.get()), kRuntimeSuccess);
 
   ScopedDeviceBuffer a(s0.opaque());
   status = a.reserve(sz);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
-  std::vector<float> hostA(sz / sizeof(float), 3.25f);
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
+  std::vector<float> hostA(sz / sizeof(float), 3.25F);
   status = deviceTransfer(hostA.data(), a.get().ptr, deviceMemcpyHostToDevice,
                           sz, s0.opaque());
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   ASSERT_EQ(runtimeStreamSynchronize(s0.get()), kRuntimeSuccess);
 
   ScopedDeviceBuffer r1(s1.opaque());
   status = r1.reserve(sz);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
   int liveHandoff = 0;
   for (int round = 0; round < rounds; ++round) {
     novaTestScaleInto(reinterpret_cast<const float *>(a.get().ptr),
-                      reinterpret_cast<float *>(r1.get().ptr), n, 2.0f,
+                      reinterpret_cast<float *>(r1.get().ptr), n, 2.0F,
                       s1.opaque());
 
     status = a.release();
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
     status = a.reserve(sz);
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
-    novaTestWriteFloat(reinterpret_cast<float *>(a.get().ptr), n, 9.75f,
+    novaTestWriteFloat(reinterpret_cast<float *>(a.get().ptr), n, 9.75F,
                        s2.opaque());
 
     ASSERT_EQ(runtimeStreamSynchronize(s1.get()), kRuntimeSuccess);
     ASSERT_EQ(runtimeStreamSynchronize(s2.get()), kRuntimeSuccess);
 
-    std::vector<float> hostR(sz / sizeof(float), 0.0f);
+    std::vector<float> hostR(sz / sizeof(float), 0.0F);
     status = deviceTransfer(r1.get().ptr, hostR.data(),
                             deviceMemcpyDeviceToHost, sz, s0.opaque());
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
     ASSERT_EQ(runtimeStreamSynchronize(s0.get()), kRuntimeSuccess);
 
-    if (std::fabs(hostR[0] - 9.75f) < 0.01f) {
+    if (std::fabs(hostR[0] - 9.75F) < 0.01F) {
       ++liveHandoff;
     }
   }
@@ -279,41 +275,18 @@ TEST(EngineStreamChain, CrossStreamNoLiveHandoffWithoutEvent) {
       << "cross-stream reuse delivered a live block without an event";
 }
 
-/**
- * @brief Measures the batched engine-stream path against sync-per-op.
- *
- * @details
- * The ratio between enqueueing without host synchronization and
- * synchronizing after every operation is a property of the host, not
- * of the code under test: a shared runner saturates the CPU and the
- * measurement drifts.  The test is therefore disabled by default and
- * CTest never schedules it.
- *
- * Run it explicitly to collect the metric:
- *
- * @code
- * ./ncore/tests/engineStream/ncore_engine_stream_tests \
- *   --gtest_also_run_disabled_tests \
- *   --gtest_filter=EngineStreamChain.DISABLED_BatchedVsSyncPerOp
- * @endcode
- *
- * The measured ratio is reported as a test property so a CI job can
- * archive it without gating on it.
- */
+/// @brief Measures the batched engine-stream path against sync-per-op.
 TEST(EngineStreamChain, DISABLED_BatchedVsSyncPerOp) {
   NOVA_TEST_REQUIRE_GPU();
   const int n = 64;
-  const std::size_t sz = static_cast<std::size_t>(n) * sizeof(float);
+  const size_t sz = static_cast<size_t>(n) * sizeof(float);
   const int iters = 500;
 
   int deviceId = -1;
   ASSERT_EQ(runtimeGetDevice(&deviceId), kRuntimeSuccess);
 
   DeviceMemoryPoolStats before{};
-  const novaStatus_t st = getPoolStats(deviceId, &before);
-  if (st.err == novaMemoryPoolsNotNativelySupported) {
-    GTEST_SKIP() << "Current device does not support native memory pools";
-  }
+  NOVA_TEST_REQUIRE_NATIVE_POOL(deviceId, &before);
 
   ScopedStream stream;
   ASSERT_EQ(stream.create(), kRuntimeSuccess);
@@ -334,7 +307,7 @@ TEST(EngineStreamChain, DISABLED_BatchedVsSyncPerOp) {
       ScopedDeviceBuffer b(stream.opaque());
       ASSERT_EQ(b.reserve(sz).err, novaSuccess);
       ASSERT_EQ(runtimeStreamSynchronize(stream.get()), kRuntimeSuccess);
-      std::vector<float> h(sz / sizeof(float), 1.0f);
+      std::vector<float> h(sz / sizeof(float), 1.0F);
       ASSERT_EQ(deviceTransfer(h.data(), b.get().ptr, deviceMemcpyHostToDevice,
                                sz, stream.opaque(), true)
                     .err,
@@ -356,7 +329,7 @@ TEST(EngineStreamChain, DISABLED_BatchedVsSyncPerOp) {
     for (int i = 0; i < iters; ++i) {
       ScopedDeviceBuffer b(stream.opaque());
       ASSERT_EQ(b.reserve(sz).err, novaSuccess);
-      std::vector<float> h(sz / sizeof(float), 1.0f);
+      std::vector<float> h(sz / sizeof(float), 1.0F);
       ASSERT_EQ(deviceTransfer(h.data(), b.get().ptr, deviceMemcpyHostToDevice,
                                sz, stream.opaque(), true)
                     .err,
@@ -389,12 +362,12 @@ TEST(EngineStreamChain, DISABLED_BatchedVsSyncPerOp) {
 
 namespace {
 
-constexpr std::size_t kTransferBytes = 4096;
+constexpr size_t kTransferBytes = 4096;
 
-std::vector<std::uint8_t> nbPattern(std::size_t bytes) {
-  std::vector<std::uint8_t> data(bytes);
-  for (std::size_t i = 0; i < bytes; ++i) {
-    data[i] = static_cast<std::uint8_t>((i * 31U) + 7U);
+std::vector<uint8_t> nbPattern(size_t bytes) {
+  std::vector<uint8_t> data(bytes);
+  for (size_t i = 0; i < bytes; ++i) {
+    data[i] = static_cast<uint8_t>((i * 31U) + 7U);
   }
   return data;
 }
@@ -426,13 +399,13 @@ void nbCheckDirection(TransferKind kind, bool non_blocking, bool syncAfter) {
   ASSERT_EQ(first.reserve(kTransferBytes).err, novaSuccess);
   ASSERT_EQ(second.reserve(kTransferBytes).err, novaSuccess);
 
-  const std::vector<std::uint8_t> source = nbPattern(kTransferBytes);
+  const std::vector<uint8_t> source = nbPattern(kTransferBytes);
   ASSERT_EQ(nbTransfer(deviceMemcpyHostToDevice, source.data(), first.get().ptr,
                        stream.opaque(), false)
                 .err,
             novaSuccess);
 
-  std::vector<std::uint8_t> host(kTransferBytes, 0);
+  std::vector<uint8_t> host(kTransferBytes, 0);
   switch (kind) {
   case deviceMemcpyHostToDevice:
     ASSERT_EQ(nbTransfer(kind, source.data(), second.get().ptr, stream.opaque(),
@@ -502,8 +475,8 @@ TEST(TransferNonBlocking, AsyncDeviceToDeviceVisibleAfterSync) {
 
 TEST(TransferNonBlocking, BlockingNullStreamVisibleOnReturn) {
   NOVA_TEST_REQUIRE_GPU();
-  const std::vector<std::uint8_t> source = nbPattern(kTransferBytes);
-  std::vector<std::uint8_t> host(kTransferBytes, 0);
+  const std::vector<uint8_t> source = nbPattern(kTransferBytes);
+  std::vector<uint8_t> host(kTransferBytes, 0);
   ScopedDeviceBuffer device;
   ASSERT_EQ(device.reserve(kTransferBytes).err, novaSuccess);
 
@@ -522,7 +495,7 @@ TEST(TransferNonBlocking, AsyncCallerStreamDoesNotWaitForQueuedWork) {
   NOVA_TEST_REQUIRE_GPU();
   // A large copy keeps the stream busy long enough for the query to be a
   // reliable signal: a blocking D2H would leave the stream idle on return.
-  constexpr std::size_t kLargeBytes = 64U << 20;
+  constexpr size_t kLargeBytes = 64U << 20;
 
   ScopedStream stream;
   ASSERT_EQ(stream.create(), kRuntimeSuccess);
@@ -531,7 +504,7 @@ TEST(TransferNonBlocking, AsyncCallerStreamDoesNotWaitForQueuedWork) {
   ASSERT_EQ(device.reserve(kLargeBytes).err, novaSuccess);
   ASSERT_EQ(pinned.reserve(kLargeBytes, true).err, novaSuccess);
 
-  const std::vector<std::uint8_t> expected = nbPattern(kLargeBytes);
+  const std::vector<uint8_t> expected = nbPattern(kLargeBytes);
   ASSERT_EQ(deviceTransfer(expected.data(), device.get().ptr,
                            deviceMemcpyHostToDevice, kLargeBytes,
                            stream.opaque(), false)
@@ -546,12 +519,13 @@ TEST(TransferNonBlocking, AsyncCallerStreamDoesNotWaitForQueuedWork) {
   EXPECT_EQ(runtimeStreamQuery(stream.get()), kRuntimeErrorNotReady);
 
   ASSERT_EQ(runtimeStreamSynchronize(stream.get()), kRuntimeSuccess);
-  EXPECT_EQ(0, std::memcmp(pinned.get().ptr, expected.data(), kLargeBytes));
+  expectBytesEqual(pinned.get().ptr, expected.data(), kLargeBytes,
+                   "async copy payload");
 }
 
 TEST(TransferNonBlocking, DeviceToDeviceNeverWaitsForHost) {
   NOVA_TEST_REQUIRE_GPU();
-  constexpr std::size_t kLargeBytes = 64U << 20;
+  constexpr size_t kLargeBytes = 64U << 20;
 
   ScopedStream stream;
   ASSERT_EQ(stream.create(), kRuntimeSuccess);
@@ -575,8 +549,8 @@ TEST(TransferNonBlocking, DeviceToDeviceNeverWaitsForHost) {
 
 TEST(TransferNonBlocking, EngineStreamAsyncObservedByBlockingDrain) {
   NOVA_TEST_REQUIRE_GPU();
-  const std::vector<std::uint8_t> expected = nbPattern(kTransferBytes);
-  std::vector<std::uint8_t> host(kTransferBytes, 0);
+  const std::vector<uint8_t> expected = nbPattern(kTransferBytes);
+  std::vector<uint8_t> host(kTransferBytes, 0);
   ScopedDeviceBuffer device;
   ASSERT_EQ(device.reserve(kTransferBytes).err, novaSuccess);
 
@@ -598,13 +572,13 @@ TEST(TransferNonBlocking, PageableSourceDeliversAfterExplicitSync) {
   ScopedDeviceBuffer device(stream.opaque());
   ASSERT_EQ(device.reserve(kTransferBytes).err, novaSuccess);
 
-  const std::vector<std::uint8_t> source = nbPattern(kTransferBytes);
+  const std::vector<uint8_t> source = nbPattern(kTransferBytes);
   ASSERT_EQ(nbTransfer(deviceMemcpyHostToDevice, source.data(),
                        device.get().ptr, stream.opaque(), true)
                 .err,
             novaSuccess);
 
-  std::vector<std::uint8_t> host(kTransferBytes, 0);
+  std::vector<uint8_t> host(kTransferBytes, 0);
   ASSERT_EQ(nbTransfer(deviceMemcpyDeviceToHost, device.get().ptr, host.data(),
                        stream.opaque(), false)
                 .err,

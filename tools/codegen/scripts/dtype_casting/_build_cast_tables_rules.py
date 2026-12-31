@@ -95,13 +95,12 @@ TARGET_TO_BITS = {
     "amx-int8": ("AMXINT8",),
 }
 
-# Bits whose instructions are VEX encoded: the compiler accepts the
-# target alone, but the CPU still needs AVX state to execute them.
-IMPLIED_BITS = {
-    "AVX2": ("AVX",),
-    "F16C": ("AVX",),
-    "FMA3": ("AVX",),
-}
+# The dispatch mask names exactly the ISA a kernel was compiled
+# against. VEX-encoded kernels (AVX2, F16C, FMA3) additionally need
+# the OS to have enabled the AVX state (XCR0[2:1]), but
+# simd_isa_supported() already checks that state for every bit of the
+# AVX family, so no implied AVX bit is added here: doing so would
+# only repeat a feature check the hardware already implies.
 
 BIT_ORDER = [
     "SSE4_2",
@@ -128,37 +127,28 @@ BIT_ORDER = [
 ]
 
 
-def _expand_bits(bits: list[str]) -> set[str]:
-    """Add the bits implied by VEX/EVEX encoding."""
-    expanded: set[str] = set()
-    for bit in bits:
-        expanded.add(bit)
-        expanded.update(IMPLIED_BITS.get(bit, ()))
-    return expanded
-
-
 def _canonical_requires(requires: list[str], name: str) -> set[str]:
     """Canonicalize a Requires: list into SimdIsa bit names."""
-    bits: list[str] = []
+    bits: set[str] = set()
     for token in requires:
         key = token.strip().upper()
         if key not in REQUIRES_TO_BITS:
             raise ValueError(f"{name}: unknown Requires token {token!r}")
-        bits.extend(REQUIRES_TO_BITS[key])
-    return _expand_bits(bits)
+        bits.update(REQUIRES_TO_BITS[key])
+    return bits
 
 
 def _canonical_target(target: str, name: str) -> set[str]:
     """Canonicalize a gnu::target list into SimdIsa bit names."""
-    bits: list[str] = []
+    bits: set[str] = set()
     for token in target.split(","):
         key = token.strip().lower()
         if not key:
             continue
         if key not in TARGET_TO_BITS:
             raise ValueError(f"{name}: unknown gnu::target token {token!r}")
-        bits.extend(TARGET_TO_BITS[key])
-    return _expand_bits(bits)
+        bits.update(TARGET_TO_BITS[key])
+    return bits
 
 
 def _sorted_bits(bits: set[str]) -> list[str]:
@@ -186,7 +176,7 @@ def _extract_requires(comment: str) -> list[str]:
             body = stripped.lstrip("*").strip()
             if not body:
                 break
-            if body.startswith("@param") or body.startswith("@brief"):
+            if body.startswith(("@param", "@brief")):
                 break
             parts.append(body)
 
@@ -208,7 +198,7 @@ def _parse_tables(source_text: str) -> list[dict[str, Any]]:
 
     for match in FUNC_RE.finditer(source_text):
         name = match.group("name")
-        if name.endswith("_range") or name.endswith("_tail"):
+        if name.endswith(("_range", "_tail")):
             continue
         comment = match.group("comment")
         attribute = match.group("attribute")
@@ -263,12 +253,14 @@ def _parse_tables(source_text: str) -> list[dict[str, Any]]:
                 f'[[gnu::target("{target}")]] {sorted(target_bits)}'
             )
 
-        entry["variants"].append({
-            "name": name,
-            "requires": requires,
-            "isa": _sorted_bits(requires_bits),
-            "is_scalar": False,
-        })
+        entry["variants"].append(
+            {
+                "name": name,
+                "requires": requires,
+                "isa": _sorted_bits(requires_bits),
+                "is_scalar": False,
+            }
+        )
         entry["guard_required"] = True
 
     tables: list[dict[str, Any]] = []
@@ -287,13 +279,15 @@ def _parse_tables(source_text: str) -> list[dict[str, Any]]:
                 "is_scalar": True,
             },
         ]
-        tables.append({
-            "signature": entry["signature"],
-            "src_type_abbr": entry["src_type_abbr"],
-            "dst_type_abbr": entry["dst_type_abbr"],
-            "guard_required": entry["guard_required"],
-            "variants": variants,
-        })
+        tables.append(
+            {
+                "signature": entry["signature"],
+                "src_type_abbr": entry["src_type_abbr"],
+                "dst_type_abbr": entry["dst_type_abbr"],
+                "guard_required": entry["guard_required"],
+                "variants": variants,
+            }
+        )
 
     return tables
 

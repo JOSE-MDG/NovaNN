@@ -16,22 +16,19 @@
 #include <ncore/headeronly/wrappers/tensor.hh>
 #include <ncore/heuristics/distribution.h>
 
+#include <tests/common/Device.hpp>
 #include <tests/common/Gpu.hpp>
+#include <tests/common/Status.hpp>
 
 namespace {
 
 using ncore::wrappers::TensorCXX;
 using ncore::wrappers::unallocated;
+using tests::common::expectOk;
+using tests::common::gpuAt;
+using tests::common::messageOf;
 
 constexpr size_t kLogicalPackedElements = 258;
-
-Device_ gpuAt(int32_t id) {
-  return Device_{
-      .tag = DeviceGPU,
-      .id = id,
-      .repr = nullptr,
-  };
-}
 
 TensorCXX makePackedOutput(Device_ device, novaStatus_t &status) {
   return TensorCXX(unallocated, {kLogicalPackedElements}, kFloat4E2M1fn, device,
@@ -70,7 +67,7 @@ void expectSingleDeviceFallback(const Tensor &output, const OpFacts *facts,
   DevicePlan plan{};
   const novaStatus_t status = resolveDevicesFor(&output, facts, &plan);
 
-  EXPECT_EQ(status.err, novaSuccess) << status.message;
+  EXPECT_EQ(status.err, novaSuccess) << messageOf(status);
   if (status.err != novaSuccess) {
     return;
   }
@@ -88,7 +85,7 @@ TEST(DeviceDistribution, MissingFactsFallBackToOneDevice) {
   NOVA_TEST_REQUIRE_GPU();
   novaStatus_t status{};
   TensorCXX output = makePackedOutput(gpuAt(0), status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   const Tensor outputTensor = output.getCTensor();
 
   ASSERT_EQ(outputTensor.size, 129U);
@@ -109,7 +106,7 @@ TEST(DeviceDistribution, KnownPackedOutputPartitionsStorageUnits) {
   }
   novaStatus_t status{};
   TensorCXX output = makePackedOutput(gpuAt(0), status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   const Tensor outputTensor = output.getCTensor();
   ASSERT_EQ(outputTensor.size, 129U);
   ASSERT_EQ(outputTensor.logical_size, kLogicalPackedElements);
@@ -124,7 +121,7 @@ TEST(DeviceDistribution, KnownPackedOutputPartitionsStorageUnits) {
   DevicePlan plan{};
   status = resolveDevicesFor(&outputTensor, &facts, &plan);
 
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   ASSERT_TRUE(plan.sharded);
   ASSERT_EQ(plan.reason, DevicePlanSharded);
   ASSERT_EQ(plan.count, deviceCount);
@@ -146,8 +143,7 @@ TEST(DeviceDistribution, KnownPackedOutputPartitionsStorageUnits) {
     cursor = shard.elem_end;
   }
   EXPECT_EQ(cursor, outputTensor.size);
-  EXPECT_TRUE(
-      std::all_of(seen.begin(), seen.end(), [](bool value) { return value; }));
+  EXPECT_TRUE(std::ranges::all_of(seen, [](bool value) { return value; }));
 }
 
 TEST(DeviceDistribution, InvalidCostsGrainMismatchAndNoGainFallBack) {
@@ -156,7 +152,7 @@ TEST(DeviceDistribution, InvalidCostsGrainMismatchAndNoGainFallBack) {
   }
   novaStatus_t status{};
   TensorCXX output = makePackedOutput(gpuAt(0), status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
   const Tensor outputTensor = output.getCTensor();
   const uint32_t deviceCount = static_cast<uint32_t>(get_device_count());
   const OpFacts base = favorableFacts(deviceCount);
@@ -199,7 +195,7 @@ TEST(DeviceDistribution, MissingPeerAccessRefusesForcedCrossDeviceTraffic) {
   }
   novaStatus_t status{};
   TensorCXX output = makePackedOutput(gpuAt(0), status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  expectOk(status, "output allocation");
   const Tensor outputTensor = output.getCTensor();
   const uint32_t deviceCount = static_cast<uint32_t>(get_device_count());
   OpFacts facts = favorableFacts(deviceCount);
@@ -217,7 +213,7 @@ TEST(DeviceDistribution,
   }
   novaStatus_t status{};
   TensorCXX output = makePackedOutput(gpuAt(0), status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  expectOk(status, "output allocation");
   const Tensor outputTensor = output.getCTensor();
 
   OpFacts facts = favorableFacts(static_cast<uint32_t>(get_device_count()));
@@ -234,7 +230,7 @@ TEST(DeviceDistribution, OutputLinkBandwidthIsRequiredForForcedTraffic) {
   }
   novaStatus_t status{};
   TensorCXX output = makePackedOutput(gpuAt(0), status);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  expectOk(status, "output allocation");
   const Tensor outputTensor = output.getCTensor();
 
   OpFacts facts = favorableFacts(static_cast<uint32_t>(get_device_count()));

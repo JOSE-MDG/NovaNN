@@ -6,23 +6,19 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 namespace tests::common {
 
-/**
- * @brief Replaces the arrow glyphs of pair labels with gtest-safe text.
- *
- * gtest embeds the printed parameter in the TEST_P identifier, and a
- * '-' or '>' there is a compile error, so "fp8->fp32" becomes
- * "fp8_fp32".
- */
-inline std::string sanitize(std::string label) {
-  for (char &c : label) {
+/// @brief Replaces the glyphs gtest rejects in a parameterized test name.
+inline std::string sanitize(std::string_view label) {
+  std::string out(label);
+  for (char &c : out) {
     if (c == '-' || c == '>') {
       c = '_';
     }
   }
-  return label;
+  return out;
 }
 
 } // namespace tests::common

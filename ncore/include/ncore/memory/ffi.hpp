@@ -49,7 +49,7 @@
  */
 struct deviceBuffer_t {
   void *ptr = nullptr;   ///< Pointer to device or pinned-host memory.
-  std::size_t bytes = 0; ///< Usable size in bytes.
+  size_t bytes = 0;      ///< Usable size in bytes.
   bool isPinned = false; ///< Page-locked host memory flag.
   deviceKind_t deviceKind = deviceKind_t::DeviceNull; ///< Active backend.
   void *deviceBufPtr = nullptr; ///< Opaque backend-specific descriptor.
@@ -66,24 +66,24 @@ struct deviceBuffer_t {
  * monotonic baseline.
  */
 struct DeviceMemoryPoolStats {
-  std::int32_t device_id;          ///< Runtime device ordinal.
-  bool native_pool_supported;      ///< @c true when the device exposes a
-                                   ///< native memory pool.
-  std::uint64_t reserved_current;  ///< Bytes currently reserved by the pool.
-  std::uint64_t reserved_high;     ///< High-water reserved bytes.
-  std::uint64_t used_current;      ///< Bytes currently in use.
-  std::uint64_t used_high;         ///< High-water used bytes.
-  std::uint64_t release_threshold; ///< Configured release threshold.
+  int32_t device_id; ///< Runtime device ordinal.
+  bool
+      native_pool_supported; ///< @c true when the device exposes a native memory pool.
+  uint64_t reserved_current;  ///< Bytes currently reserved by the pool.
+  uint64_t reserved_high;     ///< High-water reserved bytes.
+  uint64_t used_current;      ///< Bytes currently in use.
+  uint64_t used_high;         ///< High-water used bytes.
+  uint64_t release_threshold; ///< Configured release threshold.
 };
 
 /**
  * @enum DeviceMemcpyKind
  * @brief Memory copy direction for inter-device transfers.
  */
-enum class DeviceMemcpyKind : std::int8_t {
-  deviceMemcpyHostToDevice = 1,  ///< Host → Device copy.
-  deviceMemcpyDeviceToHost = 2,  ///< Device → Host copy.
-  deviceMemcpyDeviceToDevice = 3 ///< Device → Device copy.
+enum class DeviceMemcpyKind : int8_t {
+  deviceMemcpyHostToDevice = 1,   ///< Host → Device copy.
+  deviceMemcpyDeviceToHost = 2,   ///< Device → Host copy.
+  deviceMemcpyDeviceToDevice = 3, ///< Device → Device copy.
 };
 
 #ifdef __clang__
@@ -125,10 +125,9 @@ extern "C" {
  * @see deviceRelease()  Frees the buffer allocated here.
  * @see deviceResize()   Resizes an existing buffer.
  */
-novaStatus_t deviceReserve(std::size_t bytes, deviceBuffer_t *out_buf,
-                           bool pinned, deviceKind_t kind,
-                           std::int32_t requested_device_id,
-                           std::int32_t *device_id, void *stream = nullptr);
+novaStatus_t deviceReserve(size_t bytes, deviceBuffer_t *out_buf, bool pinned,
+                           deviceKind_t kind, std::int32_t requested_device_id,
+                           int32_t *device_id, void *stream = nullptr);
 
 /**
  * @brief Free a GPU or pinned-host memory buffer.
@@ -155,7 +154,7 @@ novaStatus_t deviceReserve(std::size_t bytes, deviceBuffer_t *out_buf,
  *
  * @see deviceReserve()  Allocates the buffer freed here.
  */
-novaStatus_t deviceRelease(deviceBuffer_t *buf, std::int32_t device_id,
+novaStatus_t deviceRelease(deviceBuffer_t *buf, int32_t device_id,
                            void *stream = nullptr);
 
 /**
@@ -188,8 +187,9 @@ novaStatus_t deviceRelease(deviceBuffer_t *buf, std::int32_t device_id,
  * @see deviceReserve()  Initial allocation.
  * @see deviceRelease()  Explicit deallocation.
  */
-novaStatus_t deviceResize(deviceBuffer_t *buf, std::size_t new_bytes,
-                          std::int32_t device_id, void *stream = nullptr);
+novaStatus_t deviceResize(deviceBuffer_t *buf, size_t new_bytes,
+                          int32_t device_id, void *stream = nullptr);
+
 /**
  * @brief Perform a memory transfer between the host and a GPU
  *        device.
@@ -225,8 +225,7 @@ novaStatus_t deviceResize(deviceBuffer_t *buf, std::size_t new_bytes,
  */
 novaStatus_t deviceTransfer(const void *src, void *dst, TransferKind kind,
                             size_t bytes, void *stream = nullptr,
-                            bool non_blocking = false,
-                            std::int32_t device_id = -1);
+                            bool non_blocking = false, int32_t device_id = -1);
 
 /**
  * @brief Copy between two GPU ordinals with peer access and stream ordering.
@@ -242,7 +241,7 @@ novaStatus_t deviceTransfer(const void *src, void *dst, TransferKind kind,
  *         access, or a backend status for a failed runtime operation.
  */
 novaStatus_t devicePeerTransfer(const void *src, void *dst, size_t bytes,
-                                std::int32_t src_id, std::int32_t dst_id);
+                                int32_t src_id, int32_t dst_id);
 
 /**
  * @brief Trims reclaimable backing from one backend device pool.
@@ -261,8 +260,9 @@ novaStatus_t devicePeerTransfer(const void *src, void *dst, size_t bytes,
  * @return @ref novaStatus_t with @c err = novaSuccess on success.
  *
  */
-novaStatus_t deviceEmptyCache(deviceKind_t kind, std::int32_t device_id,
-                              std::size_t min_bytes_to_keep = 0);
+novaStatus_t deviceEmptyCache(deviceKind_t kind, int32_t device_id,
+                              size_t min_bytes_to_keep = 0);
+
 /**
  * @brief Reads runtime statistics for one backend device pool.
  *
@@ -282,8 +282,9 @@ novaStatus_t deviceEmptyCache(deviceKind_t kind, std::int32_t device_id,
  *
  * @see DeviceMemoryPoolStats  Output counter structure.
  */
-novaStatus_t devicePoolStats(deviceKind_t kind, std::int32_t device_id,
+novaStatus_t devicePoolStats(deviceKind_t kind, int32_t device_id,
                              DeviceMemoryPoolStats *out);
+
 /**
  * @brief Sets the release threshold for one backend device pool.
  *
@@ -302,9 +303,9 @@ novaStatus_t devicePoolStats(deviceKind_t kind, std::int32_t device_id,
  *         @c novaMemoryPoolsNotNativelySupported when pools are unsupported.
  *
  */
-novaStatus_t devicePoolSetReleaseThreshold(deviceKind_t kind,
-                                           std::int32_t device_id,
-                                           std::uint64_t bytes);
+novaStatus_t devicePoolSetReleaseThreshold(deviceKind_t kind, int32_t device_id,
+                                           uint64_t bytes);
+
 /**
  * @brief Destroys one idle backend device pool.
  *
@@ -343,7 +344,7 @@ novaStatus_t devicePoolDestroy(deviceKind_t kind, std::int32_t device_id);
  * @return @ref novaStatus_t with @c err = novaSuccess on success;
  *         @c novaBackendNotCompiled when this build compiles no GPU backend.
  */
-novaStatus_t deviceEngineStream(std::int32_t device_id, void **out);
+novaStatus_t deviceEngineStream(int32_t device_id, void **out);
 
 /**
  * @brief Waits for the engine stream of one device to drain.
@@ -356,7 +357,7 @@ novaStatus_t deviceEngineStream(std::int32_t device_id, void **out);
  *
  * @return @ref novaStatus_t with @c err = novaSuccess on success.
  */
-novaStatus_t deviceEngineStreamDrain(std::int32_t device_id);
+novaStatus_t deviceEngineStreamDrain(int32_t device_id);
 }
 
 #ifdef __clang__

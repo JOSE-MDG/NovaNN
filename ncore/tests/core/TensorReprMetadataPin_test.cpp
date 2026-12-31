@@ -1,26 +1,17 @@
 /**
  * @file TensorReprMetadataPin_test.cpp
- * @brief Pins tensor-repr metadata output for @ref DType_ / @ref Device_.
- *
- * Constructs CPU tensors with @c kFloat32 / @c kBFloat16 and pins the
- * exact metadata substrings emitted by @ref tensor_repr and
- * @ref tensor_repr_debug (not full tensor contents):
- *   - debug mode always emits @c dtype=..., @c shape=(...),
- *     @c device=... with canonical strings;
- *   - normal mode omits @c dtype= for CPU Float32;
- *   - normal mode keeps @c dtype= for non-Float32 CPU tensors;
- *   - META tensors print @c device='meta';
- *   - GPU placement prints its explicit ordinal, while sentinel
- *     placement follows the current device; GPU storage checks skip
- *     when no device is available.
+ * @brief Pins tensor-repr metadata output for @ref DType_ and @ref Device_.
  */
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
+#include <string_view>
 
 #include <ncore/core/device.h>
 #include <ncore/core/dtype.h>
@@ -28,83 +19,67 @@
 #include <ncore/repr/tensor_repr.h>
 #include <ncore/tensor.h>
 
+#include <tests/common/Device.hpp>
 #include <tests/common/Gpu.hpp>
+#include <tests/common/Status.hpp>
 
 namespace {
 
-/// Render a tensor to an owning std::string; empty string on failure.
+using tests::common::gpuReprForId;
+using tests::common::messageOf;
+using tests::common::ScopedCurrentDevice;
+
+/// @brief Renders a tensor to an owning string. Empty on failure.
 std::string renderRepr(const Tensor *ten, bool debug) {
-  char *out = nullptr;
+  char *raw = nullptr;
   const novaStatus_t st =
-      debug ? tensor_repr_debug(ten, &out) : tensor_repr(ten, &out);
-  EXPECT_EQ(st.err, novaSuccess) << st.message;
-  if (st.err != novaSuccess || out == nullptr) {
-    return std::string{};
+      debug ? tensor_repr_debug(ten, &raw) : tensor_repr(ten, &raw);
+  EXPECT_EQ(st.err, novaSuccess) << messageOf(st);
+  if (st.err != novaSuccess || raw == nullptr) {
+    return {};
   }
-  std::string result{out};
-  std::free(out);
-  return result;
+  std::unique_ptr<char, decltype(&std::free)> out(raw, &std::free);
+  return std::string{out.get()};
 }
 
-/// Create an allocated, zero-filled CPU tensor; asserts success.
-Tensor makeCpuTensor(const size_t (&shape)[2], DType_ dtype) {
+/// @brief Creates an allocated, zero-filled CPU tensor.
+Tensor makeCpuTensor(const std::array<size_t, 2> &shape, DType_ dtype) {
   shape_t dims = {shape[0], shape[1]};
   novaStatus_t st{};
   Tensor ten = create_tensor(dims, dtype, kDeviceCPU, /*requires_grad=*/false,
                              /*pin_memory=*/false, /*ndims=*/2, &st);
-  EXPECT_EQ(st.err, novaSuccess) << st.message;
+  EXPECT_EQ(st.err, novaSuccess) << messageOf(st);
   if (st.err == novaSuccess && ten.is_allocated_ && ten.data.v != nullptr) {
     std::memset(ten.data.v, 0, ten.size * ten.item_size);
   }
   return ten;
 }
 
-/// Create a zero-shape META tensor; asserts success.
+/// @brief Creates a 32x32 META tensor.
 Tensor makeMetaTensor(DType_ dtype) {
   shape_t dims = {32, 32};
   novaStatus_t st{};
   Tensor ten = create_tensor(dims, dtype, kDeviceMeta, /*requires_grad=*/false,
                              /*pin_memory=*/false, /*ndims=*/2, &st);
-  EXPECT_EQ(st.err, novaSuccess) << st.message;
+  EXPECT_EQ(st.err, novaSuccess) << messageOf(st);
   return ten;
 }
 
-void expectContains(const std::string &haystack, const std::string &needle) {
-  EXPECT_NE(haystack.find(needle), std::string::npos)
+void expectContains(std::string_view haystack, std::string_view needle) {
+  EXPECT_NE(haystack.find(needle), std::string_view::npos)
       << "missing substring: " << needle << "\nin: " << haystack;
 }
 
-void expectNotContains(const std::string &haystack, const std::string &needle) {
-  EXPECT_EQ(haystack.find(needle), std::string::npos)
+void expectNotContains(std::string_view haystack, std::string_view needle) {
+  EXPECT_EQ(haystack.find(needle), std::string_view::npos)
       << "unexpected substring: " << needle << "\nin: " << haystack;
 }
-
-std::string gpuReprForId(int32_t id) {
-#ifdef NOVA_HAS_HIP
-  return std::string("'hip:") + std::to_string(id) + "'";
-#elifdef NOVA_HAS_CUDA
-  return std::string("'cuda:") + std::to_string(id) + "'";
-#else
-  (void)id;
-  return "'null'";
-#endif
-}
-
-struct CurrentDeviceRestorer {
-  int32_t id{get_device_id()};
-
-  ~CurrentDeviceRestorer() {
-    if (id >= 0) {
-      (void)set_device(id);
-    }
-  }
-};
 
 } // namespace
 
 /**
- * @brief Debug mode on CPU BFloat16 emits canonical dtype + shape +
- *        device metadata.
+ * @brief Debug mode on CPU BFloat16 emits canonical dtype + shape + device
+ *        metadata.
  */
 TEST(TensorReprMetadataPin, DebugCpuBFloat16Metadata) {
   Tensor ten = makeCpuTensor({32, 32}, kBFloat16);
@@ -120,8 +95,8 @@ TEST(TensorReprMetadataPin, DebugCpuBFloat16Metadata) {
 }
 
 /**
- * @brief Debug mode on CPU Float32 emits canonical dtype + shape +
- *        device metadata.
+ * @brief Debug mode on CPU Float32 emits canonical dtype + shape + device
+ * metadata.
  */
 TEST(TensorReprMetadataPin, DebugCpuFloat32Metadata) {
   Tensor ten = makeCpuTensor({32, 32}, kFloat32);
@@ -174,11 +149,7 @@ TEST(TensorReprMetadataPin, MetaPrintsDeviceMeta) {
   EXPECT_EQ(collect(&ten).err, novaSuccess);
 }
 
-/**
- * @brief GPU placement prints device=device_repr(kDeviceGPU) in debug mode.
- *
- * Skipped when no GPU backend/device is available.
- */
+/// @brief GPU placement prints the canonical active-device repr in debug mode.
 TEST(TensorReprMetadataPin, DebugGpuMetadata) {
   NOVA_TEST_REQUIRE_GPU();
 
@@ -187,32 +158,31 @@ TEST(TensorReprMetadataPin, DebugGpuMetadata) {
   Tensor ten =
       create_tensor(dims, kBFloat16, kDeviceGPU, /*requires_grad=*/false,
                     /*pin_memory=*/false, /*ndims=*/2, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
+  version_handle_bump(&ten.version);
+  const uint32_t versionBefore = version_handle_load(&ten.version);
 
   const std::string out = renderRepr(&ten, /*debug=*/true);
+  EXPECT_EQ(version_handle_load(&ten.version), versionBefore);
 
   EXPECT_EQ(collect(&ten).err, novaSuccess);
 
+  const std::string expectedDevice = gpuReprForId(get_device_id());
   expectContains(out, "dtype=nova.bfloat16");
   expectContains(out, "shape=(32, 32)");
-  expectContains(out, std::string("device=") + device_repr(kDeviceGPU));
+  expectContains(out, std::string("device=") + expectedDevice);
   // dtype + shape + device contiguous run, device string last.
   expectContains(out,
                  std::string("dtype=nova.bfloat16, shape=(32, 32), device=") +
-                     device_repr(kDeviceGPU));
+                     expectedDevice);
 }
 
-/**
- * @brief An explicit ordinal survives tensor construction and repr.
- *
- * This pins ordinal 1 on a two-device system independently of the
- * calling thread's current selection.
- */
+/// @brief An explicit ordinal survives tensor construction and repr.
 TEST(TensorReprMetadataPin, DebugGpuOrdinalOneMetadata) {
   if (get_device_count() < 2) {
     GTEST_SKIP() << "requires 2 GPUs";
   }
-  CurrentDeviceRestorer restore;
+  ScopedCurrentDevice restore;
   ASSERT_EQ(set_device(0).err, novaSuccess);
 
   const Device_ gpu1{
@@ -224,10 +194,11 @@ TEST(TensorReprMetadataPin, DebugGpuOrdinalOneMetadata) {
   novaStatus_t st{};
   Tensor ten = create_tensor(dims, kBFloat16, gpu1, /*requires_grad=*/false,
                              /*pin_memory=*/false, /*ndims=*/2, &st);
-  ASSERT_EQ(st.err, novaSuccess) << st.message;
+  ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
   ASSERT_EQ(ten.device.id, 1);
 
   const std::string out = renderRepr(&ten, /*debug=*/true);
   expectContains(out, "device=" + gpuReprForId(1));
+  EXPECT_EQ(collect(&ten).err, novaSuccess);
   EXPECT_EQ(get_device_id(), 0);
 }

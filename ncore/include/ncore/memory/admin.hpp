@@ -34,10 +34,10 @@
  *
  * @see getDeviceBackend()  Returns the active backend.
  */
-enum class deviceKind_t : std::int8_t {
+enum class deviceKind_t : int8_t {
   DeviceCUDA = 0, ///< NVIDIA CUDA runtime detected.
   DeviceHIP = 1,  ///< AMD ROCm HIP runtime detected.
-  DeviceNull = 2  ///< No supported GPU runtime detected.
+  DeviceNull = 2, ///< No supported GPU runtime detected.
 };
 
 /**

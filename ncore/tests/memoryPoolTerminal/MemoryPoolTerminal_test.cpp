@@ -1,6 +1,6 @@
 /**
  * @file MemoryPoolTerminal_test.cpp
- * @brief Verifies that a destroyed device pool rejects later operations.
+ * @brief A destroyed device pool rejects later operations.
  */
 
 #include <gtest/gtest.h>
@@ -8,14 +8,19 @@
 #include <cstdint>
 
 #include <ncore/core/status.h>
-
 #include <ncore/memory/ffi.hpp>
+
 #include <tests/common/Gpu.hpp>
+#include <tests/common/Status.hpp>
 #include <tests/memory/DeviceBuffer.hpp>
-#include <tests/tensor/TensorUtils.hpp>
+#include <tests/memory/PoolStats.hpp>
 
 #if defined(NOVA_HAS_CUDA) || defined(NOVA_HAS_HIP)
 
+using tests::common::expectError;
+using tests::common::expectOk;
+using tests::common::messageOf;
+using tests::memory::getPoolStats;
 using tests::memory::kTestDeviceBackend;
 using tests::memory::ScopedDeviceBuffer;
 
@@ -24,50 +29,44 @@ TEST(MemoryPoolTerminal, DestroyedPoolRejectsSubsequentOperations) {
 
   ScopedDeviceBuffer buffer;
   novaStatus_t status = buffer.reserve(256);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  expectOk(status, "reserve");
   ASSERT_NE(buffer.get().ptr, nullptr);
 
-  // The reservation lands on the device the runtime has active, so the
-  // test destroys that pool instead of assuming ordinal zero.
-  const std::int32_t deviceId = buffer.deviceId();
+  // The reservation lands on the active device, so destroy that pool.
+  const int32_t deviceId = buffer.deviceId();
 
   DeviceMemoryPoolStats stats{};
-  status = devicePoolStats(kTestDeviceBackend, deviceId, &stats);
-  if (status.err == novaMemoryPoolsNotNativelySupported) {
-    GTEST_SKIP() << "Current device does not support native memory pools";
-  }
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
-  ASSERT_TRUE(stats.native_pool_supported);
+  NOVA_TEST_REQUIRE_NATIVE_POOL(deviceId, &stats);
 
   status = devicePoolDestroy(kTestDeviceBackend, deviceId);
-  EXPECT_EQ(status.err, novaResourceBusy) << status.message;
+  EXPECT_EQ(status.err, novaResourceBusy) << messageOf(status);
 
   status = buffer.release();
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  expectOk(status, "release");
   EXPECT_EQ(buffer.get().ptr, nullptr);
 
   status = devicePoolDestroy(kTestDeviceBackend, deviceId);
-  ASSERT_EQ(status.err, novaSuccess) << status.message;
+  expectOk(status, "destroy");
 
   DeviceMemoryPoolStats afterDestroy{};
-  status = devicePoolStats(kTestDeviceBackend, deviceId, &afterDestroy);
-  EXPECT_EQ(status.err, novaInvalidResourceHandle) << status.message;
+  status = getPoolStats(deviceId, &afterDestroy);
+  expectError(status, novaInvalidResourceHandle, "stats after destroy");
 
   status = devicePoolSetReleaseThreshold(kTestDeviceBackend, deviceId, 4096);
-  EXPECT_EQ(status.err, novaInvalidResourceHandle) << status.message;
+  expectError(status, novaInvalidResourceHandle, "threshold after destroy");
 
   status = deviceEmptyCache(kTestDeviceBackend, deviceId, 0);
-  EXPECT_EQ(status.err, novaInvalidResourceHandle) << status.message;
+  expectError(status, novaInvalidResourceHandle, "empty cache after destroy");
 
   status = devicePoolDestroy(kTestDeviceBackend, deviceId);
-  EXPECT_EQ(status.err, novaInvalidResourceHandle) << status.message;
+  expectError(status, novaInvalidResourceHandle, "repeat destroy");
 
   deviceBuffer_t afterDestroyBuffer{};
-  std::int32_t afterDestroyDeviceId = -1;
+  int32_t afterDestroyDeviceId = -1;
   status = deviceReserve(64, &afterDestroyBuffer, false, kTestDeviceBackend, -1,
                          &afterDestroyDeviceId);
-  EXPECT_EQ(status.err, novaInvalidResourceHandle) << status.message;
+  expectError(status, novaInvalidResourceHandle, "reserve after destroy");
   EXPECT_EQ(afterDestroyBuffer.ptr, nullptr);
 }
 
-#endif
+#endif // NOVA_HAS_CUDA || NOVA_HAS_HIP

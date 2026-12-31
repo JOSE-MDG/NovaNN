@@ -177,4 +177,6 @@ INITIALIZE(init_status_msg_dispatch) {
       "A requested symbol, file, or object was not found\n";
   status_msg_dispatch[novaTimeout] =
       "The operation exceeded its allowed time\n";
+  status_msg_dispatch[novaStepDown] =
+      "The rung declines this problem and the dispatch steps down\n";
 }

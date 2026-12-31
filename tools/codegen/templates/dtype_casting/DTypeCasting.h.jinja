@@ -65,7 +65,6 @@ extern "C" {
 
 
 /* SIMD kernels */
-#ifdef _GNUC_CLANG_
 /**
  * @brief Convert every element from float16 to float using AVX-512F+FP16.
  *
@@ -86,7 +85,7 @@ void tfp16_to_f32_avx512(const Tensor *restrict src, Tensor *restrict dst, novaS
  *
  * @pre @p status must not be @c nullptr.
  */
-void tfp16_to_f32_avx_avx2_fp16c(const Tensor *restrict src,
+void tfp16_to_f32_avx_f16c(const Tensor *restrict src,
                                  Tensor *restrict dst, novaStatus_t *status);
 
 /**
@@ -109,7 +108,7 @@ void tfp16_to_f64_avx512(const Tensor *restrict src, Tensor *restrict dst, novaS
  *
  * @pre @p status must not be @c nullptr.
  */
-void tfp16_to_f64_avx_avx2_fp16c(const Tensor *restrict src,
+void tfp16_to_f64_avx_f16c(const Tensor *restrict src,
                                  Tensor *restrict dst, novaStatus_t *status);
 
 /**
@@ -143,7 +142,7 @@ void tf32_to_fp16_avx512fp16(const Tensor *restrict src, Tensor *restrict dst, n
  *
  * @pre @p status must not be @c nullptr.
  */
-void tf32_to_fp16_avx_avx2_f16c(const Tensor *restrict src,
+void tf32_to_fp16_avx_f16c(const Tensor *restrict src,
                                 Tensor *restrict dst, novaStatus_t *status);
 
 /**
@@ -1653,7 +1652,6 @@ void tu64_to_s64_avx_avx2(const Tensor *restrict src, Tensor *restrict dst, nova
  * @pre @p status must not be @c nullptr.
  */
 void tu64_to_s64_sse4_2(const Tensor *restrict src, Tensor *restrict dst, novaStatus_t *status);
-#endif
 
 #ifdef __cplusplus
 } /* extern "C" */

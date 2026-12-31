@@ -3,8 +3,9 @@
  * @brief Compile-time dispatch implementation for reduced-precision
  *        float conversions.
  *
- * Widening conversions use the native 16-bit compiler types (@c _Float16,
- * @c __bf16) where available. Narrowing conversions use the integer-only
+ * Widening conversions are inline in @c fp_utils.h on GCC/Clang (FP16 via
+ * @c _Float16, BF16 via bit zero-extension); only the software fallback for
+ * other toolchains is defined here. Narrowing conversions use the integer-only
  * bit-manipulation routines from the corresponding
  * @c ncore/headeronly/dtypes/<file>.hh header, pulled in via a conditional
  * @c #include on the matching @c *.hpp wrapper in this directory.
@@ -56,14 +57,15 @@ float16 fp16_from_float(float val) {
  *
  * @param[in] val  The FP16 value to convert.
  * @return The single-precision float equivalent of @p val.
+ *
+ * Defined here only for toolchains without native 16-bit compiler types;
+ * GCC/Clang use the inline definition in @c fp_utils.h.
  */
+#ifndef _GNUC_CLANG_
 float fp16_to_float(float16 val) {
-#ifdef _GNUC_CLANG_
-  return static_cast<float>(val);
-#else
   return ncore::dtypes::detail::fp16_ieee_to_fp32_value(val);
-#endif
 }
+#endif
 
 /**
  * @brief Convert a single-precision float to bfloat16 (Brain Float 16).
@@ -81,14 +83,15 @@ bfloat16 bf16_from_float(float val) {
  *
  * @param[in] val  The bfloat16 value to convert.
  * @return The single-precision float equivalent of @p val.
+ *
+ * Defined here only for toolchains without native 16-bit compiler types;
+ * GCC/Clang use the inline bit-shift in @c fp_utils.h.
  */
+#ifndef _GNUC_CLANG_
 float bf16_to_float(bfloat16 val) {
-#ifdef _GNUC_CLANG_
-  return static_cast<float>(val);
-#else
   return ncore::dtypes::detail::f32_from_bits(val);
-#endif
 }
+#endif
 
 /**
  * @brief Convert a single-precision float to FP8 E5M2 format.
@@ -196,12 +199,8 @@ void fp4e2m1x2_to_floats(float4_e2m1fn_x2 val, float *lo, float *hi) {
  * @return The IEEE 754 float32 bit pattern of @p val.
  */
 uint32_t fp16_to_f32_bits(float16 val) {
-#ifdef _GNUC_CLANG_
   return ncore::dtypes::detail::fp16_ieee_to_fp32_bits(
       std::bit_cast<uint16_t>(val));
-#else
-  return ncore::dtypes::detail::fp16_ieee_to_fp32_bits(val);
-#endif
 }
 
 /**
@@ -212,14 +211,9 @@ uint32_t fp16_to_f32_bits(float16 val) {
  * @return The FP16 representation of the value described by @p val.
  */
 float16 fp16_from_f32_bits(uint32_t val) {
-#ifdef _GNUC_CLANG_
   return std::bit_cast<float16>(
       ncore::dtypes::detail::fp16_ieee_from_fp32_value(
           std::bit_cast<float>(val)));
-#else
-  return ncore::dtypes::detail::fp16_ieee_from_fp32_value(
-      std::bit_cast<float>(val));
-#endif
 }
 
 /**
@@ -230,11 +224,7 @@ float16 fp16_from_f32_bits(uint32_t val) {
  * @return The float32 bit pattern of @p val (low 16 bits are zero).
  */
 uint32_t bf16_to_f32_bits(bfloat16 val) {
-#ifdef _GNUC_CLANG_
   return static_cast<uint32_t>(std::bit_cast<uint16_t>(val)) << 16;
-#else
-  return static_cast<uint32_t>(val) << 16;
-#endif
 }
 
 /**
@@ -245,13 +235,8 @@ uint32_t bf16_to_f32_bits(bfloat16 val) {
  * @return The bfloat16 representation of the value described by @p val.
  */
 bfloat16 bf16_from_f32_bits(uint32_t val) {
-#ifdef _GNUC_CLANG_
   return std::bit_cast<bfloat16>(
       ncore::dtypes::detail::round_to_nearest_even(std::bit_cast<float>(val)));
-#else
-  return ncore::dtypes::detail::round_to_nearest_even(
-      std::bit_cast<float>(val));
-#endif
 }
 
 /**
@@ -359,13 +344,7 @@ float4_e2m1fn_x2 fp4e2m1x2_from_f32_bits(const fp4e2m1x2Result_t *val) {
  * @param[in] val  The FP16 value to inspect.
  * @return The raw 16-bit storage pattern of @p val.
  */
-uint16_t fp16_to_bits(float16 val) {
-#ifdef _GNUC_CLANG_
-  return std::bit_cast<uint16_t>(val);
-#else
-  return val;
-#endif
-}
+uint16_t fp16_to_bits(float16 val) { return std::bit_cast<uint16_t>(val); }
 
 /**
  * @brief Return the raw storage bits of a bfloat16 (Brain Float 16) value.
@@ -373,10 +352,4 @@ uint16_t fp16_to_bits(float16 val) {
  * @param[in] val  The bfloat16 value to inspect.
  * @return The raw 16-bit storage pattern of @p val.
  */
-uint16_t bf16_to_bits(bfloat16 val) {
-#ifdef _GNUC_CLANG_
-  return std::bit_cast<uint16_t>(val);
-#else
-  return val;
-#endif
-}
+uint16_t bf16_to_bits(bfloat16 val) { return std::bit_cast<uint16_t>(val); }

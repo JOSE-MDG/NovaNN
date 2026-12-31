@@ -210,9 +210,9 @@ void get_simd_capabilities_from_cpuid(const SIMDCpuidSnapshot *snapshot,
  * @return XCR0 state mask enabled by the operating system.
  */
 #ifdef _WIN64
-static inline uint64_t read_xcr0(void) { return (uint64_t)_xgetbv(0); }
+static inline uint64_t read_xcr0() { return (uint64_t)_xgetbv(0); }
 #else
-[[gnu::target("xsave")]] static inline uint64_t read_xcr0(void) {
+[[gnu::target("xsave")]] static inline uint64_t read_xcr0() {
   return (uint64_t)_xgetbv(0);
 }
 #endif
@@ -334,7 +334,7 @@ static inline void detect_simd_capabilities(SIMDCapabilities *restrict caps) {
  *
  * @see get_simd_capabilities()
  */
-static inline void init_once(void) { detect_simd_capabilities(&simd); }
+static inline void init_once() { detect_simd_capabilities(&simd); }
 #elifdef _WIN64
 /**
  * @brief Windows one-time initialization callback.

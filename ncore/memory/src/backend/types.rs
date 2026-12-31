@@ -56,6 +56,8 @@ pub enum DeviceMemcpyKind {
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransferKind {
+    /// No transfer.
+    None = 0,
     /// Copy from host memory into device memory.
     HostToDevice = 1,
     /// Copy from device memory into host memory.
@@ -64,11 +66,20 @@ pub enum TransferKind {
     DeviceToDevice = 3,
 }
 
+const _: () = assert!(DeviceMemcpyKind::HostToDevice as i8 == 1);
+const _: () = assert!(DeviceMemcpyKind::DeviceToHost as i8 == 2);
+const _: () = assert!(DeviceMemcpyKind::DeviceToDevice as i8 == 3);
+const _: () = assert!(TransferKind::None as u8 == 0);
+const _: () = assert!(TransferKind::HostToDevice as u8 == 1);
+const _: () = assert!(TransferKind::DeviceToHost as u8 == 2);
+const _: () = assert!(TransferKind::DeviceToDevice as u8 == 3);
+
 impl TransferKind {
     /// Converts a raw C value, returning `None` for values the C ABI does
     /// not define.
     pub(crate) fn from_raw(value: u8) -> Option<Self> {
         match value {
+            0 => Some(Self::None),
             1 => Some(Self::HostToDevice),
             2 => Some(Self::DeviceToHost),
             3 => Some(Self::DeviceToDevice),
@@ -76,13 +87,14 @@ impl TransferKind {
         }
     }
 
-    /// Maps this direction onto the backend-agnostic copy kind.
-    #[allow(dead_code)]
-    pub(crate) fn to_memcpy_kind(self) -> DeviceMemcpyKind {
+    /// Maps this direction onto the backend-agnostic copy kind, or
+    /// `None` when the direction carries no copy.
+    pub(crate) fn to_memcpy_kind(self) -> Option<DeviceMemcpyKind> {
         match self {
-            Self::HostToDevice => DeviceMemcpyKind::HostToDevice,
-            Self::DeviceToHost => DeviceMemcpyKind::DeviceToHost,
-            Self::DeviceToDevice => DeviceMemcpyKind::DeviceToDevice,
+            Self::HostToDevice => Some(DeviceMemcpyKind::HostToDevice),
+            Self::DeviceToHost => Some(DeviceMemcpyKind::DeviceToHost),
+            Self::DeviceToDevice => Some(DeviceMemcpyKind::DeviceToDevice),
+            Self::None => None,
         }
     }
 }

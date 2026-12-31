@@ -1,27 +1,14 @@
 /**
  * @file Half_test.cpp
- * @brief Exhaustive bit-pattern identity tests for IEEE 754 binary16 (FP16).
- *
- * Sweeps all 65536 storage patterns and verifies that:
- * @li numeric decode matches an independently derived reference value,
- * @li decoding an exact value and re-encoding it reproduces the original
- *     bits (finite patterns; NaN payloads are canonicalized by design on
- *     some conversion paths, so they get their own class/sign test),
- * @li the bit-level API agrees with the numeric API,
- * @li the Half struct conversion agrees with the extern C API.
- *
- * The conversion takes different paths per build (native _Float16
- * static_cast, F16C intrinsics, or software bit manipulation); exhaustive
- * identity is the strongest portable check that all of them agree with the
- * format.
+ * @brief Exhaustive bit-pattern identity tests for IEEE 754 binary16.
  */
 
 #include <gtest/gtest.h>
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 
 #include <ncore/core/dtype.h>
 #include <ncore/core/fp_utils.h>
@@ -33,43 +20,26 @@ namespace {
 
 using tests::fpc::f32BitsOf;
 using tests::fpc::isNaNF32Bits;
+using tests::fpc::isNaNPatternFp16;
 using tests::fpc::referenceDecodeFp16;
 using tests::fpc::signBitF32Bits;
 
 /// Total number of FP16 storage patterns.
 constexpr uint32_t kFp16Patterns = 0x10000U;
 
-/// Reinterprets a raw 16-bit pattern as the float16 storage alias.
+/// @brief Reinterprets a raw 16-bit pattern as the float16 storage alias.
 inline float16 bitsToFp16(uint16_t bits) {
-  // float16 is _Float16 on GCC/Clang: a 16-bit trivially copyable type.
-  float16 out;
-  std::memcpy(&out, &bits, sizeof(out));
-  return out;
-}
-
-/**
- * @brief True when a pattern's exponent field is all ones with nonzero
- *        mantissa (the IEEE NaN domain).
- */
-constexpr bool isNanPattern(uint16_t bits) {
-  return (bits & 0x7C00U) == 0x7C00U && (bits & 0x03FFU) != 0U;
+  return std::bit_cast<float16>(bits);
 }
 
 } // namespace
 
-/**
- * @brief Verifies numeric decode against the independent reference over the
- *        full 16-bit domain.
- *
- * NaN classification is decided on raw bits: the input is a 16-bit
- * pattern, not a float object.
- */
 TEST(BitPatternIdentityHalf, AllPatternsDecodeToReferenceValue) {
   for (uint32_t b = 0; b < kFp16Patterns; ++b) {
     const auto bits = static_cast<uint16_t>(b);
     const float got = fp16_to_float(bitsToFp16(bits));
     const uint32_t gotBits = f32BitsOf(got);
-    if (isNanPattern(bits)) {
+    if (isNaNPatternFp16(bits)) {
       EXPECT_TRUE(isNaNF32Bits(gotBits)) << "pattern=0x" << std::hex << b;
       EXPECT_EQ(signBitF32Bits(gotBits), (bits >> 15) != 0)
           << "NaN sign mismatch, pattern=0x" << std::hex << b;
@@ -81,16 +51,10 @@ TEST(BitPatternIdentityHalf, AllPatternsDecodeToReferenceValue) {
   }
 }
 
-/**
- * @brief Verifies decode/re-encode round-trip identity for every non-NaN
- *        pattern. NaN patterns are excluded deliberately: the software
- *        encoder canonicalizes NaN payloads to 0x7E00 by design, so payload
- *        round-trips are not part of the contract.
- */
 TEST(BitPatternIdentityHalf, DecodeReencodeRoundTripsFinitePatterns) {
   for (uint32_t b = 0; b < kFp16Patterns; ++b) {
     const auto bits = static_cast<uint16_t>(b);
-    if (isNanPattern(bits)) {
+    if (isNaNPatternFp16(bits)) {
       continue;
     }
     const float16 h = bitsToFp16(bits);
@@ -99,14 +63,10 @@ TEST(BitPatternIdentityHalf, DecodeReencodeRoundTripsFinitePatterns) {
   }
 }
 
-/**
- * @brief Verifies that every NaN pattern decodes to a NaN carrying the same
- *        sign as the source pattern (bit-level classification).
- */
 TEST(BitPatternIdentityHalf, NanDecodesPreserveClassAndSign) {
   for (uint32_t b = 0; b < kFp16Patterns; ++b) {
     const auto bits = static_cast<uint16_t>(b);
-    if (!isNanPattern(bits)) {
+    if (!isNaNPatternFp16(bits)) {
       continue;
     }
     const uint32_t gotBits = f32BitsOf(fp16_to_float(bitsToFp16(bits)));
@@ -116,20 +76,12 @@ TEST(BitPatternIdentityHalf, NanDecodesPreserveClassAndSign) {
   }
 }
 
-/**
- * @brief Verifies that the bit-level widening API equals the numeric decode
- *        over the full domain.
- *
- * For NaN patterns only class and sign are required to agree: the native
- * _Float16 widening quiets signaling NaNs, while the software bit API
- * preserves payloads, so bitwise equality is not part of the contract there.
- */
 TEST(BitPatternIdentityHalf, ToF32BitsMatchesNumericDecode) {
   for (uint32_t b = 0; b < kFp16Patterns; ++b) {
     const auto bits = static_cast<uint16_t>(b);
     const uint32_t viaBitApi = fp16_to_f32_bits(bitsToFp16(bits));
     const uint32_t viaNumeric = f32BitsOf(fp16_to_float(bitsToFp16(bits)));
-    if (isNanPattern(bits)) {
+    if (isNaNPatternFp16(bits)) {
       EXPECT_TRUE(isNaNF32Bits(viaBitApi)) << "pattern=0x" << std::hex << b;
       EXPECT_TRUE(isNaNF32Bits(viaNumeric)) << "pattern=0x" << std::hex << b;
       EXPECT_EQ(signBitF32Bits(viaBitApi), signBitF32Bits(viaNumeric))
@@ -140,14 +92,10 @@ TEST(BitPatternIdentityHalf, ToF32BitsMatchesNumericDecode) {
   }
 }
 
-/**
- * @brief Verifies that fp16_from_f32_bits inverts fp16_to_f32_bits for
- *        every non-NaN pattern.
- */
 TEST(BitPatternIdentityHalf, FromF32BitsInvertsToF32Bits) {
   for (uint32_t b = 0; b < kFp16Patterns; ++b) {
     const auto bits = static_cast<uint16_t>(b);
-    if (isNanPattern(bits)) {
+    if (isNaNPatternFp16(bits)) {
       continue;
     }
     const uint32_t wide = fp16_to_f32_bits(bitsToFp16(bits));
@@ -156,7 +104,6 @@ TEST(BitPatternIdentityHalf, FromF32BitsInvertsToF32Bits) {
   }
 }
 
-/// @brief Verifies that fp16_to_bits is the identity over the full domain.
 TEST(BitPatternIdentityHalf, StorageBitsAreIdentity) {
   for (uint32_t b = 0; b < kFp16Patterns; ++b) {
     const auto bits = static_cast<uint16_t>(b);
@@ -166,10 +113,6 @@ TEST(BitPatternIdentityHalf, StorageBitsAreIdentity) {
   }
 }
 
-/**
- * @brief Verifies bitwise agreement between the Half struct conversion and
- *        the extern C API over the full domain.
- */
 TEST(BitPatternIdentityHalf, StructConversionAgreesWithCApi) {
   for (uint32_t b = 0; b < kFp16Patterns; ++b) {
     const auto bits = static_cast<uint16_t>(b);
@@ -180,27 +123,34 @@ TEST(BitPatternIdentityHalf, StructConversionAgreesWithCApi) {
   }
 }
 
-/// @brief Verifies textbook sentinel values as human-readable anchors.
 TEST(BitPatternIdentityHalf, KnownSpecialsDecodeExactly) {
   struct Sentinel {
     uint16_t bits;
     double want;
     const char *name;
   };
-  constexpr std::array<Sentinel, 10> kSentinels{{
-      {.bits = 0x0000, .want = 0.0, .name = "+0.0"},
-      {.bits = 0x8000, .want = -0.0, .name = "-0.0"},
-      {.bits = 0x3C00, .want = 1.0, .name = "1.0"},
-      {.bits = 0x3555, .want = 0.333251953125, .name = "0.333251953125"},
-      {.bits = 0x7C00, .want = HUGE_VAL, .name = "+inf"},
-      {.bits = 0xFC00, .want = -HUGE_VAL, .name = "-inf"},
-      {.bits = 0x0400, .want = 6.103515625e-05, .name = "min normal 2^-14"},
-      {.bits = 0x0001,
-       .want = 5.9604644775390625e-08,
-       .name = "min subnormal 2^-24"},
-      {.bits = 0x03FF, .want = 6.097555160522461e-05, .name = "max subnormal"},
-      {.bits = 0x7BFF, .want = 65504.0, .name = "max finite"},
-  }};
+  constexpr std::array<Sentinel, 10> kSentinels{
+      {
+          {.bits = 0x0000, .want = 0.0, .name = "+0.0"},
+          {.bits = 0x8000, .want = -0.0, .name = "-0.0"},
+          {.bits = 0x3C00, .want = 1.0, .name = "1.0"},
+          {.bits = 0x3555, .want = 0.333251953125, .name = "0.333251953125"},
+          {.bits = 0x7C00, .want = HUGE_VAL, .name = "+inf"},
+          {.bits = 0xFC00, .want = -HUGE_VAL, .name = "-inf"},
+          {.bits = 0x0400, .want = 6.103515625e-05, .name = "min normal 2^-14"},
+          {
+              .bits = 0x0001,
+              .want = 5.9604644775390625e-08,
+              .name = "min subnormal 2^-24",
+          },
+          {
+              .bits = 0x03FF,
+              .want = 6.097555160522461e-05,
+              .name = "max subnormal",
+          },
+          {.bits = 0x7BFF, .want = 65504.0, .name = "max finite"},
+      },
+  };
   for (const auto &s : kSentinels) {
     const double got = referenceDecodeFp16(s.bits);
     if (std::isnan(s.want)) {

@@ -1,15 +1,11 @@
 /**
  * @file GpuSaturation_test.cpp
  * @brief Saturation and integer conversion policies on the device.
- *
- * Targeted probes compare device output against the scalar reference
- * kernel bitwise; absolute expectations pin the bug classes that matter
- * (8-bit saturation vs wrap, NaN to zero, clamp extremes), including
- * the Signed8 to UnSigned8 bit-copy regression pin.
  */
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -21,6 +17,7 @@
 #include <ncore/tensor.h>
 
 #include <tests/common/Gpu.hpp>
+#include <tests/common/Status.hpp>
 #include <tests/gpu/Casting.hpp>
 #include <tests/oracle/CastingOracle.hpp>
 #include <tests/rng/Fill.hpp>
@@ -51,17 +48,19 @@ void expectPairBitwise(DType_ src, DType_ dst, size_t n, const char *label) {
 
 } // namespace
 
-/// @brief Verifies float to integer clamps extremes on the device.
 TEST(GpuSaturation, FloatToIntClampsToExtremes) {
   NOVA_TEST_REQUIRE_GPU();
-  constexpr double kProbes[] = {0.0,   1.0,  -1.0,  127.0, 255.0,
-                                256.0, 1e10, -1e10, 1e300, -1e300};
-  const DType_ dsts[] = {kSigned8,  kUnSigned8,  kSigned16, kUnSigned16,
-                         kSigned32, kUnSigned32, kSigned64, kUnSigned64};
-  for (const DType_ dst : dsts) {
-    auto gp = makeDevicePair(kFloat64, dst, 10, kDefaultSeed);
+  constexpr std::array<double, 10> kProbes{
+      0.0, 1.0, -1.0, 127.0, 255.0, 256.0, 1e10, -1e10, 1e300, -1e300,
+  };
+  constexpr std::array<DType_, 8> kDsts{
+      kSigned8,  kUnSigned8,  kSigned16, kUnSigned16,
+      kSigned32, kUnSigned32, kSigned64, kUnSigned64,
+  };
+  for (const DType_ dst : kDsts) {
+    auto gp = makeDevicePair(kFloat64, dst, kProbes.size(), kDefaultSeed);
     ASSERT_TRUE(gp.ok);
-    for (size_t i = 0; i < 10; ++i) {
+    for (size_t i = 0; i < kProbes.size(); ++i) {
       writeFloatValue(gp.host.src.mutableCTensor(), i, kProbes[i]);
     }
     ASSERT_EQ(stageToDevice(gp).err, novaSuccess);
@@ -89,12 +88,12 @@ TEST(GpuSaturation, FloatToIntClampsToExtremes) {
   }
 }
 
-/// @brief Verifies float NaN maps to zero for integer destinations.
 TEST(GpuSaturation, FloatNaNMapsToZero) {
   NOVA_TEST_REQUIRE_GPU();
-  const DType_ dsts[] = {kSigned8,    kUnSigned8, kSigned32,
-                         kUnSigned32, kSigned64,  kUnSigned64};
-  for (const DType_ dst : dsts) {
+  constexpr std::array<DType_, 6> kDsts{
+      kSigned8, kUnSigned8, kSigned32, kUnSigned32, kSigned64, kUnSigned64,
+  };
+  for (const DType_ dst : kDsts) {
     auto gp = makeDevicePair(kFloat32, dst, 2, kDefaultSeed);
     ASSERT_TRUE(gp.ok);
     writeFloatValue(
@@ -113,7 +112,6 @@ TEST(GpuSaturation, FloatNaNMapsToZero) {
   }
 }
 
-/// @brief Verifies 8-bit narrowing saturates on the device.
 TEST(GpuSaturation, IntNarrowSaturatesInto8Bit) {
   NOVA_TEST_REQUIRE_GPU();
   {
@@ -150,7 +148,6 @@ TEST(GpuSaturation, IntNarrowSaturatesInto8Bit) {
   }
 }
 
-/// @brief Verifies Signed8 to UnSigned8 wraps bit-exact (regression pin).
 TEST(GpuSaturation, Signed8ToUnsigned8Wraps) {
   NOVA_TEST_REQUIRE_GPU();
   auto gp = makeDevicePair(kSigned8, kUnSigned8, 3, kDefaultSeed);
@@ -169,7 +166,6 @@ TEST(GpuSaturation, Signed8ToUnsigned8Wraps) {
   EXPECT_EQ(readRaw(gp.home.getCTensor(), 2), uint64_t{127});
 }
 
-/// @brief Verifies wider integer narrowing wraps on the device.
 TEST(GpuSaturation, IntNarrowWrapsBeyond8Bit) {
   NOVA_TEST_REQUIRE_GPU();
   {
@@ -216,7 +212,6 @@ TEST(GpuSaturation, IntNarrowWrapsBeyond8Bit) {
   }
 }
 
-/// @brief Verifies integer to float conversion on the device.
 TEST(GpuSaturation, IntToFloatMatchesBitwise) {
   NOVA_TEST_REQUIRE_GPU();
   expectPairBitwise(kSigned8, kFloat32, 64, "s8->f32");

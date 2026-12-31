@@ -2,20 +2,20 @@
  * @file TensorUtils.hpp
  * @brief Shared comparisons and allocation helpers for the tensor suites.
  *
- * Deterministic data entry stays outside: fills come from the generator
- * wrapper at each call site.
- *
- * Ownership rule: every tensor is owned by `ncore::wrappers::TensorCXX`.
- * Unallocated tensors (e.g. `deepcopy()` destinations) are built through
- * its tagged constructors `TensorCXX(unallocated, ...)` and handed to
- * C out-param APIs via `mutableCTensor()`.
+ * Ownership rule: tensors are owned by @c ncore::wrappers::TensorCXX.
+ * Unallocated destinations are built through its tagged constructor and
+ * handed to the C API through @c mutableCTensor().
  */
 
 #pragma once
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
+#include <string_view>
 
 #include <ncore/core/alloc.h>
 #include <ncore/core/device.h>
@@ -27,8 +27,19 @@ namespace tests::tensor {
 
 /// @brief Non-fatal bitwise comparison of two buffers with context.
 inline void expectBytesEqual(const void *a, const void *b, size_t bytes,
-                             const char *ctx) {
+                             std::string_view ctx) {
   EXPECT_EQ(0, std::memcmp(a, b, bytes)) << ctx;
+}
+
+/// @brief Non-fatal bitwise inequality check of two buffers with context.
+inline void expectBytesDiffer(const void *a, const void *b, size_t bytes,
+                              std::string_view ctx) {
+  EXPECT_NE(0, std::memcmp(a, b, bytes)) << ctx;
+}
+
+/// @brief Read a tensor's current shared mutation version.
+inline uint32_t tensorVersion(const Tensor &ten) {
+  return version_handle_load(&ten.version);
 }
 
 /// @brief Field-by-field metadata equality including the fixed fields.
@@ -52,18 +63,44 @@ inline void expectMetadataEqual(const Tensor &a, const Tensor &b) {
   EXPECT_TRUE(b.is_leaf_);
   EXPECT_FALSE(b.is_view_);
   EXPECT_EQ(b.offset, size_t{0});
-  EXPECT_EQ(b.version_, size_t{0});
+  EXPECT_EQ(tensorVersion(b), uint32_t{0});
   EXPECT_EQ(b.grad_fn_, nullptr);
 }
 
-/**
- * @brief Allocates backing storage for an unallocated gradient tensor.
- *
- * Mirrors what a post-backward gradient looks like before `deepcopy()`.
- */
+/// @brief Allocates backing storage for an unallocated gradient tensor.
 inline novaStatus_t allocateGrad(Tensor &ten) {
   return safe_allocator(ten.grad->size * ten.grad->item_size, ten.grad->device,
                         ten.grad->is_pinned_, nullptr, ten.grad, true);
 }
+
+/// @brief Stack tensor with wiring for metadata-only helper tests.
+struct FakeTensor {
+  Tensor ten{};
+  TensorStorage storage{};
+  std::array<unsigned char, 512> backing{};
+
+  FakeTensor(DType_ dtype, Device_ device, size_t ndims, size_t size,
+             size_t logical, size_t item, size_t requestedBytes,
+             size_t allocatedBytes = 0)
+      : ten{}, storage{} {
+    storage.ptr.data = backing.data();
+    storage.handle.requested_bytes = requestedBytes;
+    storage.handle.bytes =
+        allocatedBytes == 0 ? requestedBytes : allocatedBytes;
+    storage.handle.id = 1;
+    ten.dtype = dtype;
+    ten.device = device;
+    ten.ndims = ndims;
+    ten.size = size;
+    ten.logical_size = logical;
+    ten.item_size = item;
+    ten.storage = &storage;
+    ten.data.data = backing.data();
+    ten.is_allocated_ = true;
+  }
+
+  FakeTensor(const FakeTensor &) = delete;
+  FakeTensor &operator=(const FakeTensor &) = delete;
+};
 
 } // namespace tests::tensor

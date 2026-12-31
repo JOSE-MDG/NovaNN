@@ -14,7 +14,7 @@
  * @brief Dispatch tables for CPU dtype casting.
  *
  * Each lookup table lists available implementations in descending
- * capability order. SIMD-backed tables are wrapped in _GNUC_CLANG_.
+ * capability order.
  */
 
 #include <ncore/headeronly/macros.h>
@@ -51,25 +51,9 @@
 
 {%- for table in rules.tables %}
 
-{%- if table.guard_required %}
-
-#ifdef _GNUC_CLANG_
 {{ emit_comment(table, table.variants) }}
 const CastVariant {{ table.signature }}[] = {
 {{- emit_entries(table.variants) }}
 };
-#else
-{{ emit_comment(table, table.variants[-1:]) }}
-const CastVariant {{ table.signature }}[] = {
-{{- emit_entries(table.variants[-1:]) }}
-};
-#endif
-{%- else %}
-
-{{ emit_comment(table, table.variants) }}
-const CastVariant {{ table.signature }}[] = {
-{{- emit_entries(table.variants[:1]) }}
-};
-{%- endif %}
 
 {%- endfor %}

@@ -14,6 +14,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN64
+#include <malloc.h>
+#endif
+
 #include <ncore/core/alloc.h>
 #include <ncore/core/dtype.h>
 #include <ncore/core/status.h>
@@ -108,11 +112,40 @@ static inline void compute_tensor_strides_(Tensor *ten, size_t ndims,
 }
 
 /**
+ * @brief Compute per-dimension contiguous strides.
+ *
+ * Fills @c strides[0..ndims-1] with row-major strides:
+ *
+ * @code
+ * strides[ndims-1] = item_size
+ * strides[dim]     = strides[dim+1] * shape[dim+1]   for dim = ndims-2 .. 0
+ * @endcode
+ *
+ * @param[out]     strides   strides_t whose fields will be
+ *                           written.
+ * @param[in]      ndims     Number of dimensions.  Zero is allowed:
+ *                           a scalar shell carries no strides and
+ *                           nothing is written.
+ * @param[in]      shape     Dimension sizes.
+ * @param[in]      item_size Element size in bytes (from
+ *                           @c dtype_size()).
+ */
+static inline void compute_strides_(const shape_t shape, size_t ndims,
+                                    size_t item_size, strides_t strides) {
+  if (ndims == 0) {
+    return;
+  }
+  strides[ndims - 1] = item_size;
+  for (size_t dim = ndims - 1; dim-- > 0;) {
+    strides[dim] = strides[dim + 1] * shape[dim + 1];
+  }
+}
+
+/**
  * @brief Compute the total element count for a Tensor.
  *
- * Stores the product of the sizes in @c ten->size (1 when
- * @c ndims == 0) and multiplies by the packing factor for
- * @c logical_size.
+ * Stores the product of the sizes in @c ten->size
+ * and multiplies by the packing factor for @c logical_size.
  *
  * @param[in,out] ten    Tensor whose @c size will be set.
  * @param[in]     shape  Dimension sizes (first @c ten->ndims
@@ -125,6 +158,22 @@ static inline void compute_tensor_size_(Tensor *ten, const shape_t shape) {
   }
   ten->size = size;
   ten->logical_size = size * dtype_packing_factor(ten->dtype);
+}
+
+/**
+ * @brief Compute the total element count for a given shape.
+ *
+ * Stores the product of the sizes in @c size
+ *
+ * @param[in]  shape  Dimension sizes (first @c ndims entries).
+ *
+ */
+static inline size_t compute_size(const shape_t shape, size_t ndims) {
+  size_t size = 1;
+  for (size_t dim = 0; dim < ndims; ++dim) {
+    size *= shape[dim];
+  }
+  return size;
 }
 
 /**
@@ -304,6 +353,46 @@ compute_coords_from_linear_index_(size_t item, size_t ndims,
 }
 
 /**
+ * @brief Allocate an aligned heap shell for a gradient tensor.
+ *
+ * @details
+ * @c Tensor carries @c alignas(64) layout arrays, so a plain @c malloc is
+ * insufficient on Windows. Use @c _aligned_malloc there and
+ * @c posix_memalign on other platforms, matching @ref free_grad_shell().
+ *
+ * @return An aligned uninitialized @c Tensor shell, or @c nullptr on
+ *         allocation failure.
+ */
+static inline TensorGrad allocate_grad_shell() {
+#ifdef _WIN64
+  return STATIC_CAST(TensorGrad,
+                     _aligned_malloc(sizeof(Tensor), alignof(Tensor)));
+#else
+  void *raw = nullptr;
+  if (posix_memalign(&raw, alignof(Tensor), sizeof(Tensor)) != 0) {
+    return nullptr;
+  }
+  return STATIC_CAST(TensorGrad, raw);
+#endif
+}
+
+/**
+ * @brief Release a shell obtained from @ref allocate_grad_shell().
+ *
+ * @param[in] grad  Gradient shell to free. May be @c nullptr.
+ */
+static inline void free_grad_shell(TensorGrad grad) {
+  if (grad == nullptr) {
+    return;
+  }
+#ifdef _WIN64
+  _aligned_free(grad);
+#else
+  free(grad);
+#endif
+}
+
+/**
  * @brief Create a Tensor without allocating a data buffer.
  *
  * Metadata-only shell: @c storage and @c data.data stay @c nullptr.
@@ -360,10 +449,14 @@ static inline Tensor create_unallocated_tensor(const shape_t shape,
   tensor.storage = nullptr;
   tensor.data.data = nullptr;
   tensor.is_allocated_ = false;
-  tensor.version_ = 0;
   tensor.is_pinned_ = pin_memory;
   compute_tensor_size_(&tensor, storage_shape);
   compute_tensor_strides_(&tensor, ndims, storage_shape, tensor.item_size);
+  tensor.version = version_handle_create(status);
+  if (status->err != novaSuccess) {
+    memset(&tensor, 0, sizeof(Tensor));
+    return tensor;
+  }
 
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -375,7 +468,8 @@ static inline Tensor create_unallocated_tensor(const shape_t shape,
       // The grad factory returns its heap shell even on failure; drop it
       // here or zeroing the tensor would leak it.
       (void)collect(tensor.grad);
-      free(tensor.grad);
+      free_grad_shell(tensor.grad);
+      version_handle_release(&tensor.version);
       memset(&tensor, 0, sizeof(Tensor));
       return tensor;
     }
@@ -390,7 +484,8 @@ static inline Tensor create_unallocated_tensor(const shape_t shape,
  * The gradient is a metadata-only shell. @p status gets
  * @ref novaInvalidPointer and the return is @c nullptr when the
  * heap allocation fails. The caller owns the returned pointer and
- * must free it (or let @ref collect() on the parent handle it).
+ * must release it with @ref free_grad_shell() (or let @ref collect() on
+ * the parent handle its chain).
  *
  * @param[in]  shape      Dimension sizes.
  * @param[in]  dtype      Element data type (@c DType_).
@@ -407,15 +502,7 @@ static inline TensorGrad
 create_unallocated_grad_tensor(const shape_t shape, DType_ dtype,
                                Device_ device, bool pin_memory, size_t ndims,
                                novaStatus_t *status) {
-#ifdef _WIN64
-  TensorGrad grad = STATIC_CAST(TensorGrad, malloc(sizeof(Tensor)));
-#else
-  void *raw = nullptr;
-  if (posix_memalign(&raw, alignof(Tensor), sizeof(Tensor)) != 0) {
-    raw = nullptr;
-  }
-  TensorGrad grad = STATIC_CAST(TensorGrad, raw);
-#endif
+  TensorGrad grad = allocate_grad_shell();
   if (grad == nullptr) {
     status->err = novaInvalidPointer;
     status->message =
@@ -478,8 +565,12 @@ static inline Tensor create_unallocated_scalar_tensor(DType_ dtype,
   tensor.storage = nullptr;
   tensor.data.data = nullptr;
   tensor.is_allocated_ = false;
-  tensor.version_ = 0;
   tensor.is_pinned_ = pin_memory;
+  tensor.version = version_handle_create(status);
+  if (status->err != novaSuccess) {
+    memset(&tensor, 0, sizeof(Tensor));
+    return tensor;
+  }
 
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -491,7 +582,8 @@ static inline Tensor create_unallocated_scalar_tensor(DType_ dtype,
       // The grad factory returns its heap shell even on failure; drop it
       // here or zeroing the tensor would leak it.
       (void)collect(tensor.grad);
-      free(tensor.grad);
+      free_grad_shell(tensor.grad);
+      version_handle_release(&tensor.version);
       memset(&tensor, 0, sizeof(Tensor));
       return tensor;
     }
@@ -514,20 +606,12 @@ static inline Tensor create_unallocated_scalar_tensor(DType_ dtype,
  *
  * @return Newly allocated scalar @c Tensor (as @c TensorGrad), or
  *         @c nullptr on allocation failure. Heap memory: the caller
- *         owns it.
+ *         owns it and must release it with @ref free_grad_shell().
  */
 static inline TensorGrad
 create_unallocated_scalar_grad_tensor(DType_ dtype, Device_ device,
                                       bool pin_memory, novaStatus_t *status) {
-#ifdef _WIN64
-  TensorGrad grad = STATIC_CAST(TensorGrad, malloc(sizeof(Tensor)));
-#else
-  void *raw = nullptr;
-  if (posix_memalign(&raw, alignof(Tensor), sizeof(Tensor)) != 0) {
-    raw = nullptr;
-  }
-  TensorGrad grad = STATIC_CAST(TensorGrad, raw);
-#endif
+  TensorGrad grad = allocate_grad_shell();
   if (grad == nullptr) {
     status->err = novaInvalidPointer;
     status->message =

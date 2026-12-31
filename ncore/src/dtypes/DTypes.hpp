@@ -5,9 +5,12 @@
  *
  * Every function declared here forwards to the implementation in DTypes.cpp,
  * which selects either a compiler builtin or a software fallback at compile
- * time.  The public-facing declarations with full Doxygen live in
- * fp_utils.h — this header exists solely as a compilation-unit boundary
- * between DTypes.cpp and its callers within ncore/src/dtypes/.
+ * time.  The widening conversions fp16_to_float and bf16_to_float are
+ * declared here only for toolchains without native 16-bit compiler types;
+ * GCC/Clang define them inline in fp_utils.h.  The public-facing declarations
+ * with full Doxygen live in fp_utils.h — this header exists solely as a
+ * compilation-unit boundary between DTypes.cpp and its callers within
+ * ncore/src/dtypes/.
  *
  * Two families of conversions are declared:
  *   @li Numeric conversions — between a reduced type and a @c float value
@@ -50,7 +53,9 @@ float16 fp16_from_float(float val);
  * @param[in] val  The FP16 value to convert.
  * @return The single-precision float equivalent of @p val.
  */
+#ifndef _GNUC_CLANG_
 float fp16_to_float(float16 val);
+#endif
 
 /**
  * @brief Convert a single-precision float to bfloat16 (Brain Float 16).
@@ -66,7 +71,9 @@ bfloat16 bf16_from_float(float val);
  * @param[in] val  The bfloat16 value to convert.
  * @return The single-precision float equivalent of @p val.
  */
+#ifndef _GNUC_CLANG_
 float bf16_to_float(bfloat16 val);
+#endif
 
 /**
  * @brief Convert a single-precision float to FP8 E5M2 format.

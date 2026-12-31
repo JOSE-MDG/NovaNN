@@ -282,17 +282,21 @@ inline novaStatus_t GeneratorCXX::fillBytes(void *dst, size_t bytes) {
     return fillU32(nullptr, 0U);
   }
   if (handle_.device == kDeviceGPU && tail != 0U) {
-    return {.err = novaInvalidValue,
-            .message = "Device fills go by lanes of four bytes, the tail "
-                       "must be zero.\n"};
+    return {
+        .err = novaInvalidValue,
+        .message = "Device fills go by lanes of four bytes, the tail "
+                   "must be zero.\n",
+    };
   }
 
   const bool aligned =
       reinterpret_cast<std::uintptr_t>(dst) % alignof(uint32_t) == 0U;
   if (handle_.device == kDeviceGPU && !aligned) {
-    return {.err = novaInvalidValue,
-            .message = "Device fills require a four-byte aligned "
-                       "destination.\n"};
+    return {
+        .err = novaInvalidValue,
+        .message = "Device fills require a four-byte aligned "
+                   "destination.\n",
+    };
   }
 
   novaStatus_t head = {.err = novaSuccess, .message = nullptr};
@@ -334,9 +338,11 @@ inline novaStatus_t GeneratorCXX::fill(Tensor &ten) {
     return init_;
   }
   if (!device_equal(ten.device, handle_.device)) {
-    return {.err = novaInvalidDevice,
-            .message = "The tensor and generator must use the same device "
-                       "ordinal.\n"};
+    return {
+        .err = novaInvalidDevice,
+        .message = "The tensor and generator must use the same device "
+                   "ordinal.\n",
+    };
   }
   return fillBytes(ten.data.data + ten.offset, ten.size * ten.item_size);
 }

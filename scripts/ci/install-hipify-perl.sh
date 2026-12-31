@@ -3,7 +3,7 @@
 #
 # NovaNN generates its HIP kernels from the CUDA sources at build time
 # (tools/hipify/hipify_kernel.py), and every HIP configure requires the
-# hipify-perl translator (cmake/Modules/NovaNNHIP.cmake). The
+# hipify-perl translator (cmake/Modules/HIP.cmake). The
 # setup-pantheonsim action extracts only the compiler side of ROCm
 # (hipcc, hip-dev, rocm-llvm, rocm-device-libs, rocm-core, hsa-rocr-dev),
 # and none of those packages carries the translator: AMD ships hipify-perl

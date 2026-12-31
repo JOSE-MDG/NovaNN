@@ -12,7 +12,7 @@ stays valid even if the directory is emptied.
 
 Targets created:
 
-``ncore_dtype_casting_tests`` — alias ``ncore::tests::native::dtype_casting``
+``ncore_dtype_casting_tests`` - alias ``ncore::tests::native::dtype_casting``
   GoogleTest executable built from all ``*.cpp`` files in this
   directory.
 #]=======================================================================]

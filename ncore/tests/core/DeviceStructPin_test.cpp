@@ -1,40 +1,24 @@
 /**
  * @file DeviceStructPin_test.cpp
- * @brief Contract pins for the refactored @ref Device_ value and
- *        @ref DeviceTag enumeration.
- *
- * Pins the unscoped @c uint8_t tag domain (@c DeviceCPU=0,
- * @c DeviceGPU=1, @c DeviceMeta=2), the @c {tag, id, repr} layout,
- * runtime GPU representation, strict @ref device_equal identity,
- * tag-only @ref device_tag_equal and C++ @c operator== / @c operator!=.
+ * @brief Contract pins for the @ref Device_ value and @ref DeviceTag enum.
  */
 
 #include <gtest/gtest.h>
 
 #include <cstddef>
 #include <cstdint>
-#include <string>
 #include <type_traits>
 
 #include <ncore/core/device.h>
 
+#include <tests/common/Device.hpp>
+
 namespace {
+
+using tests::common::gpuReprForId;
 
 /// Number of @ref DeviceTag enumerators.
 constexpr uint8_t kNumDeviceTags = 3;
-
-std::string gpuReprForId(int32_t id) {
-  if (id < 0) {
-    return "'null'";
-  }
-#ifdef NOVA_HAS_HIP
-  return "'hip:" + std::to_string(id) + "'";
-#elifdef NOVA_HAS_CUDA
-  return "'cuda:" + std::to_string(id) + "'";
-#else
-  return "'null'";
-#endif
-}
 
 } // namespace
 
@@ -50,14 +34,6 @@ TEST(DeviceStructPin, TagDomainIsUnscopedUint8) {
   static_assert(DeviceTag::DeviceCPU == 0);
   static_assert(DeviceTag::DeviceGPU == 1);
   static_assert(DeviceTag::DeviceMeta == 2);
-
-  EXPECT_EQ(static_cast<uint8_t>(DeviceTag::DeviceCPU), uint8_t{0});
-  EXPECT_EQ(static_cast<uint8_t>(DeviceTag::DeviceGPU), uint8_t{1});
-  EXPECT_EQ(static_cast<uint8_t>(DeviceTag::DeviceMeta), uint8_t{2});
-
-  // Unscoped: usable as a plain integer.
-  constexpr int kAsInt = DeviceTag::DeviceMeta;
-  EXPECT_EQ(kAsInt, 2);
 }
 
 /// @brief Device_ is a plain {tag, id, repr} struct.
@@ -107,7 +83,7 @@ TEST(DeviceStructPin, CanonicalReprStrings) {
   EXPECT_STREQ(device_repr(kDeviceGPU), gpuReprForId(get_device_id()).c_str());
 }
 
-/// @brief Strict identity includes tag and ordinal; operators compare tags.
+/// @brief Strict identity includes tag and ordinal. Operators compare tags.
 TEST(DeviceStructPin, StrictIdentityAndTagOnlyOperatorsAreDistinct) {
   constexpr Device_ kBareCPU{
       .tag = DeviceTag::DeviceCPU,
@@ -140,22 +116,15 @@ TEST(DeviceStructPin, StrictIdentityAndTagOnlyOperatorsAreDistinct) {
   EXPECT_FALSE(device_equal(kDeviceGPU, kGpuSameStrings));
   EXPECT_TRUE(device_tag_equal(kGpuSameStrings, kGpu1));
   EXPECT_TRUE(device_tag_equal(kDeviceGPU, kGpuSameStrings));
-  EXPECT_TRUE(kDeviceCPU == kBareCPU);
-  EXPECT_TRUE(kDeviceCPU == kCustomCPU);
-  EXPECT_TRUE(kBareCPU == kCustomCPU);
-  EXPECT_TRUE(kGpuSameStrings == kGpu1);
+  // C++ operators are deliberately tag-only, unlike device_equal.
+  EXPECT_EQ(kDeviceCPU, kBareCPU);
+  EXPECT_EQ(kBareCPU, kCustomCPU);
+  EXPECT_EQ(kGpuSameStrings, kGpu1);
   EXPECT_FALSE(kGpuSameStrings != kGpu1);
-  EXPECT_TRUE(kDeviceGPU == kGpuSameStrings);
+  EXPECT_EQ(kDeviceGPU, kGpuSameStrings);
 
   // Different tag, identical strings -> not equal.
-  EXPECT_FALSE(kDeviceCPU == kGpuSameStrings);
-
-  // C++ operators are deliberately tag-only, unlike device_equal.
-  EXPECT_TRUE(kDeviceCPU == kCustomCPU);
-  EXPECT_TRUE(kBareCPU == kDeviceCPU);
-  EXPECT_FALSE(kDeviceCPU == kGpuSameStrings);
-  EXPECT_TRUE(kDeviceCPU != kGpuSameStrings);
-  EXPECT_FALSE(kDeviceCPU != kCustomCPU);
+  EXPECT_NE(kDeviceCPU, kGpuSameStrings);
 
   // Cross-tag inequality.
   EXPECT_NE(kDeviceCPU, kDeviceGPU);
@@ -163,7 +132,7 @@ TEST(DeviceStructPin, StrictIdentityAndTagOnlyOperatorsAreDistinct) {
   EXPECT_NE(kDeviceGPU, kDeviceMeta);
 }
 
-///@brief Null repr falls back to the canonical string for the tag.
+/// @brief Null repr falls back to the canonical string for the tag.
 TEST(DeviceStructPin, NullReprFallsBackToCanonical) {
   const Device_ bareCPU{
       .tag = DeviceTag::DeviceCPU,
@@ -171,7 +140,7 @@ TEST(DeviceStructPin, NullReprFallsBackToCanonical) {
       .repr = nullptr,
   };
   EXPECT_STREQ(device_repr(bareCPU), "'cpu'");
-  EXPECT_TRUE(bareCPU == kDeviceCPU);
+  EXPECT_EQ(bareCPU, kDeviceCPU);
 
   const Device_ bareGPU{
       .tag = DeviceTag::DeviceGPU,
@@ -179,7 +148,7 @@ TEST(DeviceStructPin, NullReprFallsBackToCanonical) {
       .repr = nullptr,
   };
   EXPECT_STREQ(device_repr(bareGPU), gpuReprForId(get_device_id()).c_str());
-  EXPECT_TRUE(bareGPU == kDeviceGPU);
+  EXPECT_EQ(bareGPU, kDeviceGPU);
 
   const Device_ bareMeta{
       .tag = DeviceTag::DeviceMeta,
@@ -187,7 +156,7 @@ TEST(DeviceStructPin, NullReprFallsBackToCanonical) {
       .repr = nullptr,
   };
   EXPECT_STREQ(device_repr(bareMeta), "'meta'");
-  EXPECT_TRUE(bareMeta == kDeviceMeta);
+  EXPECT_EQ(bareMeta, kDeviceMeta);
 
   // Non-null repr wins over the canonical fallback.
   constexpr Device_ kCustom{

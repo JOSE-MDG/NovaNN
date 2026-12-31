@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include <stdbool.h>
 #include <stdint.h>
 
 #include <ncore/headeronly/macros.h>
@@ -94,6 +93,7 @@ typedef enum novaError_t : uint8_t {
   novaIllegalState,
   novaNotFound,
   novaTimeout,
+  novaStepDown,
 
 } novaError_t;
 
