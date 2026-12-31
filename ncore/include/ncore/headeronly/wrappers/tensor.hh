@@ -393,8 +393,12 @@ public:
   [[nodiscard]] bool is_contiguous() const noexcept;
 
   /**
-   * @brief Returns the underlying C tensor (by value copy).
-   * @return A copy of the internal @ref Tensor structure.
+   * @brief Returns a non-owning copy of the underlying C tensor.
+   *
+   * The returned value borrows the wrapper's storage and version handles.
+   * It must not be passed to @ref collect() or outlive the wrapper.
+   *
+   * @return A borrowed copy of the internal @ref Tensor structure.
    */
   Tensor getCTensor() noexcept;
 
