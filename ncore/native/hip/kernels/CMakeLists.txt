@@ -21,13 +21,19 @@ Two kinds of sources feed the library:
   mirror is kept in the source tree.
 #]=======================================================================]
 
+# SumKernel.hip is hand-written alongside its CUDA twin; fold it into
+# HIP_GENERATED_KERNELS once the hipify rename table covers the pair.
 set(HIP_MANUAL_KERNELS
     "${CMAKE_CURRENT_SOURCE_DIR}/DtypeCastingKernel.hip"
+    "${CMAKE_CURRENT_SOURCE_DIR}/reduction/SumKernel.hip"
 )
 
 set(HIP_GENERATED_KERNELS
-    "ContiguousLayoutKernel.cu"
+    "layout/ContiguousLayoutKernel.cu"
+    "layout/FillKernel.cu"
+    "layout/StridedCopyKernel.cu"
     "random/RngFillKernel.cu"
+    "random/UniformKernel.cu"
 )
 
 set(_nova_hip_generated_sources)
@@ -75,6 +81,7 @@ target_include_directories(hip_kernels_obj
     PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native
     PRIVATE ${CMAKE_SOURCE_DIR}/ncore/native/hip
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/layout
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/random
 )
 
