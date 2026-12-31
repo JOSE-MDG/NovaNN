@@ -308,6 +308,7 @@ static novaStatus_t uniform_device_fill(const UniformParams *params,
   } else {
     generator_gpu_commit_u32(gen, &plan);
   }
+  version_handle_bump(&ten->version);
   return uniform_release_lease(&lease, leased, uniform_ok_status());
 }
 
@@ -354,7 +355,7 @@ novaStatus_t uniform(const UniformParams *params) {
     return range_status;
   }
   if (meta) {
-    ten->version_ += 1;
+    version_handle_bump(&ten->version);
     return uniform_ok_status();
   }
   if (device && params->generator != nullptr &&
@@ -366,7 +367,7 @@ novaStatus_t uniform(const UniformParams *params) {
     };
   }
   if (ten->size == 0U) {
-    ten->version_ += 1;
+    version_handle_bump(&ten->version);
     return uniform_ok_status();
   }
   prepared.strided = !is_contiguous(ten);
@@ -389,10 +390,10 @@ novaStatus_t uniform(const UniformParams *params) {
     };
     result = uniform_cpu_impl(&exec);
   } else {
-    result = uniform_device_fill(params, &prepared);
+    return uniform_device_fill(params, &prepared);
   }
   if (result.err == novaSuccess) {
-    ten->version_ += 1;
+    version_handle_bump(&ten->version);
   }
   return result;
 }
