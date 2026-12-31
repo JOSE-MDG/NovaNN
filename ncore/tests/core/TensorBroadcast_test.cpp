@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 
 #include <ncore/core/broadcast.h>
@@ -176,6 +177,8 @@ TEST(TensorBroadcast, ScalarGradShellStaysScalarInGroup) {
   Tensor ssv = ssrc.getCTensor();
   ASSERT_TRUE(is_scalar(&ssv));
   ASSERT_TRUE(ssv.grad != nullptr);
+  EXPECT_EQ(reinterpret_cast<std::uintptr_t>(ssv.grad) % alignof(Tensor),
+            std::uintptr_t{0});
   ASSERT_TRUE(is_scalar_grad(ssv.grad));
 
   TensorCXX dense({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
