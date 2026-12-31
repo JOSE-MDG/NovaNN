@@ -1,4 +1,4 @@
-{%- from "utils/creation/FillBodies.jinja" import emit_doxygen, emit_variant_body,
+{%- from "utils/layout/FillBodies.jinja" import emit_doxygen, emit_variant_body,
     emit_scalar_body, emit_strided_helpers, emit_strided_raw -%}
 /**
  * @file Fill.c
@@ -10,9 +10,9 @@
  * pipeline.  All manual edits will be overwritten on the next run.
  *
  * To change the output you must edit one of the upstream sources:
- * @li Template  : tools/codegen/templates/creation/Fill.jinja
- * @li Rules     : tools/codegen/rules/creation/fill_funcs_rules.json
- * @li Generator : tools/codegen/scripts/creation/gen_fill_funcs.py
+ * @li Template  : tools/codegen/templates/layout/Fill.jinja
+ * @li Rules     : tools/codegen/rules/layout/fill_funcs_rules.json
+ * @li Generator : tools/codegen/scripts/layout/gen_fill_funcs.py
  *
  * @details
  * A fill takes one of two paths, contiguous or strided, chosen by
@@ -41,7 +41,8 @@
 #include <ncore/core/storage.h>
 #include <ncore/headeronly/macros.h>
 #include <ncore/headeronly/tensor_utils.h>
-#include <ncore/native/cpu/creation/fill.h>
+#include <ncore/native/cpu/layout/fill.h>
+#include <ncore/native/kernels/layout/fill.h>
 #include <ncore/simd/simd.h>
 #include <ncore/tensor.h>
 #include <ncore/threading/parallel.h>
@@ -114,18 +115,6 @@ typedef struct {
   };
 
 /**
- * @def FILL_VARIANTS_SCALAR(layout, type)
- * @brief Defines a variant table with one portable scalar entry.
- *
- * @param layout  Prefix of the generated table and map names.
- * @param type    Dtype suffix of the generated names.
- */
-#define FILL_VARIANTS_SCALAR(layout, type)                                     \
-  static const FillVariant fill_##layout##_variants_##type[] = {               \
-      FILL_VARIANT(SimdIsaNone, fill_##layout##_map_##type##_scalar),          \
-  };
-
-/**
  * @def FILL_VARIANT_SINGLE(layout, type)
  * @brief Defines a one-entry variant table for one strided dtype.
  *
@@ -170,7 +159,10 @@ typedef struct {
               fp16) FILL_VARIANT_TABLE_ENTRY(layout, Float8E4M3fn, fp8e4m3)    \
               FILL_VARIANT_TABLE_ENTRY(                                        \
                   layout, Float8E5M2,                                          \
-                  fp8e5m2) FILL_VARIANT_TABLE_ENTRY(layout, Signed8, s8)       \
+                  fp8e5m2) FILL_VARIANT_TABLE_ENTRY(layout, Float8E8M0fnu,     \
+                                                     fp8e8m0)                  \
+                  FILL_VARIANT_TABLE_ENTRY(layout, Float4E2M1fn, fp4e2m1)      \
+                      FILL_VARIANT_TABLE_ENTRY(layout, Signed8, s8)            \
                   FILL_VARIANT_TABLE_ENTRY(layout, UnSigned8, u8)              \
                       FILL_VARIANT_TABLE_ENTRY(layout, Signed16, s16)          \
                           FILL_VARIANT_TABLE_ENTRY(layout, UnSigned16, u16)    \
@@ -225,13 +217,6 @@ typedef struct {
   static inline novaStatus_t fill_##layout##_impl(const FillParams *params) {  \
     Tensor *ten = params->ten;                                                 \
     const data_ptr value = params->value;                                      \
-    if (ten->dtype.tag == Float8E8M0fnu || ten->dtype.tag == Float4E2M1fn) {   \
-      return (novaStatus_t){.err = novaNotImplemented,                      \
-                            .message =                                     \
-                                "Fill needs a sampleable data type, not a " \
-                                "storage-only format.\n"};                  \
-    }                                                                          \
-                                                                               \
     novaStatus_t result = {};                                                  \
                                                                                \
     const FillVariant *variant = fill_pick_##layout##_variant(ten->dtype.tag); \
@@ -286,7 +271,6 @@ typedef struct {
 {%- endfor %}
 
 
-#ifdef _GNUC_CLANG_
 {% for sig in floats %}
 {% for tier_name, kind in sig.variants.items() %}
 
@@ -308,8 +292,6 @@ fill_contiguous_map_{{ sig.name }}_{{ tiers[tier_name].suffix }}(Tensor *ten, co
 }
 {%- endfor %}
 {%- endfor %}
-
-#endif
 
 {% for sig in floats %}
 
@@ -365,15 +347,14 @@ fill_strided_map_{{ sig.delegate_to if sig.delegate_to is defined else "raw" }}(
  * Dispatch
  * ========================================================================= */
 
-#ifdef _GNUC_CLANG_
-
-
 FILL_VARIANTS_WIDE(contiguous, f64)
 FILL_VARIANTS_WIDE(contiguous, f32)
 FILL_VARIANTS_AVX512FP16(contiguous, fp16, fp16)
 FILL_VARIANTS_BF16_AVX10(contiguous)
 FILL_VARIANTS_WIDE(contiguous, fp8e4m3)
 FILL_VARIANTS_WIDE(contiguous, fp8e5m2)
+FILL_VARIANTS_WIDE(contiguous, fp8e8m0)
+FILL_VARIANTS_WIDE(contiguous, fp4e2m1)
 
 
 FILL_VARIANTS_WIDE(contiguous, s8)
@@ -385,28 +366,6 @@ FILL_VARIANTS_WIDE(contiguous, u32)
 FILL_VARIANTS_WIDE(contiguous, s64)
 FILL_VARIANTS_WIDE(contiguous, u64)
 
-#else
-
-
-FILL_VARIANTS_SCALAR(contiguous, f64)
-FILL_VARIANTS_SCALAR(contiguous, f32)
-FILL_VARIANTS_SCALAR(contiguous, fp16)
-FILL_VARIANTS_SCALAR(contiguous, bf16)
-FILL_VARIANTS_SCALAR(contiguous, fp8e4m3)
-FILL_VARIANTS_SCALAR(contiguous, fp8e5m2)
-
-
-FILL_VARIANTS_SCALAR(contiguous, s8)
-FILL_VARIANTS_SCALAR(contiguous, u8)
-FILL_VARIANTS_SCALAR(contiguous, s16)
-FILL_VARIANTS_SCALAR(contiguous, u16)
-FILL_VARIANTS_SCALAR(contiguous, s32)
-FILL_VARIANTS_SCALAR(contiguous, u32)
-FILL_VARIANTS_SCALAR(contiguous, s64)
-FILL_VARIANTS_SCALAR(contiguous, u64)
-
-#endif
-
 
 FILL_VARIANT_SINGLE(strided, f64)
 FILL_VARIANT_SINGLE(strided, f32)
@@ -414,6 +373,8 @@ FILL_VARIANT_SINGLE(strided, fp16)
 FILL_VARIANT_SINGLE(strided, bf16)
 FILL_VARIANT_SINGLE(strided, fp8e4m3)
 FILL_VARIANT_SINGLE(strided, fp8e5m2)
+FILL_VARIANT_SINGLE(strided, fp8e8m0)
+FILL_VARIANT_SINGLE(strided, fp4e2m1)
 
 
 FILL_VARIANT_SINGLE(strided, s8)
@@ -440,7 +401,30 @@ FILL_PICK_VARIANT(strided)
 FILL_IMPL(contiguous, true)
 FILL_IMPL(strided, false)
 
+/**
+ * @brief Fill @p params.ten with @p params.value on the CPU.
+ *
+ * @details
+ * The entry point selects a variant from the tensor's dtype table and
+ * runs it through the contiguous or strided path. The tensor's version
+ * counter advances once on success.
+ *
+ * @param[in] params Destination tensor and value to write.
+ *
+ * @pre @p params.ten must not be @c nullptr and hold allocated CPU
+ *      storage.
+ * @pre @p params.value must reference at least the tensor's item size
+ *      readable bytes.
+ *
+ * @return Status with @c err set to @c novaSuccess on success,
+ *         @ref novaInvalidMemoryLayout for overlapping strides, or the
+ *         implementation failure.
+ */
 novaStatus_t fill_cpu_impl(const FillParams *params) {
+  const novaStatus_t layout = fill_check_layout(params->ten);
+  if (layout.err != novaSuccess) {
+    return layout;
+  }
   return is_contiguous(params->ten) ? fill_contiguous_impl(params)
                                     : fill_strided_impl(params);
 }
