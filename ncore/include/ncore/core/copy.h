@@ -16,6 +16,17 @@ extern "C" {
 #endif
 
 /**
+ * @typedef CopySpanFn
+ * @brief Copy a run of storage units between two packed buffers.
+ *
+ * @param[out] dst        Destination run start.
+ * @param[in]  src        Source run start.
+ * @param[in]  units      Storage units to copy.
+ */
+typedef void (*CopySpanFn)(unsigned char *restrict,
+                           const unsigned char *restrict, size_t);
+
+/**
  * @brief Deep-copy a tensor, including metadata, data, and
  *        gradients.
  *
@@ -36,11 +47,39 @@ extern "C" {
  *       must be > 0.
  * @post On success, @p dst is a complete independent copy of @p src,
  *       including gradient history.
- * @post On failure, @p status contains the error code and @p dst is
- *       left in a valid but unmodified state.
+ * @post On failure, @p status contains the error code.
  */
 void deepcopy(const Tensor *restrict src, Tensor *restrict dst,
               novaStatus_t *status);
+
+/**
+ * @brief Copy elements between two strided layouts of one shape.
+ *
+ * @details
+ * Both tensors share @p shape and the item size of @p src; the
+ * strides handed in are byte strides of the layouts being copied
+ * (not necessarily the tensors own). Fully dense layouts take one
+ * vector span per chunk; layouts dense in the innermost dimension
+ * take one span per row; layouts dense on one side gather or
+ * scatter per row. Device tensors delegate to
+ * @ref launchStridedCopyKernel(); host tensors take the local
+ * strided copy. A zero dimension copies nothing, and
+ * @p ndims == 0 copies one element.
+ *
+ * @param[in]  src          Source tensor.
+ * @param[out] dst          Destination tensor.
+ * @param[in]  shape        Element count per dimension.
+ * @param[in]  src_strides  Source byte stride per dimension.
+ * @param[in]  dst_strides  Destination byte stride per dimension.
+ * @param[in]  ndims        Dimension count.
+ *
+ * @return @ref novaSuccess on completion, or the device launch
+ *         failure when a device tensor is involved.
+ */
+novaStatus_t copy_strided_elements(const Tensor *restrict src,
+                                   Tensor *restrict dst, const shape_t shape,
+                                   const strides_t src_strides,
+                                   const strides_t dst_strides, size_t ndims);
 
 #ifdef __cplusplus
 }
