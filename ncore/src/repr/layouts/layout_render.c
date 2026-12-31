@@ -95,7 +95,7 @@ static void render_dim(StringBuilder *sb, const ReprContext *ctx, size_t dim,
       if (last) {
         sb_append(sb, ", ");
       } else {
-        sb_append(sb, dim == ten->ndims - 2 ? ",\n" : ",\n\n");
+        sb_append(sb, ",\n");
         sb_append_repeated(sb, ' ', (size_t)indent + 1);
       }
     }
