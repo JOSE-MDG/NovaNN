@@ -103,7 +103,7 @@ static inline novaStatus_t fill_check_layout(const Tensor *ten) {
  * @pre @p value must reference at least @p ten->item_size readable
  *      host bytes.
  * @post On success, every element of @p ten holds the value and
- *       @c ten->version_ has advanced once.
+ *       @c ten->version has advanced once.
  */
 novaStatus_t launchFillKernel(Tensor *ten, data_ptr value);
 
