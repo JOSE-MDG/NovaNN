@@ -48,8 +48,7 @@ extern "C" {
  * @warning Without a valid compute device this fails with
  *          @ref novaDeviceNotAvailable.
  */
-novaStatus_t launchDtypeCastingKernel(const Tensor *restrict src,
-                                      Tensor *restrict dst);
+novaStatus_t launchDtypeCastingKernel(const Tensor *src, Tensor *dst);
 
 #ifdef __cplusplus
 }
