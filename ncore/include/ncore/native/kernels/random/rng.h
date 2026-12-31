@@ -40,6 +40,7 @@ extern "C" {
  * @param[out] dst       Destination buffer in device memory. Must
  *                       hold at least @p n values.
  * @param[in]  n         Values to emit.
+ * @param[in]  device_id Concrete GPU ordinal.
  *
  * @return @ref novaSuccess on success, or an error status describing
  *         the failure.
@@ -51,15 +52,7 @@ extern "C" {
  */
 novaStatus_t launchRngFillU64Kernel(const uint32_t key[2],
                                     const uint32_t base_ctr[4], uint64_t *dst,
-                                    size_t n
-#ifdef __cplusplus
-                                    ,
-                                    int32_t device_id = 0
-#else
-                                    ,
-                                    int32_t device_id
-#endif
-);
+                                    size_t n, int32_t device_id);
 
 /**
  * @brief Fill device memory with 32-bit Philox draws.
@@ -74,6 +67,7 @@ novaStatus_t launchRngFillU64Kernel(const uint32_t key[2],
  * @param[out] dst       Destination buffer in device memory. Must
  *                       hold at least @p n values.
  * @param[in]  n         Values to emit.
+ * @param[in]  device_id Concrete GPU ordinal.
  *
  * @return @ref novaSuccess on success, or an error status describing
  *         the failure.
@@ -85,15 +79,7 @@ novaStatus_t launchRngFillU64Kernel(const uint32_t key[2],
  */
 novaStatus_t launchRngFillU32Kernel(const uint32_t key[2],
                                     const uint32_t base_ctr[4], uint32_t *dst,
-                                    size_t n
-#ifdef __cplusplus
-                                    ,
-                                    int32_t device_id = 0
-#else
-                                    ,
-                                    int32_t device_id
-#endif
-);
+                                    size_t n, int32_t device_id);
 
 #ifdef __cplusplus
 }
