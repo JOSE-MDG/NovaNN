@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include <ncore/core/status.h>
+#include <ncore/core/traversal.h>
 #include <ncore/ops/ops.h>
 
 #ifdef __cplusplus
@@ -197,7 +198,7 @@ typedef struct DispatchCacheEntry {
  * @brief Operation entry point receiving opaque parameters.
  *
  * @param[in] params  Operation parameters, cast by the implementation.
- *                   
+ *
  * @return @ref novaStatus_t describing the outcome.
  */
 typedef novaStatus_t (*OpImpl)(const void *params);
