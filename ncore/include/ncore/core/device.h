@@ -137,7 +137,7 @@ typedef enum DeviceKind : uint8_t {
  * before the lookup, and the backend rejects an out-of-range direction.
  */
 typedef enum TransferKind : uint8_t {
-  deviceMemcpyNone = 0,          ///< No transfer; the (src, dst) pair is meaningless.
+  deviceMemcpyNone = 0,          ///< No transfer direction.
   deviceMemcpyHostToDevice = 1,  ///< Copy from host memory into device memory.
   deviceMemcpyDeviceToHost = 2,  ///< Copy from device memory into host memory.
   deviceMemcpyDeviceToDevice = 3 ///< Copy between two device-memory buffers.
