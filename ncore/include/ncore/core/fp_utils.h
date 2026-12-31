@@ -4,14 +4,17 @@
  *
  * Covers FP16, BF16, FP8 E5M2, FP8 E4M3FN, FP8 E8M0 (scale factor) and
  * FP4 E2M1FN (pair-packed). Each conversion has a numeric form and a
- * bit-pattern form. Widening conversions use the native 16-bit compiler
- * types (@c _Float16, @c __bf16) where available. Narrowing conversions
+ * bit-pattern form. Widening conversions are inline on GCC/Clang: FP16
+ * uses the native @c _Float16 type and BF16 zero-extends its bit pattern.
+ * Narrowing conversions
  * use the bit-exact helpers in
  * @c ncore/include/ncore/headeronly/dtypes/, with round-to-nearest-even
  * semantics where the format requires rounding.
  */
 
 #pragma once
+
+#include <string.h>
 
 #include <ncore/core/dtype.h>
 
@@ -37,13 +40,19 @@ extern float16 fp16_from_float(float val);
  * @brief Convert an IEEE 754 half-precision (FP16) value to
  *        single-precision float.
  *
- * On GCC/Clang the conversion uses the native @c _Float16 compiler type;
- * otherwise it falls back to a software bit-manipulation routine.
+ * Inline on GCC/Clang via the native @c _Float16 compiler type; otherwise
+ * it forwards to a software bit-manipulation routine.
  *
  * @param[in] val  The FP16 value to convert.
  * @return The single-precision float representation of @p val.
  */
+#ifdef _GNUC_CLANG_
+static inline float fp16_to_float(float16 val) {
+  return STATIC_CAST(float, val);
+}
+#else
 extern float fp16_to_float(float16 val);
+#endif
 
 /**
  * @brief Convert a single-precision float to bfloat16 (Brain Float 16).
@@ -60,15 +69,26 @@ extern bfloat16 bf16_from_float(float val);
 /**
  * @brief Convert a bfloat16 (Brain Float 16) value to single-precision float.
  *
- * On GCC/Clang the conversion uses the native @c __bf16 compiler type;
- * otherwise it zero-extends the bf16 bit pattern into the high 16 bits of
- * a 32-bit float (pure bit-shift; no special-case handling is required
- * because BF16 shares the exponent width and bias of IEEE 754 float32).
+ * Zero-extends the bf16 bit pattern into the high 16 bits of a 32-bit
+ * float (pure bit-shift; no special-case handling is required because BF16
+ * shares the exponent width and bias of IEEE 754 float32). Inline on
+ * GCC/Clang so hot loops avoid a libgcc widening helper call.
  *
  * @param[in] val  The bfloat16 value to convert.
  * @return The single-precision float representation of @p val.
  */
+#ifdef _GNUC_CLANG_
+static inline float bf16_to_float(bfloat16 val) {
+  uint16_t bits;
+  memcpy(&bits, &val, sizeof(bits));
+  const uint32_t widened = STATIC_CAST(uint32_t, bits) << 16;
+  float out;
+  memcpy(&out, &widened, sizeof(out));
+  return out;
+}
+#else
 extern float bf16_to_float(bfloat16 val);
+#endif
 
 /**
  * @brief Convert a single-precision float to FP8 E5M2 format.

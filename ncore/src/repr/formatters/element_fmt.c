@@ -56,24 +56,14 @@ static inline int fmt_float64(char *buf, size_t cap, const void *ptr,
 static inline int fmt_float16(char *buf, size_t cap, const void *ptr,
                               const Tensor *ten, const ReprContext *ctx) {
   (void)ten;
-#ifdef _GNUC_CLANG_
   return float_format_value(buf, cap, (double)*(const float16 *)ptr, ctx);
-#else
-  return float_format_value(buf, cap,
-                            (double)fp16_to_float(*(const float16 *)ptr), ctx);
-#endif
 }
 
 /// Format a BFloat16 element.
 static inline int fmt_bfloat16(char *buf, size_t cap, const void *ptr,
                                const Tensor *ten, const ReprContext *ctx) {
   (void)ten;
-#ifdef _GNUC_CLANG_
   return float_format_value(buf, cap, (double)*(const bfloat16 *)ptr, ctx);
-#else
-  return float_format_value(buf, cap,
-                            (double)bf16_to_float(*(const bfloat16 *)ptr), ctx);
-#endif
 }
 
 /// Format a Float8 E4M3FN element.

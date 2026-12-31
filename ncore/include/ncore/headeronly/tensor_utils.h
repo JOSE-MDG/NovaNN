@@ -108,11 +108,40 @@ static inline void compute_tensor_strides_(Tensor *ten, size_t ndims,
 }
 
 /**
+ * @brief Compute per-dimension contiguous strides.
+ *
+ * Fills @c strides[0..ndims-1] with row-major strides:
+ *
+ * @code
+ * strides[ndims-1] = item_size
+ * strides[dim]     = strides[dim+1] * shape[dim+1]   for dim = ndims-2 .. 0
+ * @endcode
+ *
+ * @param[out]     strides   strides_t whose fields will be
+ *                           written.
+ * @param[in]      ndims     Number of dimensions.  Zero is allowed:
+ *                           a scalar shell carries no strides and
+ *                           nothing is written.
+ * @param[in]      shape     Dimension sizes.
+ * @param[in]      item_size Element size in bytes (from
+ *                           @c dtype_size()).
+ */
+static inline void compute_strides_(const shape_t shape, size_t ndims,
+                                    size_t item_size, strides_t strides) {
+  if (ndims == 0) {
+    return;
+  }
+  strides[ndims - 1] = item_size;
+  for (size_t dim = ndims - 1; dim-- > 0;) {
+    strides[dim] = strides[dim + 1] * shape[dim + 1];
+  }
+}
+
+/**
  * @brief Compute the total element count for a Tensor.
  *
- * Stores the product of the sizes in @c ten->size (1 when
- * @c ndims == 0) and multiplies by the packing factor for
- * @c logical_size.
+ * Stores the product of the sizes in @c ten->size
+ * and multiplies by the packing factor for @c logical_size.
  *
  * @param[in,out] ten    Tensor whose @c size will be set.
  * @param[in]     shape  Dimension sizes (first @c ten->ndims
@@ -125,6 +154,22 @@ static inline void compute_tensor_size_(Tensor *ten, const shape_t shape) {
   }
   ten->size = size;
   ten->logical_size = size * dtype_packing_factor(ten->dtype);
+}
+
+/**
+ * @brief Compute the total element count for a given shape.
+ *
+ * Stores the product of the sizes in @c size
+ *
+ * @param[in]  shape  Dimension sizes (first @c ndims entries).
+ *
+ */
+static inline size_t compute_size(const shape_t shape, size_t ndims) {
+  size_t size = 1;
+  for (size_t dim = 0; dim < ndims; ++dim) {
+    size *= shape[dim];
+  }
+  return size;
 }
 
 /**
@@ -360,10 +405,14 @@ static inline Tensor create_unallocated_tensor(const shape_t shape,
   tensor.storage = nullptr;
   tensor.data.data = nullptr;
   tensor.is_allocated_ = false;
-  tensor.version_ = 0;
   tensor.is_pinned_ = pin_memory;
   compute_tensor_size_(&tensor, storage_shape);
   compute_tensor_strides_(&tensor, ndims, storage_shape, tensor.item_size);
+  tensor.version = version_handle_create(status);
+  if (status->err != novaSuccess) {
+    memset(&tensor, 0, sizeof(Tensor));
+    return tensor;
+  }
 
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -376,6 +425,7 @@ static inline Tensor create_unallocated_tensor(const shape_t shape,
       // here or zeroing the tensor would leak it.
       (void)collect(tensor.grad);
       free(tensor.grad);
+      version_handle_release(&tensor.version);
       memset(&tensor, 0, sizeof(Tensor));
       return tensor;
     }
@@ -478,8 +528,12 @@ static inline Tensor create_unallocated_scalar_tensor(DType_ dtype,
   tensor.storage = nullptr;
   tensor.data.data = nullptr;
   tensor.is_allocated_ = false;
-  tensor.version_ = 0;
   tensor.is_pinned_ = pin_memory;
+  tensor.version = version_handle_create(status);
+  if (status->err != novaSuccess) {
+    memset(&tensor, 0, sizeof(Tensor));
+    return tensor;
+  }
 
   status->err = novaSuccess;
   status->message = nova_get_error_msg(novaSuccess, nullptr);
@@ -492,6 +546,7 @@ static inline Tensor create_unallocated_scalar_tensor(DType_ dtype,
       // here or zeroing the tensor would leak it.
       (void)collect(tensor.grad);
       free(tensor.grad);
+      version_handle_release(&tensor.version);
       memset(&tensor, 0, sizeof(Tensor));
       return tensor;
     }

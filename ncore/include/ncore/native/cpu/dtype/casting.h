@@ -2598,7 +2598,6 @@ void tu64_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
                         novaStatus_t *status);
 
 /* SIMD kernels */
-#ifdef _GNUC_CLANG_
 /**
  * @brief Convert every element from float16 to float using AVX-512F+FP16.
  *
@@ -2620,8 +2619,8 @@ void tfp16_to_f32_avx512(const Tensor *restrict src, Tensor *restrict dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-void tfp16_to_f32_avx_avx2_fp16c(const Tensor *restrict src,
-                                 Tensor *restrict dst, novaStatus_t *status);
+void tfp16_to_f32_avx_f16c(const Tensor *restrict src, Tensor *restrict dst,
+                           novaStatus_t *status);
 
 /**
  * @brief Convert every element from float16 to double using AVX-512F+FP16.
@@ -2644,8 +2643,8 @@ void tfp16_to_f64_avx512(const Tensor *restrict src, Tensor *restrict dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-void tfp16_to_f64_avx_avx2_fp16c(const Tensor *restrict src,
-                                 Tensor *restrict dst, novaStatus_t *status);
+void tfp16_to_f64_avx_f16c(const Tensor *restrict src, Tensor *restrict dst,
+                           novaStatus_t *status);
 
 /**
  * @brief Convert every element from float16 to bfloat16 using AVX-512F+BF16.
@@ -2680,8 +2679,8 @@ void tf32_to_fp16_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-void tf32_to_fp16_avx_avx2_f16c(const Tensor *restrict src,
-                                Tensor *restrict dst, novaStatus_t *status);
+void tf32_to_fp16_avx_f16c(const Tensor *restrict src, Tensor *restrict dst,
+                           novaStatus_t *status);
 
 /**
  * @brief Convert every element from float to double using AVX-512F.
@@ -4326,7 +4325,6 @@ void tu64_to_s64_avx_avx2(const Tensor *restrict src, Tensor *restrict dst,
  */
 void tu64_to_s64_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
                         novaStatus_t *status);
-#endif
 
 #ifdef __cplusplus
 } /* extern "C" */

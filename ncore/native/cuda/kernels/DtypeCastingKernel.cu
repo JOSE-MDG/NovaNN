@@ -2279,6 +2279,8 @@ const std::unordered_map<uint32_t, Launcher> &castMap() {
  * @param[in,out] dst  Destination tensor.  Must reside in CUDA device
  *                     memory, have the target dtype, and match
  *                     @p src in shape.
+ * @param[in]     stream  CUDA stream that receives the launch, normally
+ *                        the device engine stream.
  *
  * @return @ref novaSuccess on success, or an error status if device
  *         properties cannot be queried.
@@ -2289,12 +2291,8 @@ const std::unordered_map<uint32_t, Launcher> &castMap() {
  *
  * @see launchDtypeCastingKernel()  Device-agnostic dispatch entry point.
  */
-novaStatus_t launchCudaDtypeCastingKernel(const Tensor *restrict src,
-                                          Tensor *restrict dst) {
-  if (src == nullptr || dst == nullptr) {
-    return {.err = novaInvalidPointer,
-            .message = nova_get_error_msg(novaInvalidPointer, nullptr)};
-  }
+novaStatus_t launchCudaDtypeCastingKernel(const Tensor *src, Tensor *dst,
+                                          cudaStream_t stream) {
   const uint32_t key = castKey(src->dtype.tag, dst->dtype.tag);
   const auto &table = castMap();
   const auto found = table.find(key);
@@ -2320,12 +2318,6 @@ novaStatus_t launchCudaDtypeCastingKernel(const Tensor *restrict src,
   }
   if (src->size == 0U || dst->size == 0U) {
     return OK;
-  }
-  cudaStream_t stream = nullptr;
-  const novaStatus_t status =
-      deviceEngineStream(-1, reinterpret_cast<void **>(&stream));
-  if (status.err != novaSuccess) {
-    return status;
   }
   return found->second(src, dst, stream);
 }

@@ -26,8 +26,8 @@ extern "C" {
  * @brief Engine backing a handle.
  */
 typedef enum : uint8_t {
-  Philox4x32, ///< Counter blocks. Offset is exact random access.
-  Xoshiro256, ///< Sequential recurrence. Offset counts emitted values.
+  Philox4x32, ///< Counter blocks, GPU-capable. Offset counts emitted values.
+  Xoshiro256, ///< Sequential recurrence, host only. Offset counts values.
 } RngEngine;
 
 /**
@@ -43,20 +43,25 @@ typedef enum : uint8_t {
 /**
  * @struct Generator_
  * @brief Caller-owned handle naming one reproducible stream.
+ *
+ * @details
+ * The handle is plain value state with no allocation: copying it forks
+ * the stream at the current position. User handles carry no lock and
+ * must not be mutated concurrently without external synchronization;
+ * process defaults serialize through their own static mutexes.
  */
 typedef struct {
   uint64_t seed;        ///< Run seed selecting the key material.
   uint64_t subsequence; ///< Stream index within the seed.
-  uint64_t
-      offset; ///< Values emitted so far. The Philox counter tracks blocks separately.
-  Device_ device;   ///< Placement the stream fills.
-  RngEngine engine; ///< Engine backing this handle.
+  uint64_t offset;      ///< Values emitted so far; Philox counts blocks in ctr.
+  Device_ device;       ///< Placement the stream fills.
+  RngEngine engine;     ///< Engine backing this handle.
   union {
     PhiloxState philox;   ///< Live state when @c engine is Philox4x32.
     XoshiroState xoshiro; ///< Live state when @c engine is Xoshiro256.
-  } state;
-  uint32_t lane_cache[RAND_LANE_CACHE_CAP];
-  uint32_t lane_count; ///< Parked lanes in @c lane_cache (0 to cap).
+  } state;                ///< Active union member selected by @c engine.
+  uint32_t lane_cache[RAND_LANE_CACHE_CAP]; ///< Parked raw lanes in draw order.
+  uint32_t lane_count; ///< Active parked lanes in @c lane_cache (0 to cap).
 } Generator_;
 
 /**
@@ -133,6 +138,90 @@ novaStatus_t generator_fill_u64(Generator_ *gen, uint64_t *out, size_t n);
  * @pre @p gen is exclusively owned by the caller for the call.
  */
 novaStatus_t generator_fill_u32(Generator_ *gen, uint32_t *out, size_t n);
+
+/**
+ * @struct GeneratorGpuFillPlan
+ * @brief State transition of one GPU fill split into prepare and commit.
+ *
+ * @details
+ * Prepare reads the handle without mutating it and fixes the parked
+ * lanes, fresh demand, counter block count and lanes to park from the
+ * last generated block. Commit applies that transition only after the
+ * caller's transfer and kernel launch succeeds.
+ */
+typedef struct {
+  size_t n;        ///< Total output values requested by the fill.
+  size_t take;     ///< Parked output units consumed (u32 lanes or u64 pair).
+  size_t fresh;    ///< Output values produced by the kernel.
+  uint64_t blocks; ///< Philox blocks consumed by the kernel.
+  uint32_t key[2]; ///< Stream key copied from the handle.
+  uint32_t base_ctr[4];   ///< Counter at the start of the kernel fill.
+  uint32_t last_block[4]; ///< Lanes of the last generated block.
+  uint32_t leftover;      ///< Lanes to park from @c last_block.
+  uint32_t park_start;    ///< First lane of @c last_block to park.
+} GeneratorGpuFillPlan;
+
+/**
+ * @brief Plan a 32-bit-sourced GPU fill without mutating @p gen.
+ *
+ * @details
+ * Consumes up to all parked lanes first, then covers the remaining
+ * demand with whole four-lane Philox blocks. The last block is evaluated
+ * on the host so its unused lanes can be parked by the commit step.
+ *
+ * @param[in]  gen  GPU handle to inspect.
+ * @param[in]  n    Total values requested.
+ * @param[out] plan Receives the planned transition.
+ *
+ * @pre @p gen uses Philox4x32 on a GPU placement.
+ */
+void generator_gpu_plan_u32(const Generator_ *gen, size_t n,
+                            GeneratorGpuFillPlan *plan);
+
+/**
+ * @brief Plan a 64-bit-sourced GPU fill without mutating @p gen.
+ *
+ * @details
+ * A complete parked lane pair supplies one value; an odd trailing lane
+ * stays parked and does not join the fresh blocks. Each fresh block
+ * contributes two packed 64-bit values and a partial block parks its
+ * second pair.
+ *
+ * @param[in]  gen  GPU handle to inspect.
+ * @param[in]  n    Total values requested.
+ * @param[out] plan Receives the planned transition.
+ *
+ * @pre @p gen uses Philox4x32 on a GPU placement.
+ */
+void generator_gpu_plan_u64(const Generator_ *gen, size_t n,
+                            GeneratorGpuFillPlan *plan);
+
+/**
+ * @brief Apply a planned 32-bit-sourced GPU fill transition.
+ *
+ * @details
+ * Drops consumed parked lanes, parks leftovers from the final block,
+ * advances the counter by the planned block count and adds @c n to the
+ * offset.
+ *
+ * @param[in,out] gen  Handle to advance.
+ * @param[in]     plan Plan produced by @ref generator_gpu_plan_u32().
+ */
+void generator_gpu_commit_u32(Generator_ *gen,
+                              const GeneratorGpuFillPlan *plan);
+
+/**
+ * @brief Apply a planned 64-bit-sourced GPU fill transition.
+ *
+ * @details
+ * Drops a consumed parked pair, parks the leftover pair from an odd
+ * fresh block, advances the counter and adds @c n to the offset.
+ *
+ * @param[in,out] gen  Handle to advance.
+ * @param[in]     plan Plan produced by @ref generator_gpu_plan_u64().
+ */
+void generator_gpu_commit_u64(Generator_ *gen,
+                              const GeneratorGpuFillPlan *plan);
 
 /**
  * @brief Copy the engine state and offset out of a handle.

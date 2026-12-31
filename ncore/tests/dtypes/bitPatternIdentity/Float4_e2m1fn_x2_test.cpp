@@ -1,14 +1,6 @@
 /**
  * @file Float4_e2m1fn_x2_test.cpp
  * @brief Exhaustive bit-pattern identity tests for pair-packed FP4 E2M1FN.
- *
- * Covers both domains exhaustively: all 16 nibble patterns as lane values
- * and all 256 packed bytes as lane pairs. Verifies:
- * @li lane decode against an independently declared magnitude table,
- * @li the low-nibble-first lane order end to end,
- * @li pack/unpack round-trip identity over the full byte domain,
- * @li the fp4e2m1x2_to_f32_bits / from_f32_bits decomposition contract,
- * @li the finite-only predicate contract (isnan/isinf always false).
  */
 
 #include <gtest/gtest.h>
@@ -34,10 +26,6 @@ constexpr uint32_t kFp4PackedBytes = 0x100U;
 
 } // namespace
 
-/**
- * @brief Verifies scalar-lane decode against the independent magnitude
- *        table over all 16 nibbles.
- */
 TEST(BitPatternIdentityFloat4_e2m1fn_x2, AllNibblesDecodeToTableMagnitudes) {
   for (uint32_t n = 0; n < kFp4Nibbles; ++n) {
     const auto nibble = static_cast<uint8_t>(n);
@@ -49,10 +37,6 @@ TEST(BitPatternIdentityFloat4_e2m1fn_x2, AllNibblesDecodeToTableMagnitudes) {
   }
 }
 
-/**
- * @brief Verifies that all 256 packed bytes decode into two independent
- *        lanes matching the reference.
- */
 TEST(BitPatternIdentityFloat4_e2m1fn_x2,
      AllPackedBytesDecodeLanesIndependently) {
   for (uint32_t b = 0; b < kFp4PackedBytes; ++b) {
@@ -69,8 +53,8 @@ TEST(BitPatternIdentityFloat4_e2m1fn_x2,
 }
 
 /**
- * @brief Pins the lane order with sentinel bytes: the low nibble feeds the
- *        first output (and even tensor indices), the high nibble the second.
+ * @brief Pins the lane order with sentinel bytes: the low nibble feeds the first
+ * output (and even tensor indices), the high nibble the second.
  */
 TEST(BitPatternIdentityFloat4_e2m1fn_x2, LaneOrderIsLowNibbleFirst) {
   // 0x21: low nibble 1 -> +0.5, high nibble 2 -> +1.0.
@@ -86,7 +70,6 @@ TEST(BitPatternIdentityFloat4_e2m1fn_x2, LaneOrderIsLowNibbleFirst) {
   EXPECT_FLOAT_EQ(hi, -6.0F);
 }
 
-/// @brief Verifies pack/unpack round-trip identity over all 256 bytes.
 TEST(BitPatternIdentityFloat4_e2m1fn_x2, PackUnpackRoundTripsAllBytes) {
   for (uint32_t b = 0; b < kFp4PackedBytes; ++b) {
     const auto byte = static_cast<float4_e2m1fn_x2>(b);
@@ -99,10 +82,6 @@ TEST(BitPatternIdentityFloat4_e2m1fn_x2, PackUnpackRoundTripsAllBytes) {
   }
 }
 
-/**
- * @brief Verifies the documented decomposition contract: lo/hi hold the raw
- *        nibbles and val reproduces the original byte as (hi << 4) | lo.
- */
 TEST(BitPatternIdentityFloat4_e2m1fn_x2, DecompositionApiSplitsAndRestores) {
   for (uint32_t b = 0; b < kFp4PackedBytes; ++b) {
     const auto byte = static_cast<float4_e2m1fn_x2>(b);
@@ -120,10 +99,6 @@ TEST(BitPatternIdentityFloat4_e2m1fn_x2, DecompositionApiSplitsAndRestores) {
   }
 }
 
-/**
- * @brief Verifies the finite-only contract: isnan()/isinf() are false for
- *        every nibble and every lane of every packed byte.
- */
 TEST(BitPatternIdentityFloat4_e2m1fn_x2, StructPredicatesAlwaysFalse) {
   for (uint32_t n = 0; n < kFp4Nibbles; ++n) {
     const auto nibble = static_cast<uint8_t>(n);
@@ -141,10 +116,6 @@ TEST(BitPatternIdentityFloat4_e2m1fn_x2, StructPredicatesAlwaysFalse) {
   }
 }
 
-/**
- * @brief Verifies agreement between the scalar struct conversion, the
- *        packed-struct lane accessors, and the independent reference.
- */
 TEST(BitPatternIdentityFloat4_e2m1fn_x2, ScalarStructAgreesWithPackedApi) {
   for (uint32_t n = 0; n < kFp4Nibbles; ++n) {
     const auto nibble = static_cast<uint8_t>(n);

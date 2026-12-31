@@ -6,8 +6,9 @@
  * A Tensor bundles layout metadata, a reference-counted
  * @ref TensorStorage owned by the Rust allocator, optional gradient
  * fields for autograd, and quantization parameters (scale and
- * zero-point). Views can share one storage through
- * @c retain() / @c release().
+ * zero-point). Views share one storage through @c retain() / @c release()
+ * and retain the same @ref VersionHandle so in-place mutations are visible
+ * through every alias.
  *
  * Every creation and mutation function accepts an output
  * @ref novaStatus_t pointer that receives the operation result.
@@ -19,11 +20,11 @@
 
 #include <stdint.h>
 
-#include <ncore/core/backend.h>
 #include <ncore/core/device.h>
 #include <ncore/core/dtype.h>
 #include <ncore/core/status.h>
 #include <ncore/core/storage.h>
+#include <ncore/core/version.h>
 #include <ncore/headeronly/macros.h>
 
 #ifdef __cplusplus
@@ -96,7 +97,8 @@ struct Tensor {
   bool is_pinned_;     ///< If @c true, page-locked host memory.
   float scale_;        ///< Quantization scale (1.0 if not quantized).
   int32_t zero_point_; ///< Quantization zero point (0 if not quantized).
-  int64_t version_;    ///< Mutation counter for in-place alias detection.
+  VersionHandle
+      version; ///< Shared mutation counter for in-place alias detection.
 };
 
 /// @brief Gradient tensor type alias: a pointer to a @ref Tensor.
@@ -174,13 +176,14 @@ Tensor create_tensor_like(const Tensor *ten, novaStatus_t *status);
 /**
  * @brief Create a view of an existing tensor with a new shape.
  *
- * Increments the Rust-side reference count via @ref retain(),
- * recomputes strides for the new shape, and marks the result as a
- * non-leaf view. No data is copied.
+ * Retains the shared @ref VersionHandle, increments the Rust-side storage
+ * reference count via @ref retain(), recomputes strides for the new shape,
+ * and marks the result as a non-leaf view. No data is copied and mutations
+ * through the view advance the same version as its source.
  *
  * A META source has no buffer to retain: the view shares the source's
- * layout only.  Any other tensor without storage is rejected with
- * @ref novaInvalidTensor.
+ * layout and version handle. Any other tensor without storage is rejected
+ * with @ref novaInvalidTensor.
  *
  * Scalar sources keep their shape and strides. If the source has a
  * gradient, an unallocated gradient tensor is created for the view;
@@ -206,8 +209,8 @@ Tensor create_view(const Tensor *restrict src, const shape_t new_shape,
  * @brief Move ownership of tensor resources from src to dst.
  *
  * Collects any existing resources in @p dst, then bitwise-copies
- * @p src into @p dst. @p src is zeroed (storage, data, grad, grad_fn_
- * null) so a later @ref collect() on it is a no-op. If releasing
+ * @p src into @p dst. @p src is zeroed (storage, data, grad, grad_fn_ and
+ * version null) so a later @ref collect() on it is a no-op. If releasing
  * @p dst fails, @p src is left untouched and the error is returned.
  *
  * @param[in,out] dst  Destination tensor (previous resources are
@@ -225,11 +228,11 @@ novaStatus_t move_tensor(Tensor *restrict dst, Tensor *restrict src);
 /**
  * @brief Release tensor memory and gradients.
  *
- * Decrements the storage reference count via @ref release(). When the
- * count reaches zero and release succeeds, the @c TensorStorage
- * descriptor is freed and the gradient chain is traversed and freed
- * iteratively. On a release error the storage descriptor remains
- * attached for retry.
+ * Releases the tensor's version reference, then decrements the storage
+ * reference count via @ref release(). When the count reaches zero and
+ * release succeeds, the @c TensorStorage descriptor is freed and the
+ * gradient chain is traversed and freed iteratively. On a release error
+ * the storage descriptor remains attached for retry.
  *
  * @param[in,out] ten  Tensor to collect.  May be @c nullptr
  *                     (returns @c novaSuccess).
@@ -247,7 +250,7 @@ novaStatus_t collect(Tensor *ten);
  * @param[in] ten  Tensor to check.  Must not be @c nullptr.
  * @return @c true if the tensor is contiguous.
  */
-bool is_contiguous(const Tensor *restrict ten);
+bool is_contiguous(const Tensor *ten);
 
 /**
  * @brief Ensure a tensor's data is stored contiguously.
@@ -264,6 +267,32 @@ bool is_contiguous(const Tensor *restrict ten);
  * @return Contiguous @ref Tensor, or a zeroed tensor on failure.
  */
 Tensor contiguous(const Tensor *restrict ten, novaStatus_t *status);
+
+/**
+ * @brief Write one value into every storage unit of a tensor.
+ *
+ * @details
+ * Reads the value from host memory as @c ten->item_size bytes and writes
+ * it verbatim into every storage unit, respecting the tensor layout,
+ * offset, and placement. Host tensors use the optimized CPU fill; device
+ * tensors launch the backend fill kernel on the device engine stream.
+ * Meta tensors have no storage and accept the call as a no-op while
+ * advancing their version counter. The version counter advances once on
+ * every successful fill. Overlapping positive strides are rejected
+ * before any write.
+ *
+ * @param[in,out] ten    Tensor to fill. Must not be @c nullptr.
+ * @param[in]     value  Value to write. Must reference at least
+ *                       @c ten->item_size readable host bytes.
+ *
+ * @return @ref novaSuccess on success, @ref novaInvalidMemoryLayout for
+ *         overlapping strides, @ref novaInvalidTensor when the tensor
+ *         is not allocated on host or device, or the backend status.
+ *
+ * @see fill_cpu_impl()        Host fill implementation.
+ * @see launchFillKernel()     Device fill launcher.
+ */
+novaStatus_t fill(Tensor *ten, data_ptr value);
 
 /**
  * @brief Swap two dimensions of a tensor, returning a view.
@@ -411,6 +440,18 @@ bool in_device(const Tensor *ten);
 bool in_host(const Tensor *ten);
 
 /**
+ * @brief Check whether a tensor lives on the meta device.
+ *
+ * Meta tensors carry no storage by design, so this check reads the
+ * placement tag only and, unlike @ref in_host() and @ref in_device(),
+ * does not require allocation.
+ *
+ * @param[in] ten  Tensor to check.  Must not be @c nullptr.
+ * @return @c true if the tensor's device is meta.
+ */
+bool is_meta(const Tensor *ten);
+
+/**
  * @brief Transfer tensor data from GPU device memory to CPU host
  *        memory.
  *
@@ -473,9 +514,9 @@ novaStatus_t transf_tensor_from_host(const Tensor *restrict src,
  * @param[out] outputs Receives one view per input.  Must not be
  *                     @c nullptr when @c count > 0, and must hold one
  *                     empty tensor per element, because overwriting a
- *                     tensor that owns storage or a gradient would
- *                     drop it without releasing it.  The arrays must
- *                     not overlap.
+ *                     tensor that owns storage, a gradient, or a version
+ *                     handle would drop it without releasing it.  The
+ *                     arrays must not overlap.
  * @param[in]  count   Number of tensors in the group.
  *
  * @return @ref novaStatus_t with @c err set to @ref novaSuccess on

@@ -1,19 +1,10 @@
 /**
  * @file SaturationInvariant_test.cpp
- * @brief Saturation-policy tests for float->int and narrowing int->int
- *        cast kernels.
+ * @brief Saturation-policy tests for float-to-int and int-to-int casts.
  *
- * Every float->int kernel clamps out-of-range inputs in the SOURCE float
- * precision and maps NaN to 0 (defined behavior for *valid* float inputs;
- * NaN/inf/overflow are values, not precondition violations). Integer
- * width/sign changes follow the kernels' per-pair policy: clamping into
- * the destination range for the documented 8-bit-target set, modular
- * truncation elsewhere (see kKernelClamps in CastingOracle.hpp). Tail
- * loops of the SIMD paths must saturate exactly like the vectorized bodies.
- *
- * All kernels are driven through their portable _scalar entry points plus,
- * where a tail test is involved, the live dispatch wrapper so the selected
- * SIMD variant's tails are exercised too.
+ * Float-to-int clamps in the source precision and maps NaN to zero. Integer
+ * narrowing clamps for the documented 8-bit-target set and truncates
+ * modularly elsewhere.
  */
 
 #include <gtest/gtest.h>
@@ -22,7 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <string>
+#include <string_view>
 #include <vector>
 
 #include <ncore/core/device.h>
@@ -37,46 +28,41 @@
 namespace {
 
 using tests::casting::allPairs;
+using tests::casting::findPairFor;
+using tests::casting::isFloatDtype;
 using tests::casting::makePair;
+using tests::casting::PairInfo;
 using tests::casting::payloadEqual;
 using tests::casting::quantizeToSource;
 using tests::casting::readAs;
+using tests::casting::referenceDecode;
+using tests::casting::referenceNarrow;
 using tests::casting::referenceSaturate;
+using tests::casting::runScalar;
 using tests::casting::specialValuesOf;
+using tests::casting::withIntType;
 using tests::casting::writeFloatValue;
 using tests::casting::writeRaw;
 using tests::rng::kDefaultSeed;
 
-/// One parameterized cast pair.
-struct SatParam {
-  DType_ src;
-  DType_ dst;
-  std::string label;
-};
-
-/// Builds the float->int and int->int parameter sets from the registry.
-std::vector<SatParam> buildParams() {
-  std::vector<SatParam> params;
-  for (const auto &p : allPairs()) {
-    const bool srcFloat = tests::casting::isFloatDtype(p.src);
-    const bool dstFloat = tests::casting::isFloatDtype(p.dst);
-    if (srcFloat && !dstFloat) {
-      params.push_back(SatParam{.src = p.src, .dst = p.dst, .label = p.label});
-    } else if (!srcFloat && !dstFloat) {
-      params.push_back(SatParam{.src = p.src, .dst = p.dst, .label = p.label});
+/// @brief Builds the float->int and int->int parameter sets from the registry.
+std::vector<PairInfo> buildParams() {
+  std::vector<PairInfo> params;
+  for (const PairInfo &p : allPairs()) {
+    if (!isFloatDtype(p.dst)) {
+      params.push_back(p);
     }
   }
   return params;
 }
 
-/// Parameterized fixture over the float->int and int->int pair set.
-class SaturationInvariant : public ::testing::TestWithParam<SatParam> {};
+/// @brief Parameterized fixture over float->int and int->int pairs.
+class SaturationInvariant : public ::testing::TestWithParam<PairInfo> {};
 } // namespace
 
-/// @brief Verifies overflow above the destination maximum clamps to max.
 TEST_P(SaturationInvariant, FloatOverflowClampsToMax) {
-  const SatParam &p = GetParam();
-  if (!tests::casting::isFloatDtype(p.src)) {
+  const PairInfo &p = GetParam();
+  if (!isFloatDtype(p.src)) {
     GTEST_SKIP() << "float-only case";
   }
 
@@ -90,7 +76,7 @@ TEST_P(SaturationInvariant, FloatOverflowClampsToMax) {
     }
     runScalar(pair);
 
-    tests::casting::withIntType(p.dst, [&]<typename D>() {
+    withIntType(p.dst, [&]<typename D>() {
       for (size_t i = 0; i < 4; ++i) {
         EXPECT_EQ(readAs<D>(pair.dst.getCTensor(), i),
                   referenceSaturate<D>(quantizeToSource(p.src, v), p.src))
@@ -100,13 +86,9 @@ TEST_P(SaturationInvariant, FloatOverflowClampsToMax) {
   }
 }
 
-/**
- * @brief Verifies underflow below the destination minimum clamps to min
- *        (0 for unsigned destinations).
- */
 TEST_P(SaturationInvariant, FloatUnderflowClampsToMin) {
-  const SatParam &p = GetParam();
-  if (!tests::casting::isFloatDtype(p.src)) {
+  const PairInfo &p = GetParam();
+  if (!isFloatDtype(p.src)) {
     GTEST_SKIP() << "float-only case";
   }
 
@@ -120,7 +102,7 @@ TEST_P(SaturationInvariant, FloatUnderflowClampsToMin) {
     }
     runScalar(pair);
 
-    tests::casting::withIntType(p.dst, [&]<typename D>() {
+    withIntType(p.dst, [&]<typename D>() {
       for (size_t i = 0; i < 4; ++i) {
         EXPECT_EQ(readAs<D>(pair.dst.getCTensor(), i),
                   referenceSaturate<D>(quantizeToSource(p.src, v), p.src))
@@ -130,16 +112,15 @@ TEST_P(SaturationInvariant, FloatUnderflowClampsToMin) {
   }
 }
 
-/// @brief Verifies NaN inputs map to 0 in every integer destination.
 TEST_P(SaturationInvariant, NanMapsToZero) {
-  const SatParam &p = GetParam();
-  if (!tests::casting::isFloatDtype(p.src)) {
+  const PairInfo &p = GetParam();
+  if (!isFloatDtype(p.src)) {
     GTEST_SKIP() << "float-only case";
   }
 
   for (const auto &sv : specialValuesOf(p.src)) {
     // Only canonical quiet-NaN patterns of this source format.
-    const std::string name(sv.name);
+    const std::string_view name{sv.name};
     if (name != "qnan_pos" && name != "qnan_neg") {
       continue;
     }
@@ -150,19 +131,15 @@ TEST_P(SaturationInvariant, NanMapsToZero) {
     writeRaw(pair.src.mutableCTensor(), 0, sv.pattern);
     runScalar(pair);
 
-    tests::casting::withIntType(p.dst, [&]<typename D>() {
+    withIntType(p.dst, [&]<typename D>() {
       EXPECT_EQ(readAs<D>(pair.dst.getCTensor(), 0), D{0}) << sv.name;
     });
   }
 }
 
-/**
- * @brief Verifies strictly in-range values truncate toward zero unchanged
- *        by any clamping logic.
- */
 TEST_P(SaturationInvariant, InRangeValuesUnaffected) {
-  const SatParam &p = GetParam();
-  if (!tests::casting::isFloatDtype(p.src)) {
+  const PairInfo &p = GetParam();
+  if (!isFloatDtype(p.src)) {
     GTEST_SKIP() << "float-only case";
   }
 
@@ -173,7 +150,7 @@ TEST_P(SaturationInvariant, InRangeValuesUnaffected) {
     writeFloatValue(pair.src.mutableCTensor(), 0, v);
     runScalar(pair);
 
-    tests::casting::withIntType(p.dst, [&]<typename D>() {
+    withIntType(p.dst, [&]<typename D>() {
       EXPECT_EQ(readAs<D>(pair.dst.getCTensor(), 0),
                 referenceSaturate<D>(quantizeToSource(p.src, v), p.src))
           << "v=" << v;
@@ -182,15 +159,14 @@ TEST_P(SaturationInvariant, InRangeValuesUnaffected) {
 }
 
 /**
- * @brief Pins exact boundary conversions: every destination-boundary
- *        input converts exactly as the kernel-faithful oracle
- *        predicts for THIS source format, including the float-precision
- *        clamp constants (which differ between f32- and f64-sourced
- *        kernels for wide destinations).
+ * @brief Pins exact boundary conversions: every destination-boundary input converts
+ * exactly as the kernel-faithful oracle predicts for THIS source format,
+ * including the float-precision clamp constants (which differ between f32- and
+ * f64-sourced kernels for wide destinations).
  */
 TEST_P(SaturationInvariant, ExactBoundariesMapToExtremes) {
-  const SatParam &p = GetParam();
-  if (!tests::casting::isFloatDtype(p.src)) {
+  const PairInfo &p = GetParam();
+  if (!isFloatDtype(p.src)) {
     GTEST_SKIP() << "float-only case";
   }
 
@@ -202,33 +178,43 @@ TEST_P(SaturationInvariant, ExactBoundariesMapToExtremes) {
   std::vector<Pin> pins;
   switch (p.dst.tag) {
   case DTypeTag::Signed8:
-    pins = {{.input = 127.0, .name = "s8 max"},
-            {.input = -128.0, .name = "s8 min"},
-            {.input = 255.0, .name = "s8 clamp-high"}};
+    pins = {
+        {.input = 127.0, .name = "s8 max"},
+        {.input = -128.0, .name = "s8 min"},
+        {.input = 255.0, .name = "s8 clamp-high"},
+    };
     break;
   case DTypeTag::UnSigned8:
-    pins = {{.input = 255.0, .name = "u8 max"},
-            {.input = 0.0, .name = "u8 zero"},
-            {.input = -1.0, .name = "u8 clamp-low"}};
+    pins = {
+        {.input = 255.0, .name = "u8 max"},
+        {.input = 0.0, .name = "u8 zero"},
+        {.input = -1.0, .name = "u8 clamp-low"},
+    };
     break;
   case DTypeTag::Signed16:
-    pins = {{.input = 32767.0, .name = "s16 max"},
-            {.input = -32768.0, .name = "s16 min"}};
+    pins = {
+        {.input = 32767.0, .name = "s16 max"},
+        {.input = -32768.0, .name = "s16 min"},
+    };
     break;
   case DTypeTag::UnSigned16:
     pins = {{.input = 65535.0, .name = "u16 max"}};
     break;
   case DTypeTag::Signed32:
     // Largest f32 below 2^31: the kernel's clamp constant.
-    pins = {{.input = 2147483520.0, .name = "f32 s32 hi pin"},
-            {.input = -2147483648.0, .name = "f32 s32 lo pin"}};
+    pins = {
+        {.input = 2147483520.0, .name = "f32 s32 hi pin"},
+        {.input = -2147483648.0, .name = "f32 s32 lo pin"},
+    };
     break;
   case DTypeTag::UnSigned32:
     pins = {{.input = 4294967040.0, .name = "f32 u32 hi pin"}};
     break;
   case DTypeTag::Signed64:
-    pins = {{.input = 9223371487098961920.0, .name = "f32 s64 hi pin"},
-            {.input = -9223372036854775808.0, .name = "f32 s64 lo pin"}};
+    pins = {
+        {.input = 9223371487098961920.0, .name = "f32 s64 hi pin"},
+        {.input = -9223372036854775808.0, .name = "f32 s64 lo pin"},
+    };
     break;
   case DTypeTag::UnSigned64:
     pins = {{.input = 18446744073709549568.0, .name = "f64 u64 hi pin"}};
@@ -244,7 +230,7 @@ TEST_P(SaturationInvariant, ExactBoundariesMapToExtremes) {
     writeFloatValue(pair.src.mutableCTensor(), 0, pin.input);
     runScalar(pair);
 
-    tests::casting::withIntType(p.dst, [&]<typename D>() {
+    withIntType(p.dst, [&]<typename D>() {
       EXPECT_EQ(readAs<D>(pair.dst.getCTensor(), 0),
                 referenceSaturate<D>(quantizeToSource(p.src, pin.input), p.src))
           << pin.name;
@@ -252,24 +238,19 @@ TEST_P(SaturationInvariant, ExactBoundariesMapToExtremes) {
   }
 }
 
-/**
- * @brief Verifies integer width/sign conversions match each kernel's
- *        per-pair policy: clamping into the destination range for the
- *        documented 8-bit-target set (plus u8 -> s8), modular
- *        two's-complement truncation everywhere else.
- */
 TEST_P(SaturationInvariant, IntConversionsMatchKernelPolicy) {
-  const SatParam &p = GetParam();
-  if (tests::casting::isFloatDtype(p.src) ||
-      tests::casting::isFloatDtype(p.dst)) {
+  const PairInfo &p = GetParam();
+  if (isFloatDtype(p.src) || isFloatDtype(p.dst)) {
     GTEST_SKIP() << "int-only case";
   }
 
-  tests::casting::withIntType(p.src, [&]<typename S>() {
-    tests::casting::withIntType(p.dst, [&]<typename D>() {
-      const std::array<S, 3> values{std::numeric_limits<S>::min(),
-                                    std::numeric_limits<S>::max(),
-                                    static_cast<S>(1)};
+  withIntType(p.src, [&]<typename S>() {
+    withIntType(p.dst, [&]<typename D>() {
+      const std::array<S, 3> values{
+          std::numeric_limits<S>::min(),
+          std::numeric_limits<S>::max(),
+          static_cast<S>(1),
+      };
       for (const S v : values) {
         SCOPED_TRACE(::testing::Message()
                      << p.label << " v=" << static_cast<int64_t>(v));
@@ -279,21 +260,16 @@ TEST_P(SaturationInvariant, IntConversionsMatchKernelPolicy) {
                  static_cast<uint64_t>(static_cast<int64_t>(v)));
         runScalar(pair);
         EXPECT_EQ(readAs<D>(pair.dst.getCTensor(), 0),
-                  (tests::casting::referenceNarrow<S, D>)(v))
+                  (referenceNarrow<S, D>(v)))
             << p.label;
       }
     });
   });
 }
 
-/**
- * @brief Verifies saturation holds in the SIMD tail region: out-of-range
- *        values placed only past the vectorized body still clamp, and the
- *        live dispatch wrapper agrees with the scalar kernel bitwise.
- */
 TEST_P(SaturationInvariant, TailElementsAlsoSaturate) {
-  const SatParam &p = GetParam();
-  if (!tests::casting::isFloatDtype(p.src)) {
+  const PairInfo &p = GetParam();
+  if (!isFloatDtype(p.src)) {
     GTEST_SKIP() << "float-only case";
   }
 
@@ -313,8 +289,7 @@ TEST_P(SaturationInvariant, TailElementsAlsoSaturate) {
     }
 
     runScalar(scalarPair);
-    const tests::casting::PairInfo *info =
-        tests::casting::findPairFor(p.src, p.dst);
+    const tests::casting::PairInfo *info = findPairFor(p.src, p.dst);
     ASSERT_NE(info, nullptr);
     novaStatus_t wrapperSt;
     info->wrapper(&wrapperPair.src.mutableCTensor(),
@@ -327,7 +302,7 @@ TEST_P(SaturationInvariant, TailElementsAlsoSaturate) {
         << "count=" << count << " first mismatch at " << mismatch;
 
     // The last element sits in the tail and must be saturated to max.
-    tests::casting::withIntType(p.dst, [&]<typename D>() {
+    withIntType(p.dst, [&]<typename D>() {
       EXPECT_EQ(readAs<D>(scalarPair.dst.getCTensor(), count - 1),
                 referenceSaturate<D>(quantizeToSource(p.src, 1e30), p.src))
           << "tail not saturated, count=" << count;
@@ -335,21 +310,19 @@ TEST_P(SaturationInvariant, TailElementsAlsoSaturate) {
   }
 }
 
-/**
- * @brief Verifies every FP4 magnitude converts exactly into every integer
- *        destination: FP4's bounded domain never triggers clamping.
- */
 TEST(SaturationInvariant, Fp4SourcesNeverTriggerUb) {
-  constexpr std::array<DType_, 8> kIntDsts{{
-      kSigned8,
-      kUnSigned8,
-      kSigned16,
-      kUnSigned16,
-      kSigned32,
-      kUnSigned32,
-      kSigned64,
-      kUnSigned64,
-  }};
+  constexpr std::array<DType_, 8> kIntDsts{
+      {
+          kSigned8,
+          kUnSigned8,
+          kSigned16,
+          kUnSigned16,
+          kSigned32,
+          kUnSigned32,
+          kSigned64,
+          kUnSigned64,
+      },
+  };
 
   for (const DType_ dst : kIntDsts) {
     SCOPED_TRACE(testing::Message() << "dst=" << static_cast<int>(dst.tag));
@@ -361,10 +334,10 @@ TEST(SaturationInvariant, Fp4SourcesNeverTriggerUb) {
     }
     runScalar(pair);
 
-    tests::casting::withIntType(dst, [&]<typename D>() {
+    withIntType(dst, [&]<typename D>() {
       for (uint32_t nibble = 0; nibble < 16U; ++nibble) {
         const double decoded =
-            tests::casting::referenceDecode(tests::casting::kFp4E2M1, nibble);
+            referenceDecode(tests::casting::kFp4E2M1, nibble);
         EXPECT_EQ(readAs<D>(pair.dst.getCTensor(), nibble),
                   referenceSaturate<D>(decoded, kFloat4E2M1fn))
             << "nibble=0x" << std::hex << nibble;
@@ -375,6 +348,6 @@ TEST(SaturationInvariant, Fp4SourcesNeverTriggerUb) {
 
 INSTANTIATE_TEST_SUITE_P(
     AllPairs, SaturationInvariant, ::testing::ValuesIn(buildParams()),
-    [](const ::testing::TestParamInfo<SatParam> &paramInfo) {
+    [](const ::testing::TestParamInfo<PairInfo> &paramInfo) {
       return tests::common::sanitize(paramInfo.param.label);
     });

@@ -1,11 +1,6 @@
 /**
  * @file TensorCopies_test.cpp
- * @brief Unit tests for tensor deep-copying.
- *
- * Exercises `deepcopy()` (ncore/src/core/copy.c): payload and metadata
- * equality across shapes, recursive gradient copying, META tensors, error
- * reporting for invalid destinations and device/dtype pairs, and
- * device-to-device copies on GPU builds.
+ * @brief Unit tests for tensor deep-copying and gradient copying.
  */
 
 #include <gtest/gtest.h>
@@ -13,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <ncore/core/alloc.h>
@@ -27,6 +23,7 @@
 #include <ncore/threading/threads.h>
 
 #include <tests/common/Gpu.hpp>
+#include <tests/common/Status.hpp>
 #include <tests/rng/Fill.hpp>
 #include <tests/tensor/TensorUtils.hpp>
 
@@ -34,8 +31,10 @@ namespace {
 
 using ncore::wrappers::TensorCXX;
 using ncore::wrappers::unallocated;
+using tests::common::expectOk;
 using tests::rng::fillBytes;
 using tests::rng::fillTensor;
+using tests::tensor::expectBytesDiffer;
 using tests::tensor::expectBytesEqual;
 using tests::tensor::expectMetadataEqual;
 
@@ -44,7 +43,7 @@ TEST(TensorCopies, MetadataAndDataEquality) {
   TensorCXX src({3, 4, 5}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor srcView = src.getCTensor();
-  EXPECT_EQ(fillTensor(srcView).err, novaSuccess);
+  expectOk(fillTensor(srcView), "fill");
 
   TensorCXX dst(unallocated, {3, 4, 5}, kFloat32, kDeviceCPU, false, false,
                 &st);
@@ -63,14 +62,18 @@ TEST(TensorCopies, MetadataAndDataEquality) {
 TEST(TensorCopies, ShapeVariantsAreCopied) {
   novaStatus_t st{};
   const std::vector<std::vector<size_t>> shapes = {
-      {7}, {2, 3, 4}, std::vector<size_t>(NOVA_MAX_DIMS, 1), {1}};
+      {7},
+      {2, 3, 4},
+      std::vector<size_t>(NOVA_MAX_DIMS, 1),
+      {1},
+  };
 
   for (const auto &shape : shapes) {
     SCOPED_TRACE(::testing::Message() << "rank=" << shape.size());
     TensorCXX src(shape, kFloat32, kDeviceCPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess);
     Tensor sv = src.getCTensor();
-    EXPECT_EQ(fillTensor(sv).err, novaSuccess);
+    expectOk(fillTensor(sv), "fill");
 
     TensorCXX dst(unallocated, shape, kFloat32, kDeviceCPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess);
@@ -84,11 +87,11 @@ TEST(TensorCopies, ShapeVariantsAreCopied) {
                      "deep-copied payload");
   }
 
-  /* Scalar variant: created through the scalar constructors. */
+  // Scalar variant: created through the scalar constructors.
   TensorCXX ssrc(kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor ssv = ssrc.getCTensor();
-  EXPECT_EQ(fillTensor(ssv).err, novaSuccess);
+  expectOk(fillTensor(ssv), "fill");
 
   TensorCXX sdst(unallocated, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
@@ -106,17 +109,17 @@ TEST(TensorCopies, GradientSubtreeDeepCopied) {
   TensorCXX src({2, 3}, kFloat32, kDeviceCPU, true, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor sv = src.getCTensor();
-  EXPECT_EQ(fillTensor(sv).err, novaSuccess);
+  expectOk(fillTensor(sv), "fill");
   ASSERT_TRUE(sv.grad != nullptr);
 
   st = tests::tensor::allocateGrad(sv);
   ASSERT_EQ(st.err, novaSuccess);
   EXPECT_EQ(fillBytes(sv.grad->data.data, sv.grad->size * sv.grad->item_size,
-                      0xDEADBEEFu)
+                      0xDEADBEEFU)
                 .err,
             novaSuccess);
 
-  /* Destination without a pre-existing grad: deepcopy attaches the copy. */
+  // Destination without a pre-existing grad: deepcopy attaches the copy.
   TensorCXX dst(unallocated, {2, 3}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
 
@@ -130,15 +133,14 @@ TEST(TensorCopies, GradientSubtreeDeepCopied) {
   expectBytesEqual(sv.grad->data.data, dcv.grad->data.data,
                    sv.grad->size * sv.grad->item_size, "gradient payload");
 
-  /* Independence of the grad buffers. */
-  sv.grad->data.u8[0] = static_cast<uint8>(sv.grad->data.u8[0] ^ 0xFFu);
-  EXPECT_NE(0, std::memcmp(sv.grad->data.data, dcv.grad->data.data,
-                           sv.grad->size * sv.grad->item_size));
+  // Independence of the grad buffers.
+  sv.grad->data.u8[0] = static_cast<uint8_t>(sv.grad->data.u8[0] ^ 0xFFU);
+  expectBytesDiffer(sv.grad->data.data, dcv.grad->data.data,
+                    sv.grad->size * sv.grad->item_size,
+                    "gradient buffers must be independent");
 }
 
-/* FP4 gradient shells live in storage units: deepcopy converts the
-   shell shape to logical units before recreating it, so an odd last
-   storage dim no longer fails shell creation. */
+/// @brief FP4 grad shells use logical units after deepcopy converts their shape.
 TEST(TensorCopies, PackedGradientSubtreeKeepsStorageShape) {
   novaStatus_t st{};
   TensorCXX src({2, 6}, kFloat4E2M1fn, kDeviceCPU, true, false, &st);
@@ -147,7 +149,7 @@ TEST(TensorCopies, PackedGradientSubtreeKeepsStorageShape) {
   ASSERT_TRUE(sv.grad != nullptr);
   ASSERT_EQ(sv.grad->shape[0], size_t{2});
   ASSERT_EQ(sv.grad->shape[1], size_t{3});
-  EXPECT_EQ(fillBytes(sv.data.data, sv.size * sv.item_size, 0xDEADBEEFu).err,
+  EXPECT_EQ(fillBytes(sv.data.data, sv.size * sv.item_size, 0xDEADBEEFU).err,
             novaSuccess);
   ASSERT_EQ(tests::tensor::allocateGrad(sv).err, novaSuccess);
   EXPECT_EQ(fillBytes(sv.grad->data.data, sv.grad->size * sv.grad->item_size,
@@ -169,7 +171,7 @@ TEST(TensorCopies, PackedGradientSubtreeKeepsStorageShape) {
 
   ASSERT_TRUE(dcv.grad != nullptr);
   EXPECT_NE(dcv.grad, sv.grad);
-  EXPECT_TRUE(dcv.grad->dtype == kFloat4E2M1fn);
+  EXPECT_EQ(dcv.grad->dtype, kFloat4E2M1fn);
   EXPECT_EQ(dcv.grad->ndims, size_t{2});
   EXPECT_EQ(dcv.grad->shape[0], size_t{2});
   EXPECT_EQ(dcv.grad->shape[1], size_t{3});
@@ -212,7 +214,7 @@ TEST(TensorCopies, LargeHostPayloadCopiesAllBytes) {
   novaStatus_t st{};
   // Deliberately not a multiple of the 64-byte parallel chunk.
   constexpr size_t kCount = 65537;
-  constexpr uint32 kThreads = 4;
+  constexpr uint32_t kThreads = 4;
 
   ASSERT_EQ(set_num_threads_to(ParallelComputeGroup, kThreads).err,
             novaSuccess);
@@ -226,7 +228,7 @@ TEST(TensorCopies, LargeHostPayloadCopiesAllBytes) {
   const LayoutWork work = make_layout_work(&sv);
   EXPECT_TRUE(decide_layout(&work, kThreads).go)
       << "the parallel copy branch must be taken";
-  EXPECT_EQ(fillTensor(sv).err, novaSuccess);
+  expectOk(fillTensor(sv), "fill");
 
   TensorCXX dst(unallocated, {kCount}, kUnSigned8, kDeviceCPU, false, false,
                 &st);
@@ -246,18 +248,19 @@ TEST(TensorCopies, SimdCopyDispatchesByDtypeWidth) {
     const char *label;
   };
   // Payloads leave several remainders modulo 16, including packed FP4.
-  for (const Case c :
-       {Case{.dtype = kFloat4E2M1fn, .count = 65538U, .label = "fp4"},
-        Case{.dtype = kUnSigned8, .count = 65537U, .label = "u8"},
-        Case{.dtype = kFloat16, .count = 32769U, .label = "f16"},
-        Case{.dtype = kFloat32, .count = 16385U, .label = "f32"},
-        Case{.dtype = kFloat64, .count = 8193U, .label = "f64"}}) {
+  for (const Case c : {
+           Case{.dtype = kFloat4E2M1fn, .count = 65538U, .label = "fp4"},
+           Case{.dtype = kUnSigned8, .count = 65537U, .label = "u8"},
+           Case{.dtype = kFloat16, .count = 32769U, .label = "f16"},
+           Case{.dtype = kFloat32, .count = 16385U, .label = "f32"},
+           Case{.dtype = kFloat64, .count = 8193U, .label = "f64"},
+       }) {
     SCOPED_TRACE(c.label);
     novaStatus_t st{};
     TensorCXX src({c.count}, c.dtype, kDeviceCPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess);
     Tensor sv = src.getCTensor();
-    EXPECT_EQ(fillTensor(sv).err, novaSuccess);
+    expectOk(fillTensor(sv), "fill");
 
     TensorCXX dst(unallocated, {c.count}, c.dtype, kDeviceCPU, false, false,
                   &st);
@@ -276,7 +279,7 @@ TEST(TensorCopies, CopyIsIndependentFromSource) {
   TensorCXX src({8}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor sv = src.getCTensor();
-  EXPECT_EQ(fillTensor(sv).err, novaSuccess);
+  expectOk(fillTensor(sv), "fill");
 
   TensorCXX dst(unallocated, {8}, kFloat32, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
@@ -288,12 +291,12 @@ TEST(TensorCopies, CopyIsIndependentFromSource) {
   std::vector<uint8_t> snapshot(bytes);
   std::memcpy(snapshot.data(), dst.getCTensor().data.data, bytes);
 
-  EXPECT_EQ(fillBytes(sv.data.data, bytes, 0xBADFACE5u).err, novaSuccess);
+  EXPECT_EQ(fillBytes(sv.data.data, bytes, 0xBADFACE5U).err, novaSuccess);
   expectBytesEqual(snapshot.data(), dst.getCTensor().data.data, bytes,
                    "destination snapshot after source mutation");
 }
 
-/* META tensors have no backing storage: only metadata is copied. */
+/// @brief META tensors have no backing storage: only metadata is copied.
 TEST(TensorCopies, MetaTensorMetadataOnlyCopy) {
   novaStatus_t st{};
   TensorCXX src({2, 3}, kFloat32, kDeviceMeta, false, false, &st);
@@ -353,7 +356,7 @@ TEST(TensorCopies, DeviceMismatchReportsInvalidDevice) {
   EXPECT_EQ(st.err, novaInvalidDevice);
 }
 
-/* A dtype mismatch takes precedence over the device mismatch. */
+/// @brief A dtype mismatch takes precedence over the device mismatch.
 TEST(TensorCopies, DeviceAndDtypeMismatchReportsInvalidDtype) {
   NOVA_TEST_REQUIRE_GPU();
   novaStatus_t st{};
@@ -368,14 +371,14 @@ TEST(TensorCopies, DeviceAndDtypeMismatchReportsInvalidDtype) {
   EXPECT_EQ(st.err, novaInvalidDtype);
 }
 
-#if defined(NOVA_HAS_CUDA) or defined(NOVA_HAS_HIP)
+#if defined(NOVA_HAS_CUDA) || defined(NOVA_HAS_HIP)
 
 namespace {
 
 /**
  * @brief Fills a device tensor by transferring a host pattern into it.
  *
- * Setup utility for GPU cases; uses the tensor-level transfer API.
+ * Setup utility for GPU cases. Uses the tensor-level transfer API.
  */
 void fillDeviceTensor(Tensor &dev, const std::vector<size_t> &logical_shape,
                       uint64_t seed) {
@@ -383,7 +386,7 @@ void fillDeviceTensor(Tensor &dev, const std::vector<size_t> &logical_shape,
   TensorCXX host(logical_shape, dev.dtype, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor hv = host.getCTensor();
-  EXPECT_EQ(fillTensor(hv, seed).err, novaSuccess);
+  expectOk(fillTensor(hv, seed), "fill");
   st = transf_tensor_from_host(&hv, &dev, false);
   ASSERT_EQ(st.err, novaSuccess);
 }
@@ -404,7 +407,7 @@ std::string_view dtypeLabel(DType_ dtype) {
 
 } // namespace
 
-/* Parameterized device-to-device deep copy round trip per dtype. */
+// Parameterized device-to-device deep copy round trip per dtype.
 class TensorCopiesDevice : public ::testing::TestWithParam<DType_> {};
 
 TEST_P(TensorCopiesDevice, DeviceDeepCopyRoundTrip) {
@@ -440,10 +443,10 @@ TEST_P(TensorCopiesDevice, DeviceDeepCopyRoundTrip) {
   expectBytesEqual(bs.data.data, bd.data.data, bytes,
                    "device deep-copied payload");
 
-  /* Independence on device: rewrite src, destination keeps old bytes. */
+  // Independence on device: rewrite src, destination keeps old bytes.
   std::vector<uint8_t> snapshot(bytes);
   std::memcpy(snapshot.data(), bd.data.data, bytes);
-  fillDeviceTensor(sv, shape, 0x13579BDFu);
+  fillDeviceTensor(sv, shape, 0x13579BDFU);
   st = transf_tensor_from_device(&dv, &bd, false);
   ASSERT_EQ(st.err, novaSuccess);
   expectBytesEqual(snapshot.data(), bd.data.data, bytes,
@@ -453,16 +456,7 @@ TEST_P(TensorCopiesDevice, DeviceDeepCopyRoundTrip) {
 INSTANTIATE_TEST_SUITE_P(DeviceDtypes, TensorCopiesDevice,
                          ::testing::Values(kFloat32, kSigned32, kFloat16),
                          [](const ::testing::TestParamInfo<DType_> &paramInfo) {
-                           switch (paramInfo.param.tag) {
-                           case Float32:
-                             return std::string("f32");
-                           case Signed32:
-                             return std::string("i32");
-                           case Float16:
-                             return std::string("f16");
-                           default:
-                             return std::string("dt");
-                           }
+                           return std::string(dtypeLabel(paramInfo.param));
                          });
 
 TEST(TensorCopies, DeviceGradientSubtree) {
@@ -480,7 +474,7 @@ TEST(TensorCopies, DeviceGradientSubtree) {
   ASSERT_EQ(st.err, novaSuccess);
   TensorCXX gsrc(shape, kFloat32, kDeviceCPU, false, false, &st);
   Tensor gv = gsrc.getCTensor();
-  EXPECT_EQ(fillTensor(gv).err, novaSuccess);
+  expectOk(fillTensor(gv), "fill");
   st = transf_tensor_from_host(&gv, sv.grad, false);
   ASSERT_EQ(st.err, novaSuccess);
 
@@ -509,7 +503,7 @@ TEST(TensorCopies, PinnedHostDeepCopy) {
   TensorCXX src({64}, kFloat32, kDeviceCPU, false, true, &st);
   ASSERT_EQ(st.err, novaSuccess);
   Tensor sv = src.getCTensor();
-  EXPECT_EQ(fillTensor(sv).err, novaSuccess);
+  expectOk(fillTensor(sv), "fill");
 
   TensorCXX dst(unallocated, {64}, kFloat32, kDeviceCPU, false, true, &st);
   ASSERT_EQ(st.err, novaSuccess);
@@ -523,6 +517,6 @@ TEST(TensorCopies, PinnedHostDeepCopy) {
                    "pinned deep-copied payload");
 }
 
-#endif // defined(NOVA_HAS_CUDA) or defined(NOVA_HAS_HIP)
+#endif // NOVA_HAS_CUDA || NOVA_HAS_HIP
 
 } // namespace

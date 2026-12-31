@@ -69,20 +69,9 @@ static_assert(alignof(CastVariant) == alignof(SimdVariant),
 {%- endmacro -%}
 
 {% for table in rules.tables %}
-{%- if table.guard_required %}
-
-#ifdef _GNUC_CLANG_
-{{ emit_comment(table, table.variants) }}
-extern const CastVariant {{ table.signature }}[];
-#else
-{{ emit_comment(table, [table.variants | last]) }}
-extern const CastVariant {{ table.signature }}[];
-#endif
-{%- else %}
 
 {{ emit_comment(table, table.variants) }}
 extern const CastVariant {{ table.signature }}[];
-{%- endif %}
 {% endfor %}
 
 #ifdef __cplusplus

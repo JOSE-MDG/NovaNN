@@ -1,14 +1,6 @@
 /**
  * @file MultiGpuEngineStream_test.cpp
  * @brief Pins that every GPU ordinal owns a distinct engine stream.
- *
- * @details
- * The engine stream is the single non-blocking stream reused by every
- * allocation, transfer, and kernel launch on a device.  Two different
- * ordinals must never share the same stream handle, or cross-device
- * ordering would break.  These tests pin the per-ordinal stream identity
- * required by pool and engine-stream state indexed by ordinal
- * and by the AGENTS.md stream contract.
  */
 
 #include <gtest/gtest.h>
@@ -19,30 +11,19 @@
 #include <ncore/core/device.h>
 #include <ncore/core/status.h>
 
+#include <tests/common/Device.hpp>
 #include <tests/common/Gpu.hpp>
+#include <tests/common/Status.hpp>
 
 #if defined(NOVA_HAS_CUDA) || defined(NOVA_HAS_HIP)
 
-#include <ncore/headeronly/stream_types.h>
 #include <ncore/memory/ffi.hpp>
-
-#if defined(NOVA_HAS_CUDA)
-using StreamType = cudaStream_t;
-#elifdef NOVA_HAS_HIP
-using StreamType = hipStream_t;
-#endif
+#include <tests/gpu/Stream.hpp>
 
 namespace {
 
-struct CurrentDeviceRestorer {
-  int32_t id{get_device_id()};
-
-  ~CurrentDeviceRestorer() {
-    if (id >= 0) {
-      (void)set_device(id);
-    }
-  }
-};
+using tests::common::ScopedCurrentDevice;
+using tests::gpu::RuntimeStream;
 
 } // namespace
 
@@ -50,16 +31,16 @@ TEST(MultiGpuEngineStream, DistinctStreamPerDevice) {
   if (get_device_count() < 2) {
     GTEST_SKIP() << "requires 2 GPUs";
   }
-  CurrentDeviceRestorer restore;
+  ScopedCurrentDevice restore;
 
   const int32_t deviceCount = get_device_count();
   ASSERT_GE(deviceCount, 2);
 
-  std::vector<StreamType> streams(deviceCount);
+  std::vector<RuntimeStream> streams(static_cast<size_t>(deviceCount));
   for (int32_t id = 0; id < deviceCount; ++id) {
     const novaStatus_t status =
         deviceEngineStream(id, reinterpret_cast<void **>(&streams[id]));
-    ASSERT_EQ(status.err, novaSuccess) << status.message;
+    ASSERT_EQ(status.err, novaSuccess) << tests::common::messageOf(status);
     ASSERT_NE(streams[id], nullptr) << "engine stream null for device " << id;
   }
 
@@ -75,9 +56,9 @@ TEST(MultiGpuEngineStream, StreamIsPersistentPerDevice) {
   if (get_device_count() < 2) {
     GTEST_SKIP() << "requires 2 GPUs";
   }
-  CurrentDeviceRestorer restore;
+  ScopedCurrentDevice restore;
 
-  StreamType stream0a, stream0b, stream1a;
+  RuntimeStream stream0a{}, stream0b{}, stream1a{};
   ASSERT_EQ(deviceEngineStream(0, reinterpret_cast<void **>(&stream0a)).err,
             novaSuccess);
   ASSERT_EQ(deviceEngineStream(0, reinterpret_cast<void **>(&stream0b)).err,
@@ -95,19 +76,19 @@ TEST(MultiGpuEngineStream, CurrentMatchesActiveDevice) {
   if (get_device_count() < 2) {
     GTEST_SKIP() << "requires 2 GPUs";
   }
-  CurrentDeviceRestorer restore;
+  ScopedCurrentDevice restore;
 
   const int32_t deviceCount = get_device_count();
   for (int32_t id = 0; id < deviceCount; ++id) {
     ASSERT_EQ(set_device(id).err, novaSuccess)
         << "set_device(" << id << ") failed";
 
-    StreamType currentStream;
+    RuntimeStream currentStream{};
     ASSERT_EQ(
         deviceEngineStream(-1, reinterpret_cast<void **>(&currentStream)).err,
         novaSuccess);
 
-    StreamType expectedStream;
+    RuntimeStream expectedStream{};
     ASSERT_EQ(
         deviceEngineStream(id, reinterpret_cast<void **>(&expectedStream)).err,
         novaSuccess);
@@ -121,7 +102,7 @@ TEST(MultiGpuEngineStream, DrainPerDeviceSucceeds) {
   if (get_device_count() < 2) {
     GTEST_SKIP() << "requires 2 GPUs";
   }
-  CurrentDeviceRestorer restore;
+  ScopedCurrentDevice restore;
 
   const int32_t deviceCount = get_device_count();
   for (int32_t id = 0; id < deviceCount; ++id) {

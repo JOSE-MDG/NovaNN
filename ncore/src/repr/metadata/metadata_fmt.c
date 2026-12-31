@@ -120,9 +120,8 @@ void metadata_fmt_append(const ReprContext *ctx, StringBuilder *sb) {
   if (ten->grad_fn_ != nullptr) {
     // TODO: pass grad_fn member as string of <BackwardNode> (via C++)
     sb_append(sb, ", grad_fn=<BackwardNode>");
-  } else {
-    sb_append(sb, ", requires_grad=");
-    sb_append(sb, (int)ten->requires_grad_ ? "True" : "False");
+  } else if (ten->requires_grad_) {
+    sb_append(sb, ", requires_grad=True");
   }
 
   sb_append(sb, ")");

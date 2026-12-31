@@ -32,10 +32,6 @@
  * operating-system XCR0 state. Every table ends with the scalar fallback
  * (@ref SimdIsaNone), so a non-empty table always yields a kernel.
  *
- * On non-GCC/Clang compilers, SIMD variants are not
- * available; the dispatch resolves directly to the scalar fallback.
- * This is controlled by the @c _GNUC_CLANG_ guard.
- *
  * The actual kernel implementations live in @ref cast_tables.c
  * (generated lookup tables) and are resolved via function pointers.
  * This file only contains the dispatch logic.
@@ -427,14 +423,14 @@ CAST_UINT_TO_SINT(DECL_CAST)
 {%- if entry.scalar_only -%}
   {{ table.name }}[{{ scalar_variant.idx }}].fn(src, dst, status);
 {%- else -%}
-#ifdef _GNUC_CLANG_
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT({{ table.name }}, {{ table.funcs | length }}, SIMD));
-  assert(variant != nullptr);
+  if (variant == nullptr) {
+    status->err = novaCastNotSupported;
+    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    return;
+  }
   variant->fn(src, dst, status);
-#else
-  {{ table.name }}[0].fn(src, dst, status);
-#endif
 {%- endif -%}
 {%- endmacro -%}
 

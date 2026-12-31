@@ -41,6 +41,8 @@ if(BUILD_TESTING)
     endif()
 
     add_subdirectory(core)
+    add_subdirectory(rng)
+    add_subdirectory(rand)
     add_subdirectory(engineStream)
     add_subdirectory(memoryPoolTerminal)
     add_subdirectory(dtypeCasting)

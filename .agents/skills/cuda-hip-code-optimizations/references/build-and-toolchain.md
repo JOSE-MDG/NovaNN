@@ -133,7 +133,7 @@ optimization flags at source level.
   then, for `-test-*` presets, `scripts/run-tests.sh <preset>`. Backend
   presets are `cuda-*` (Windows/Linux) and `hip-*` (Linux only); CUDA and
   HIP are mutually exclusive at configure time.
-- Arch lists live in the CMake layer (`cmake/Modules/NovaNNCUDA.cmake`
+- Arch lists live in the CMake layer (`cmake/Modules/CUDA.cmake`
   validates `CMAKE_CUDA_ARCHITECTURES`). To retarget or add an arch,
   change it there, not per source file.
 - Per-source arch isolation follows the existing object-library targets

@@ -10,7 +10,7 @@ caps, so no GPU is required.
 
 Targets created:
 
-``ncore_heuristics_tests`` — alias ``ncore::tests::native::heuristics``
+``ncore_heuristics_tests`` - alias ``ncore::tests::native::heuristics``
   GoogleTest executable built from all ``*.cpp`` files in this
   directory.
 #]=======================================================================]

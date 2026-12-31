@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import platform
 import shutil
@@ -38,14 +39,15 @@ class Renders(NamedTuple):
         render_path: Destination path for the generated file.
         formatter: Optional formatter to apply after rendering
             (e.g. ``ClangFormatter`` or ``RuffFormatter``).
-        data: Template variables injected during rendering,
-            loaded from a JSON rules file.
+        rules_path: Path to the JSON rules file whose parsed content is
+            injected as the template's ``rules`` variable at render time,
+            so each stage always sees the latest upstream output.
     """
 
     template_name: str
     render_path: Path
     formatter: ClangFormatter | RuffFormatter | None
-    data: dict[Any, Any]
+    rules_path: Path
 
 
 class EnvSpec(NamedTuple):
@@ -296,15 +298,14 @@ class EngineManager:
         >>> jinja_env = Environment(loader=FileSystemLoader(templates_dir))
         >>> env_spec = [EnvSpec(id=0, env=jinja_env, name='env_0')]
         >>>
-        >>> # Load rules and define renders for scalar dtype casting
-        >>> rules = json.loads((Path('rules/rules.json')).read_text())
+        >>> # Define renders for scalar dtype casting; rules load at render time
         >>> output = Path('output.c')
         >>> renders = [
         ...     Renders(
         ...         template_name='template.jinja',
         ...         render_path=output,
         ...         formatter=ClangFormatter(target=output),
-        ...         data=rules,
+        ...         rules_path=Path('rules/rules.json'),
         ...     ),
         ... ]
         >>>
@@ -559,7 +560,6 @@ class CodeGenEngine:
         >>> spec = [EnvSpec(id=1, env=jinja_env, name='env_1')]
         >>>
         >>> rules_path = Path('rules/rules.json')
-        >>> rules = json.loads(rules_path.read_text())
         >>>
         >>> output = Path('file.c')
         >>> renders = [
@@ -567,7 +567,7 @@ class CodeGenEngine:
         ...         template_name='other_template.jinja',
         ...         render_path=output,
         ...         formatter=ClangFormatter(target=output),
-        ...         data=rules,
+        ...         rules_path=rules_path,
         ...     ),
         ... ]
         >>>
@@ -773,6 +773,34 @@ class CodeGenEngine:
                 f"Unexpected error running formatter '{formatter.name}': {exc}"
             ) from exc
 
+    @staticmethod
+    def _load_rules(
+        rules_path: Path, cache: dict[Path, dict[Any, Any]]
+    ) -> dict[Any, Any]:
+        """Load a JSON rules file once per path within a generation run.
+
+        Rules are read at render time, not at registration time, so a
+        stage always consumes the latest output of the stages that feed
+        it. The cache avoids re-reading one file for engines that render
+        several templates from the same rules file.
+
+        Args:
+            rules_path: Path to the JSON rules file.
+            cache: Per-run mapping from rules path to parsed content.
+
+        Returns:
+            The parsed rules mapping.
+
+        Raises:
+            FileNotFoundError: If the rules file does not exist.
+        """
+        if rules_path not in cache:
+            if not rules_path.is_file():
+                raise FileNotFoundError(f"rules file not found: {rules_path}")
+            with open(rules_path, encoding="utf-8") as rules_file:
+                cache[rules_path] = json.load(rules_file)
+        return cache[rules_path]
+
     def generate(
         self,
         run_formatters: bool = True,
@@ -781,9 +809,10 @@ class CodeGenEngine:
         """Render all registered templates and write output files.
 
         Iterates through all registered specs and renders their templates
-        using the provided data, writing results to the specified paths.
-        When ``run_formatters`` is True, each rendered file is passed
-        through its configured formatter (if any).
+        with the rules loaded from each render's ``rules_path``, writing
+        results to the specified paths. When ``run_formatters`` is True,
+        each rendered file is passed through its configured formatter
+        (if any).
 
         Args:
             run_formatters: If True, execute file formatters on each
@@ -793,8 +822,10 @@ class CodeGenEngine:
         Raises:
             jinja2.TemplateNotFound: If a template file does not exist.
             jinja2.TemplateError: If a Jinja2 template fails to render.
+            FileNotFoundError: If a render's rules file does not exist.
             OSError: If writing the output file fails.
         """
+        rules_cache: dict[Path, dict[Any, Any]] = {}
         for entry in self._registry.values():
             if not entry.templates:
                 continue
@@ -803,7 +834,8 @@ class CodeGenEngine:
                 entry.templates, entry.renders, strict=False
             ):
                 try:
-                    result = template.render(rules=render.data)
+                    rules = self._load_rules(render.rules_path, rules_cache)
+                    result = template.render(rules=rules)
                     self._generate_rendered_file(
                         file_path=render.render_path,
                         result=result,
@@ -841,7 +873,9 @@ def register_engine(engine: EngineSpec | list[EngineSpec]) -> None:
             to register.
 
     Raises:
-        ValueError: If engine is None or an invalid type is provided.
+        ValueError: If engine is None.
+        TypeError: If engine is neither an EngineSpec nor a list of
+            EngineSpec.
     """
     if engine is None:
         raise ValueError("EngineSpec cannot be None")
@@ -852,7 +886,7 @@ def register_engine(engine: EngineSpec | list[EngineSpec]) -> None:
     elif isinstance(engine, EngineSpec):
         manager.register_engine(engine)
     else:
-        raise ValueError(
+        raise TypeError(
             f"Expected EngineSpec or list[EngineSpec], "
             f"got {type(engine).__name__}"
         )

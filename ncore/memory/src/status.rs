@@ -117,6 +117,8 @@ pub enum NovaError {
     NotFound,
     /// An operation exceeded its allowed time.
     Timeout,
+    /// A dispatch rung declines this problem and the dispatch steps down.
+    StepDown,
 }
 
 /// C-compatible status containing an error code and diagnostic message.

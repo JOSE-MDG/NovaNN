@@ -1,6 +1,6 @@
 #include <hip/hip_runtime.h>
 
-#include "HazardKernel.hpp"
+#include <tests/gpu/HazardKernel.hpp>
 
 extern "C" __global__ void novaTestNullWriteKernel(int *dst, int value) {
   if (threadIdx.x == 0 && blockIdx.x == 0) {

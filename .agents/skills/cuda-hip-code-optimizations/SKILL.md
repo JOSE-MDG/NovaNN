@@ -141,6 +141,8 @@ Deliverables when asked to add or optimize an op:
    clocks pinned when comparing, and a vendor-library baseline
    (cuBLAS/cuBLASLt/CUTLASS/CUB/cuDNN or hipBLASLt/rocBLAS/CK/rocPRIM/MIOpen).
    Use `assets/bench_harness_cuda.cuh` / `assets/bench_harness_hip.hpp`.
+   If a vendor call becomes part of the implementation rather than a baseline,
+   use `nvidia-library-integration` or `rocm-library-integration`.
 4. **Profile before editing.** Nsight Compute / Nsight Systems on NVIDIA;
    rocprofv3 / rocprof-compute on AMD. Read the resource usage (registers,
    spills, smem/LDS) and the ISA (SASS / GCN assembly) for the hot loop.

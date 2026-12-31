@@ -35,10 +35,16 @@ _RENAMES: tuple[tuple[str, str], ...] = (
     (r"\bgetCudaDeviceProperties\b", "getHipDeviceProperties"),
     (r"\bcudaTransfer\b", "hipTransfer"),
     (r"\bcudaGetLastError\b", "hipGetLastError"),
+    (r"\bcudaMemsetAsync\b", "hipMemsetAsync"),
     (r"\blaunchCudaContiguousKernel\b", "launchHipContiguousKernel"),
+    (r"\blaunchCudaFillKernel\b", "launchHipFillKernel"),
     (r"\blaunchCudaRngFillU32Kernel\b", "launchHipRngFillU32Kernel"),
     (r"\blaunchCudaRngFillU64Kernel\b", "launchHipRngFillU64Kernel"),
+    (r"\blaunchCudaUniformKernel\b", "launchHipUniformKernel"),
+    (r"\blaunchCudaStridedCopyKernel\b", "launchHipStridedCopyKernel"),
     (r"\b__CUDA_ARCH__\b", "__HIP_DEVICE_COMPILE__"),
+    (r"\bCUDA\b", "HIP"),
+    (r"\bCuda\b", "Hip"),
 )
 
 # hipify-perl wraps the already-cast function pointer in a second
@@ -126,7 +132,6 @@ def _patch(source: str) -> str:
 @app.callback()
 def callback() -> None:
     """CodeGen code generation toolchain."""
-    pass
 
 
 @app.command()

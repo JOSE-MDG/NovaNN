@@ -16,10 +16,7 @@
  *
  * The group functions take arrays of pointers:  the caller owns the
  * tensor and layout elements, and the functions read and write through
- * the pointers without copying them.  Only the array pointers are
- * validated:  the upper layers (the Cython bindings and the Python
- * API) are the only callers of this family, and they never pass a
- * null element.
+ * the pointers without copying them.
  *
  * @see tensor.h  broadcast(), the tensor level entry point.
  */
@@ -123,7 +120,8 @@ novaStatus_t broadcast_shapes(const shape_t shapes[], const size_t ndims[],
  * the shape of a tensor is expressed in the storage units of its
  * dtype.
  *
- * @param[in]  tensors   Group of tensors.  Must not be @c nullptr.
+ * @param[in]  tensors   Group of tensors.  Must not be @c nullptr;
+ *                       each element must be non-null.
  * @param[in]  count     Number of tensors in the group.
  * @param[out] out_shape Receives the broadcast shape, left aligned.
  * @param[out] out_ndims Receives the rank of the broadcast shape.

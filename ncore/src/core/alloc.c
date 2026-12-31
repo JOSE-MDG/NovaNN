@@ -91,7 +91,8 @@ static inline const char *map_device2string(Device_ device) {
  * @retval novaSuccess         META device or successful allocation.
  * @retval ...                 Forwarded from @ref reserve() or the rounding.
  *
- * @pre  @p bytes must be greater than zero.
+ * @pre  @p bytes may be zero only when creating tensor storage, where
+ *       it reserves one alignment unit for an empty tensor.
  * @pre  Exactly one of @p handle or @p ten must be non-nullptr,
  *       determined by @p create_storage.
  *
@@ -110,29 +111,37 @@ novaStatus_t safe_allocator(size_t bytes, Device_ device, bool pin_memory,
   novaStatus_t status;
   if (!create_storage && handle == nullptr) {
     status.err = novaInvalidHandle;
-    status.message = nova_get_error_msg(status.err, nullptr);
+    status.message = nova_get_error_msg(novaInvalidHandle, nullptr);
     return status;
   }
-  if (device_tag_equal(device, kDeviceMeta)) {
+  if (device.tag == DeviceMeta) {
     if (!create_storage) {
       *handle = (RustHandle){0};
     } else if (ten == nullptr || is_allocated(ten)) {
       status.err = novaInvalidPointer;
-      status.message = nova_get_error_msg(status.err, nullptr);
+      status.message = nova_get_error_msg(novaInvalidPointer, nullptr);
       return status;
     }
     status.err = novaSuccess;
-    status.message = nova_get_error_msg(status.err, nullptr);
+    status.message = nova_get_error_msg(novaSuccess, nullptr);
     return status;
   }
 
   if (bytes == 0) {
-    status.err = novaInvalidValue;
-    status.message = nova_get_error_msg(status.err, nullptr);
-    return status;
+    /**
+     * @note
+     * reserve one alignment unit so its data pointer stays valid and
+     * every size-keyed consumer can treat it like any other tensor.
+     */
+    if (!create_storage || ten == nullptr) {
+      status.err = novaInvalidValue;
+      status.message = nova_get_error_msg(novaInvalidValue, nullptr);
+      return status;
+    }
+    bytes = 64;
   }
 
-  const bool is_device = device_tag_equal(device, kDeviceGPU);
+  const bool is_device = device.tag == DeviceGPU;
   const size_t rounded =
       resolve_rounded_bytes(bytes, is_device, pin_memory, &status);
   if (status.err != novaSuccess) {
@@ -154,13 +163,13 @@ novaStatus_t safe_allocator(size_t bytes, Device_ device, bool pin_memory,
   } else {
     if (ten == nullptr || is_allocated(ten)) {
       status.err = novaInvalidPointer;
-      status.message = nova_get_error_msg(status.err, nullptr);
+      status.message = nova_get_error_msg(novaInvalidPointer, nullptr);
       return status;
     }
 
-    if (device_tag_equal(ten->device, kDeviceMeta)) {
+    if (ten->device.tag == DeviceMeta) {
       status.err = novaSuccess;
-      status.message = nova_get_error_msg(status.err, nullptr);
+      status.message = nova_get_error_msg(novaSuccess, nullptr);
       return status;
     }
 

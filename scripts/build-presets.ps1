@@ -25,6 +25,7 @@ $LogDir = 'build/logs'
 $ContinueOnError = $false
 $ListOnly = $false
 $FilterArg = $null
+$CMakeDefines = @()
 
 function Show-Usage {
     @"
@@ -39,12 +40,16 @@ $($C_BOLD)Arguments:$($C_RESET)
 $($C_BOLD)Options:$($C_RESET)
   -c, --continue        Keep going after a preset fails.
   -l, --list            Print the matching presets and exit.
+  -D, --define KEY=VAL  Pass -DKEY=VAL to cmake --preset (repeatable);
+                        -DKEY=VAL and --define=KEY=VAL also work.
   -h, --help            Show this help and exit.
 
 $($C_BOLD)Examples:$($C_RESET)
   $ScriptName                     Configure all presets.
   $ScriptName cpu                 Configure the cpu-* presets.
   $ScriptName --continue cuda     Configure cuda-* presets, ignoring failures.
+  $ScriptName -D USE_DNNL=ON -D USE_CCACHE=OFF cpu-release-linux
+                                                    # configure with extra cache vars
 
 Full output is written to $($C_BOLD)build/logs/<preset>.log$($C_RESET); the terminal
 only shows one summary line per preset. Exit status: 0 = all configured,
@@ -52,10 +57,22 @@ only shows one summary line per preset. Exit status: 0 = all configured,
 "@ | Write-Host
 }
 
-foreach ($arg in $args) {
+for ($i = 0; $i -lt $args.Count; $i++) {
+    $arg = $args[$i]
     if ($arg -in '-h', '--help') { Show-Usage; exit 0 }
     elseif ($arg -in '-c', '--continue') { $ContinueOnError = $true }
     elseif ($arg -in '-l', '--list') { $ListOnly = $true }
+    elseif ($arg -in '-D', '--define') {
+        if ($i + 1 -ge $args.Count) { Write-UsageErrorAndExit '--define requires a KEY=VAL argument' }
+        $i++
+        $CMakeDefines += $args[$i]
+    }
+    elseif ($arg.Length -gt 2 -and $arg.StartsWith('-D')) {
+        $CMakeDefines += $arg.Substring(2)
+    }
+    elseif ($arg.StartsWith('--define=')) {
+        $CMakeDefines += $arg.Substring('--define='.Length)
+    }
     elseif ($arg.StartsWith('-')) { Write-UsageErrorAndExit "unknown option: $arg" }
     elseif ($FilterArg) { Write-UsageErrorAndExit 'only one FILTER is allowed' }
     else { $FilterArg = $arg }
@@ -82,6 +99,8 @@ if ($ListOnly) {
 # Prefer NovaNN's pinned vcpkg for this build and all child processes.
 Import-Module (Join-Path $ScriptDir 'lib/vcpkg-env.psm1') -Force
 Set-VcpkgEnvironment
+
+$CMakeDefineArgs = $CMakeDefines | ForEach-Object { "-D$_" }
 
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
@@ -118,11 +137,11 @@ for ($i = 0; $i -lt $Presets.Count; $i++) {
 
     if ($IsTTY) {
         $job = Start-Job -ScriptBlock {
-            param($PresetName, $Log, $Dir)
+            param($PresetName, $Log, $Dir, $DefineArgs)
             Set-Location -Path $Dir
-            & cmake --preset $PresetName *> $Log
+            & cmake --preset $PresetName @DefineArgs *> $Log
             $LASTEXITCODE
-        } -ArgumentList $preset, $logFile, $ProjectRoot
+        } -ArgumentList $preset, $logFile, $ProjectRoot, $CMakeDefineArgs
 
         Show-Spinner -Job $job -LogFile $logFile -Label $preset -N $n -Total $Total
         Wait-Job -Job $job | Out-Null
@@ -131,7 +150,7 @@ for ($i = 0; $i -lt $Presets.Count; $i++) {
         if ($null -eq $rc) { $rc = 1 }
     }
     else {
-        & cmake --preset $preset *> $logFile
+        & cmake --preset $preset @CMakeDefineArgs *> $logFile
         $rc = $LASTEXITCODE
     }
 

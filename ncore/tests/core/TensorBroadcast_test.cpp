@@ -1,13 +1,6 @@
 /**
  * @file TensorBroadcast_test.cpp
- * @brief Unit tests for tensor broadcasting.
- *
- * Exercises `broadcast()` @c ncore/src/core/tensor.c per-input views with
- * the broadcast shape and stretched strides, scalar and META groups, the
- * packed-dtype last-dim rule, rejection of collected sources and of
- * destinations that already hold resources, refcount restoration through
- * `collect()`, and the `is_broadcast_view()` detection of repeated
- * elements.
+ * @brief Unit tests for tensor broadcasting and broadcast-view detection.
  */
 
 #include <gtest/gtest.h>
@@ -22,6 +15,7 @@
 #include <ncore/headeronly/wrappers/tensor.hh>
 #include <ncore/tensor.h>
 
+#include <tests/common/Status.hpp>
 #include <tests/rng/Fill.hpp>
 
 namespace {
@@ -29,16 +23,7 @@ namespace {
 using ncore::wrappers::TensorCXX;
 using tests::rng::fillTensor;
 
-/**
- * @brief Collect every view of a broadcast group.
- *
- * @details
- * Broadcast outputs are raw C views: the C API writes one retained
- * reference per output into a plain array, so no wrapper can own them.
- * Collecting every view before leaving the scope restores the source
- * refcount. META views hold no reference, so the call is a safe no-op
- * for them.
- */
+/// @brief Collects every raw C view of a broadcast group.
 void collectViews(Tensor *outputs[], size_t count) {
   for (size_t i = 0; i < count; ++i) {
     SCOPED_TRACE(::testing::Message() << "output=" << i);
@@ -46,7 +31,7 @@ void collectViews(Tensor *outputs[], size_t count) {
   }
 }
 
-/// Views of a {2, 1} and a {1, 3} source over the common shape {2, 3}.
+/// @brief Views of a {2, 1} and a {1, 3} source over the common shape {2, 3}.
 TEST(TensorBroadcast, CommonShapeProducesViews) {
   novaStatus_t st{};
   TensorCXX column({2, 1}, kFloat32, kDeviceCPU, false, false, &st);
@@ -65,8 +50,8 @@ TEST(TensorBroadcast, CommonShapeProducesViews) {
   const strides_t expectedStrides[2] = {{4, 0}, {0, 4}};
   for (size_t i = 0; i < 2; ++i) {
     SCOPED_TRACE(::testing::Message() << "input=" << i);
-    EXPECT_TRUE(outputs[i]->dtype == kFloat32);
-    EXPECT_TRUE(outputs[i]->device == kDeviceCPU);
+    EXPECT_EQ(outputs[i]->dtype, kFloat32);
+    EXPECT_EQ(outputs[i]->device, kDeviceCPU);
     EXPECT_EQ(outputs[i]->item_size, size_t{4});
     EXPECT_EQ(outputs[i]->ndims, size_t{2});
     EXPECT_EQ(outputs[i]->size, size_t{6});
@@ -87,8 +72,10 @@ TEST(TensorBroadcast, CommonShapeProducesViews) {
   collectViews(outputs, 2);
 }
 
-/// Each view holds one retained reference; collecting them leaves the
-/// source with its own reference and a usable buffer.
+/**
+ * @brief Each view holds one retained reference. Collecting them leaves the source
+ * with its own reference and a usable buffer.
+ */
 TEST(TensorBroadcast, CollectingViewsLeavesSourceAlive) {
   novaStatus_t st{};
   TensorCXX src({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
@@ -104,13 +91,14 @@ TEST(TensorBroadcast, CollectingViewsLeavesSourceAlive) {
   collectViews(outputs, 2);
 
   EXPECT_TRUE(is_allocated(&sv));
-  EXPECT_NE(sv.storage, nullptr);
   sv.data.f32[0] = 1.5F;
   EXPECT_FLOAT_EQ(sv.data.f32[0], 1.5F);
 }
 
-/// A scalar contributes no dimension: its view stretches to the whole
-/// broadcast shape and reads one element.
+/**
+ * @brief A scalar contributes no dimension: its view stretches to the whole broadcast
+ * shape and reads one element.
+ */
 TEST(TensorBroadcast, ScalarWithTensorProducesTensorShape) {
   novaStatus_t st{};
   TensorCXX ssrc(kFloat32, kDeviceCPU, false, false, &st);
@@ -149,8 +137,10 @@ TEST(TensorBroadcast, ScalarWithTensorProducesTensorShape) {
   collectViews(outputs, 2);
 }
 
-/// An all-scalar group has no dimensions to merge: the outputs stay
-/// scalar and only the view flags flip. */
+/**
+ * @brief An all-scalar group has no dimensions to merge: the outputs stay
+ * scalar.
+ */
 TEST(TensorBroadcast, AllScalarsGroupKeepsScalarRank) {
   novaStatus_t st{};
   TensorCXX first(kFloat32, kDeviceCPU, false, false, &st);
@@ -178,8 +168,7 @@ TEST(TensorBroadcast, AllScalarsGroupKeepsScalarRank) {
   collectViews(outputs, 2);
 }
 
-/// A requires grad scalar keeps a scalar grad shell through the group:
-/// the shell is created with zero dims, so no stride is written. */
+/// @brief A requires-grad scalar keeps a scalar grad shell through the group.
 TEST(TensorBroadcast, ScalarGradShellStaysScalarInGroup) {
   novaStatus_t st{};
   TensorCXX ssrc(kFloat32, kDeviceCPU, true, false, &st);
@@ -218,11 +207,10 @@ TEST(TensorBroadcast, ScalarGradShellStaysScalarInGroup) {
   EXPECT_EQ(outputs[1]->grad, nullptr);
 
   collectViews(outputs, 2);
-  EXPECT_TRUE(is_grad_collected(outputs[0]->grad));
+  EXPECT_EQ(outputs[0]->grad, nullptr);
 }
 
-/// META tensors carry no buffer: the group broadcasts as pure layout and
-/// every output stays META with no storage to release. */
+/// @brief META tensors broadcast as pure layout and keep no storage to release.
 TEST(TensorBroadcast, MetaGroupProducesMetaViews) {
   novaStatus_t st{};
   TensorCXX column({2, 1}, kFloat32, kDeviceMeta, false, false, &st);
@@ -240,7 +228,7 @@ TEST(TensorBroadcast, MetaGroupProducesMetaViews) {
   const strides_t expectedStrides[2] = {{4, 0}, {0, 4}};
   for (size_t i = 0; i < 2; ++i) {
     SCOPED_TRACE(::testing::Message() << "input=" << i);
-    EXPECT_TRUE(outputs[i]->device == kDeviceMeta);
+    EXPECT_EQ(outputs[i]->device, kDeviceMeta);
     EXPECT_EQ(outputs[i]->storage, nullptr);
     EXPECT_EQ(outputs[i]->data.data, nullptr);
     EXPECT_FALSE(is_allocated(outputs[i]));
@@ -259,9 +247,10 @@ TEST(TensorBroadcast, MetaGroupProducesMetaViews) {
   collectViews(outputs, 2);
 }
 
-/* Creation takes logical shapes for the packed dtype, so the last dim
-   lives in units of two. Both members agree there: nothing stretches
-   and the last byte stride stays. */
+/**
+ * @brief Packed creation takes logical shapes. Matching storage last dims
+ * stretch.
+ */
 TEST(TensorBroadcast, PackedGroupBroadcastsSameLastDim) {
   novaStatus_t st{};
   TensorCXX unit({1, 6}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
@@ -301,8 +290,10 @@ TEST(TensorBroadcast, PackedGroupBroadcastsSameLastDim) {
   collectViews(outputs, 2);
 }
 
-/// The storage sizes of the last dim disagree (3 vs 4), so the packed
-/// rule rejects the group before any view exists. */
+/**
+ * @brief Mismatched packed storage last dims reject the group before any view
+ * exists.
+ */
 TEST(TensorBroadcast, PackedGroupRejectsMismatchedLastDim) {
   novaStatus_t st{};
   TensorCXX first({2, 6}, kFloat4E2M1fn, kDeviceCPU, false, false, &st);
@@ -318,13 +309,15 @@ TEST(TensorBroadcast, PackedGroupRejectsMismatchedLastDim) {
   EXPECT_EQ(st.err, novaInvalidShape);
   ASSERT_NE(st.message, nullptr);
   EXPECT_NE(std::strstr(st.message, "cannot stretch the last dim"), nullptr)
-      << st.message;
+      << tests::common::messageOf(st);
   EXPECT_EQ(outputs[0]->storage, nullptr);
   EXPECT_EQ(outputs[1]->storage, nullptr);
 }
 
-/// A packed scalar contributes no dimension, so the packed rule skips it
-/// and the scalar's view stretches to the dense member's shape. */
+/**
+ * @brief A packed scalar contributes no dimension and takes the dense member
+ * shape.
+ */
 TEST(TensorBroadcast, PackedScalarGroupTakesTensorShape) {
   novaStatus_t st{};
   TensorCXX ssrc(kFloat4E2M1fn, kDeviceCPU, false, false, &st);
@@ -363,9 +356,7 @@ TEST(TensorBroadcast, PackedScalarGroupTakesTensorShape) {
   collectViews(outputs, 2);
 }
 
-/* Requires grad sources give every view a fresh grad shell whose shape
-   is the source's storage shape: the shell creation takes logical
-   units, so the packed last dim survives shell creation. */
+/// @brief Packed grad shells follow the source storage shape in logical units.
 TEST(TensorBroadcast, PackedGradShellsFollowSourceStorageShape) {
   novaStatus_t st{};
   TensorCXX dense({2, 6}, kFloat4E2M1fn, kDeviceCPU, true, false, &st);
@@ -399,7 +390,7 @@ TEST(TensorBroadcast, PackedGradShellsFollowSourceStorageShape) {
     EXPECT_TRUE(outputs[i]->is_view_);
     ASSERT_TRUE(outputs[i]->grad != nullptr);
     EXPECT_NE(outputs[i]->grad, inputs[i]->grad);
-    EXPECT_TRUE(outputs[i]->grad->dtype == kFloat4E2M1fn);
+    EXPECT_EQ(outputs[i]->grad->dtype, kFloat4E2M1fn);
     EXPECT_EQ(outputs[i]->grad->shape[0], inputs[i]->grad->shape[0]);
     EXPECT_EQ(outputs[i]->grad->shape[1], inputs[i]->grad->shape[1]);
     EXPECT_EQ(outputs[i]->grad->storage, nullptr);
@@ -407,8 +398,8 @@ TEST(TensorBroadcast, PackedGradShellsFollowSourceStorageShape) {
   }
 
   collectViews(outputs, 2);
-  EXPECT_TRUE(is_grad_collected(outputs[0]->grad));
-  EXPECT_TRUE(is_grad_collected(outputs[1]->grad));
+  EXPECT_EQ(outputs[0]->grad, nullptr);
+  EXPECT_EQ(outputs[1]->grad, nullptr);
 }
 
 TEST(TensorBroadcast, IncompatibleShapesRejected) {
@@ -463,9 +454,10 @@ TEST(TensorBroadcast, MixedDeviceGroupRejected) {
   EXPECT_EQ(outputs[0]->storage, nullptr);
 }
 
-/* The pre-filled destination is a retained view: the guard fires at
-   index 0 before the fail path runs, so the reference is released
-   here. */
+/**
+ * @brief A pre-filled destination is rejected and its retained view is
+ * released.
+ */
 TEST(TensorBroadcast, OccupiedDestinationRejected) {
   novaStatus_t st{};
   TensorCXX first({2, 3}, kFloat32, kDeviceCPU, false, false, &st);
@@ -486,14 +478,13 @@ TEST(TensorBroadcast, OccupiedDestinationRejected) {
   EXPECT_EQ(st.err, novaInvalidTensor);
   ASSERT_NE(st.message, nullptr);
   EXPECT_NE(std::strstr(st.message, "empty destination"), nullptr)
-      << st.message;
+      << tests::common::messageOf(st);
   EXPECT_EQ(outputs[1]->storage, nullptr);
 
   EXPECT_EQ(collect(outputs[0]).err, novaSuccess);
 }
 
-/* An empty group has nothing to broadcast: success with untouched
-   destinations. */
+/// @brief An empty broadcast group succeeds with untouched destinations.
 TEST(TensorBroadcast, EmptyGroupSucceeds) {
   novaStatus_t st{};
   TensorCXX src({1}, kFloat32, kDeviceCPU, false, false, &st);
@@ -526,8 +517,10 @@ TEST(TensorBroadcast, NullArraysRejected) {
   EXPECT_NE(st.message, nullptr);
 }
 
-/* Structural detection: a dim above one with stride zero is a broadcast
-   view, a plain layout is not. */
+/**
+ * @brief A dim above one with stride zero marks a broadcast view. Plain does
+ * not.
+ */
 TEST(TensorBroadcast, StretchedDimensionDetectsBroadcastView) {
   novaStatus_t st{};
   TensorCXX column({2, 1}, kFloat32, kDeviceCPU, false, false, &st);

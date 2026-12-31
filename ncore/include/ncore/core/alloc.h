@@ -47,7 +47,8 @@ extern "C" {
  *         forwarded from @ref reserve().  With @p create_storage true,
  *         @c novaInvalidPointer when @p ten is nullptr or already allocated.
  *
- * @pre  @p bytes must be greater than zero.
+ * @pre  @p bytes may be zero only when creating tensor storage, where
+ *       it reserves one alignment unit for an empty tensor.
  * @pre  Exactly one of @p handle or @p ten must be non-nullptr,
  *       determined by @p create_storage.
  *

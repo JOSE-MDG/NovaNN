@@ -7,6 +7,8 @@ specific engine ids.
 
 import importlib
 import sys
+from pathlib import Path
+from types import ModuleType
 from typing import TYPE_CHECKING, NoReturn
 
 import typer
@@ -21,11 +23,14 @@ from tools.codegen.engine import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from types import ModuleType
 
 app: typer.Typer = typer.Typer(help="NovaNN code generation toolchain.")
 
 type Main = Callable[[], None] | None
+
+# Build modules from script discovery, sorted by BUILD_PRIORITY. The gen
+# command runs them (via _run_builders) inside its generation loop.
+_build_modules: list[tuple[int, ModuleType]] = []
 
 
 def _discover_and_import_scripts() -> None:
@@ -36,10 +41,12 @@ def _discover_and_import_scripts() -> None:
     Helper modules are imported too, so they can expose utility entry
     points consumed by registered engines.
 
-    Modules that define a ``BUILD_PRIORITY`` integer are collected and
-    their ``main()`` is called in ascending priority order (lower value
-    = earlier execution).
+    Modules that define a ``BUILD_PRIORITY`` integer are collected, in
+    ascending priority order, into ``_build_modules``. The gen command
+    runs them inside its generation loop.
     """
+    global _build_modules
+
     if not SCRIPTS_DIR.is_dir():
         return
 
@@ -53,8 +60,7 @@ def _discover_and_import_scripts() -> None:
         # e.g. tools/codegen/scripts/.../gen_...
         #   -> tools.codegen.scripts.{...}.gen_...
         module_name = (
-            py_file
-            .relative_to(PROJECT_ROOT)
+            py_file.relative_to(PROJECT_ROOT)
             .with_suffix("")
             .as_posix()
             .replace("/", ".")
@@ -71,11 +77,15 @@ def _discover_and_import_scripts() -> None:
         if priority is not None:
             build_modules.append((priority, module))
 
-    # Execute build modules in priority order.
-    for _, module in sorted(build_modules, key=lambda x: x[0]):
-        main: Main = getattr(module, "main", None)
-        if callable(main):
-            main()
+    _build_modules = sorted(build_modules, key=lambda item: item[0])
+
+
+def _run_builders() -> None:
+    """Run the collected build modules in ascending priority order."""
+    for _, module in _build_modules:
+        builder_main: Main = getattr(module, "main", None)
+        if callable(builder_main):
+            builder_main()
 
 
 def _parse_exclude(raw: str | None) -> list[int] | None:
@@ -121,10 +131,94 @@ def _fail_no_engines() -> NoReturn:
     raise typer.Exit(code=1)
 
 
+# Guards against a stage that reads its own output and never stabilizes.
+_MAX_GENERATION_PASSES = 8
+
+
+def _snapshot_outputs(paths: list[Path]) -> dict[Path, bytes | None]:
+    """Capture each output path's bytes, or None when it does not exist.
+
+    Args:
+        paths: Generated file paths to snapshot.
+
+    Returns:
+        Each path mapped to its current bytes, or None if absent.
+    """
+    return {
+        path: path.read_bytes() if path.is_file() else None for path in paths
+    }
+
+
+def _generate_until_stable(
+    *,
+    exclude: list[int] | None,
+    formatters: bool,
+    verbose: bool,
+    keep_going: bool,
+) -> None:
+    """Run builders and engines until the generated outputs stop changing.
+
+    Stages consume each other's output, so repeating lets one invocation
+    reflect every upstream change.
+
+    Args:
+        exclude: Engine ids to skip, or None for all.
+        formatters: Run file formatters on the outputs.
+        verbose: Print per-engine log messages.
+        keep_going: Report every failure instead of stopping at the first.
+
+    Raises:
+        typer.Exit: On an engine failure with ``keep_going``, or if outputs
+            never stabilize.
+    """
+    output_paths = engine.list_outputs(exclude)
+
+    for _ in range(_MAX_GENERATION_PASSES):
+        before = _snapshot_outputs(output_paths)
+        _run_builders()
+
+        if keep_going:
+            results = generate(
+                exclude_id=exclude,
+                stop_on_error=False,
+                run_formatters=formatters,
+                verbose=verbose,
+            )
+            failures = [r for r in results if not r.ok]
+            for r in results:
+                status = "OK" if r.ok else "FAILED"
+                typer.echo(f"[{status}] {r.engine.name} (id={r.engine.id})")
+                if not r.ok:
+                    typer.echo(f"    {r.error}", err=True)
+            if failures:
+                typer.echo(
+                    f"{len(failures)}/{len(results)} engine(s) failed; fix "
+                    "the reported errors above and re-run.",
+                    err=True,
+                )
+                raise typer.Exit(code=1)
+        else:
+            generate(
+                exclude_id=exclude,
+                run_formatters=formatters,
+                verbose=verbose,
+            )
+
+        if _snapshot_outputs(output_paths) == before:
+            typer.echo("Generation complete.")
+            return
+
+    typer.echo(
+        f"Outputs did not stabilize after {_MAX_GENERATION_PASSES} passes; "
+        "a stage may depend on its own output.",
+        err=True,
+    )
+    raise typer.Exit(code=1)
+
+
 @app.callback()
 def callback() -> None:
     """CodeGen code generation toolchain."""
-    pass
 
 
 @app.command()
@@ -219,38 +313,12 @@ def gen(
     if is_manager_empty():
         _fail_no_engines()
 
-    if not keep_going:
-        generate(
-            exclude_id=exclude,  # type: ignore
-            run_formatters=formatters,
-            verbose=verbose,
-        )
-        typer.echo("Generation complete.")
-        return
-
-    results = generate(
-        exclude_id=exclude,  # type: ignore
-        stop_on_error=False,
-        run_formatters=formatters,
+    _generate_until_stable(
+        exclude=exclude,  # type: ignore[arg-type]
+        formatters=formatters,
         verbose=verbose,
+        keep_going=keep_going,
     )
-    failures = [r for r in results if not r.ok]
-
-    for r in results:
-        status = "OK" if r.ok else "FAILED"
-        typer.echo(f"[{status}] {r.engine.name} (id={r.engine.id})")
-        if not r.ok:
-            typer.echo(f"    {r.error}", err=True)
-
-    if failures:
-        typer.echo(
-            f"{len(failures)}/{len(results)} engine(s) failed; fix the "
-            f"reported errors above and re-run.",
-            err=True,
-        )
-        raise typer.Exit(code=1)
-
-    typer.echo("Generation complete.")
 
 
 def main() -> None:

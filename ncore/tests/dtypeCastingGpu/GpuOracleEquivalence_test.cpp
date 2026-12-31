@@ -1,25 +1,18 @@
 /**
  * @file GpuOracleEquivalence_test.cpp
- * @brief Full-matrix bitwise equivalence of device casts vs CPU scalar.
- *
- * Parameterized over all supported pairs: each case stages the
- * deterministic fill to the device, converts on the device and with
- * the scalar reference kernel, transfers the device result home, and
- * compares byte-exact (strict bitwise contract, NaN payloads
- * included). The scalar kernel is the pinned portable semantic both
- * backends mirror.
+ * @brief Full-matrix bitwise equivalence of device casts and the CPU scalar.
  */
 
 #include <gtest/gtest.h>
 
 #include <cstddef>
-#include <string>
 
 #include <ncore/core/dtype.h>
 #include <ncore/core/status.h>
 
 #include <tests/common/Gpu.hpp>
 #include <tests/common/Naming.hpp>
+#include <tests/common/Status.hpp>
 #include <tests/gpu/Casting.hpp>
 #include <tests/oracle/CastingOracle.hpp>
 #include <tests/rng/Fill.hpp>
@@ -28,6 +21,7 @@ namespace {
 
 using tests::casting::allPairs;
 using tests::casting::PairInfo;
+using tests::common::messageOf;
 using tests::common::sanitize;
 using tests::gpu::castOnDevice;
 using tests::gpu::expectHomeEqualRef;
@@ -41,17 +35,18 @@ class GpuOracleEquivalence : public ::testing::TestWithParam<PairInfo> {};
 
 } // namespace
 
-/// @brief Verifies one pair converts bitwise-identically on the device.
 TEST_P(GpuOracleEquivalence, DeviceMatchesCpuBitwise) {
   NOVA_TEST_REQUIRE_GPU();
   const PairInfo &prm = GetParam();
   constexpr size_t kElems = 64;
   auto gp = makeDevicePair(prm.src, prm.dst, kElems, kDefaultSeed);
   ASSERT_TRUE(gp.ok);
-  ASSERT_EQ(castOnDevice(gp, prm.dst).err, novaSuccess) << prm.label;
+  const novaStatus_t castSt = castOnDevice(gp, prm.dst);
+  ASSERT_EQ(castSt.err, novaSuccess) << prm.label << messageOf(castSt);
   scalarRef(gp, &prm);
-  ASSERT_EQ(fetchHome(gp).err, novaSuccess) << prm.label;
-  expectHomeEqualRef(gp, prm.label.c_str());
+  const novaStatus_t fetchSt = fetchHome(gp);
+  ASSERT_EQ(fetchSt.err, novaSuccess) << prm.label << messageOf(fetchSt);
+  expectHomeEqualRef(gp, prm.label);
 }
 
 INSTANTIATE_TEST_SUITE_P(

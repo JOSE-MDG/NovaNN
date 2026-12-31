@@ -53,13 +53,9 @@
 #include <ncore/native/cpu/dtype/casting.h>
 #include <ncore/tables/cast_tables.h>
 #include <ncore/tensor.h>
-
-#ifdef NOVA_OPENMP
 #include <ncore/threading/parallel.h>
 #include <ncore/threading/threads.h>
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @def DEFINE_CAST_TAIL(name, isa, src_type, dst_type, src_ptr, dst_ptr, ...)
  * @brief Emit the scalar tail helper shared by the SIMD cast kernels.
@@ -409,7 +405,6 @@ static inline float f32_identity(float val) { return val; }
  * @return @p val unchanged.
  */
 static inline double f64_identity(double val) { return val; }
-#endif
 
 /* =========================================================================
  * Scalar kernels
@@ -7440,8 +7435,6 @@ void tu64_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
  * SIMD kernels
  * ========================================================================= */
 
-#ifdef _GNUC_CLANG_
-
 /**
  * @brief Cast every element from float16 to float using AVX-512.
  *
@@ -7518,9 +7511,9 @@ void tfp16_to_f32_avx512(const Tensor *restrict src, Tensor *restrict dst,
 }
 
 /**
- * @brief Cast every element from float16 to float using AVX/AVX2.
+ * @brief Cast every element from float16 to float using AVX and F16C.
  *
- * Requires: AVX/AVX2, F16C
+ * Requires: AVX, F16C
  *
  * @param[in]  src  Source tensor with element type float16.
  * @param[out] dst  Destination tensor with element type float.
@@ -7528,10 +7521,9 @@ void tfp16_to_f32_avx512(const Tensor *restrict src, Tensor *restrict dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("avx,avx2,f16c")]] [[gnu::noinline]] static void
-tfp16_to_f32_avx_avx2_fp16c_range(const Tensor *restrict src,
-                                  Tensor *restrict dst, size_t begin,
-                                  size_t end) {
+[[gnu::target("avx,f16c")]] [[gnu::noinline]] static void
+tfp16_to_f32_avx_f16c_range(const Tensor *restrict src, Tensor *restrict dst,
+                            size_t begin, size_t end) {
   const size_t step = NOVA_SIMD_F32_WITH_AVX_AVX2;
   const float16 *s = src->data.half;
   float *d = dst->data.f32;
@@ -7542,13 +7534,13 @@ tfp16_to_f32_avx_avx2_fp16c_range(const Tensor *restrict src,
   }
 }
 
-DEFINE_CAST_TAIL(tfp16_to_f32_avx_avx2_fp16c, "avx,avx2,f16c", float16, float,
-                 half, f32, REMAINING(i, size, d, s, float))
+DEFINE_CAST_TAIL(tfp16_to_f32_avx_f16c, "avx,f16c", float16, float, half, f32,
+                 REMAINING(i, size, d, s, float))
 
 /**
- * @brief Cast every element from float16 to float using AVX/AVX2.
+ * @brief Cast every element from float16 to float using AVX and F16C.
  *
- * Requires: AVX/AVX2, F16C, AVX, AVX2
+ * Requires: AVX, F16C
  *
  * @param[in]  src  Source tensor with element type float16.
  * @param[out] dst  Destination tensor with element type float.
@@ -7556,8 +7548,8 @@ DEFINE_CAST_TAIL(tfp16_to_f32_avx_avx2_fp16c, "avx,avx2,f16c", float16, float,
  *
  * @pre @p status must not be @c nullptr.
  */
-void tfp16_to_f32_avx_avx2_fp16c(const Tensor *restrict src,
-                                 Tensor *restrict dst, novaStatus_t *status) {
+void tfp16_to_f32_avx_f16c(const Tensor *restrict src, Tensor *restrict dst,
+                           novaStatus_t *status) {
   const size_t step = NOVA_SIMD_F32_WITH_AVX_AVX2;
   size_t rem = src->size % step;
   size_t n = src->size - rem;
@@ -7578,15 +7570,15 @@ void tfp16_to_f32_avx_avx2_fp16c(const Tensor *restrict src,
     for (uint32 w = 0; w < workers; ++w) {
       const size_t first = (size_t)w * chunk;
       const size_t last = first + chunk < blocks ? first + chunk : blocks;
-      tfp16_to_f32_avx_avx2_fp16c_range(src, dst, first * step, last * step);
+      tfp16_to_f32_avx_f16c_range(src, dst, first * step, last * step);
     }
   } else
 #endif
   {
-    tfp16_to_f32_avx_avx2_fp16c_range(src, dst, 0, n);
+    tfp16_to_f32_avx_f16c_range(src, dst, 0, n);
   }
   if (rem > 0) {
-    tfp16_to_f32_avx_avx2_fp16c_tail(src, dst, n, size);
+    tfp16_to_f32_avx_f16c_tail(src, dst, n, size);
   }
 
   *status = (novaStatus_t){.err = novaSuccess,
@@ -7670,9 +7662,9 @@ void tfp16_to_f64_avx512(const Tensor *restrict src, Tensor *restrict dst,
 }
 
 /**
- * @brief Cast every element from float16 to double using AVX/AVX2.
+ * @brief Cast every element from float16 to double using AVX and F16C.
  *
- * Requires: F16C
+ * Requires: AVX, F16C
  *
  * @param[in]  src  Source tensor with element type float16.
  * @param[out] dst  Destination tensor with element type double.
@@ -7680,10 +7672,9 @@ void tfp16_to_f64_avx512(const Tensor *restrict src, Tensor *restrict dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("f16c")]] [[gnu::noinline]] static void
-tfp16_to_f64_avx_avx2_fp16c_range(const Tensor *restrict src,
-                                  Tensor *restrict dst, size_t begin,
-                                  size_t end) {
+[[gnu::target("avx,f16c")]] [[gnu::noinline]] static void
+tfp16_to_f64_avx_f16c_range(const Tensor *restrict src, Tensor *restrict dst,
+                            size_t begin, size_t end) {
   const size_t step = NOVA_SIMD_F64_WITH_AVX_AVX2;
   const float16 *s = src->data.half;
   double *d = dst->data.f64;
@@ -7695,13 +7686,13 @@ tfp16_to_f64_avx_avx2_fp16c_range(const Tensor *restrict src,
   }
 }
 
-DEFINE_CAST_TAIL(tfp16_to_f64_avx_avx2_fp16c, "f16c", float16, double, half,
-                 f64, REMAINING(i, size, d, s, double))
+DEFINE_CAST_TAIL(tfp16_to_f64_avx_f16c, "avx,f16c", float16, double, half, f64,
+                 REMAINING(i, size, d, s, double))
 
 /**
- * @brief Cast every element from float16 to double using AVX/AVX2.
+ * @brief Cast every element from float16 to double using AVX and F16C.
  *
- * Requires: F16C
+ * Requires: AVX, F16C
  *
  * @param[in]  src  Source tensor with element type float16.
  * @param[out] dst  Destination tensor with element type double.
@@ -7709,8 +7700,8 @@ DEFINE_CAST_TAIL(tfp16_to_f64_avx_avx2_fp16c, "f16c", float16, double, half,
  *
  * @pre @p status must not be @c nullptr.
  */
-void tfp16_to_f64_avx_avx2_fp16c(const Tensor *restrict src,
-                                 Tensor *restrict dst, novaStatus_t *status) {
+void tfp16_to_f64_avx_f16c(const Tensor *restrict src, Tensor *restrict dst,
+                           novaStatus_t *status) {
   const size_t step = NOVA_SIMD_F64_WITH_AVX_AVX2;
   size_t rem = src->size % step;
   size_t n = src->size - rem;
@@ -7731,15 +7722,15 @@ void tfp16_to_f64_avx_avx2_fp16c(const Tensor *restrict src,
     for (uint32 w = 0; w < workers; ++w) {
       const size_t first = (size_t)w * chunk;
       const size_t last = first + chunk < blocks ? first + chunk : blocks;
-      tfp16_to_f64_avx_avx2_fp16c_range(src, dst, first * step, last * step);
+      tfp16_to_f64_avx_f16c_range(src, dst, first * step, last * step);
     }
   } else
 #endif
   {
-    tfp16_to_f64_avx_avx2_fp16c_range(src, dst, 0, n);
+    tfp16_to_f64_avx_f16c_range(src, dst, 0, n);
   }
   if (rem > 0) {
-    tfp16_to_f64_avx_avx2_fp16c_tail(src, dst, n, size);
+    tfp16_to_f64_avx_f16c_tail(src, dst, n, size);
   }
 
   *status = (novaStatus_t){.err = novaSuccess,
@@ -7910,9 +7901,9 @@ void tf32_to_fp16_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
 }
 
 /**
- * @brief Cast every element from float to float16 using AVX/AVX2.
+ * @brief Cast every element from float to float16 using AVX and F16C.
  *
- * Requires: F16C
+ * Requires: AVX, F16C
  *
  * @param[in]  src  Source tensor with element type float.
  * @param[out] dst  Destination tensor with element type float16.
@@ -7920,10 +7911,9 @@ void tf32_to_fp16_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
  *
  * @pre @p status must not be @c nullptr.
  */
-[[gnu::target("f16c")]] [[gnu::noinline]] static void
-tf32_to_fp16_avx_avx2_f16c_range(const Tensor *restrict src,
-                                 Tensor *restrict dst, size_t begin,
-                                 size_t end) {
+[[gnu::target("avx,f16c")]] [[gnu::noinline]] static void
+tf32_to_fp16_avx_f16c_range(const Tensor *restrict src, Tensor *restrict dst,
+                            size_t begin, size_t end) {
   const size_t step = NOVA_SIMD_FP16_WITH_AVX_AVX2;
   const float *s = src->data.f32;
   float16 *d = dst->data.half;
@@ -7939,13 +7929,13 @@ tf32_to_fp16_avx_avx2_f16c_range(const Tensor *restrict src,
   }
 }
 
-DEFINE_CAST_TAIL(tf32_to_fp16_avx_avx2_f16c, "f16c", float, float16, f32, half,
+DEFINE_CAST_TAIL(tf32_to_fp16_avx_f16c, "avx,f16c", float, float16, f32, half,
                  REMAINING(i, size, d, s, float16))
 
 /**
- * @brief Cast every element from float to float16 using AVX/AVX2.
+ * @brief Cast every element from float to float16 using AVX and F16C.
  *
- * Requires: F16C
+ * Requires: AVX, F16C
  *
  * @param[in]  src  Source tensor with element type float.
  * @param[out] dst  Destination tensor with element type float16.
@@ -7953,8 +7943,8 @@ DEFINE_CAST_TAIL(tf32_to_fp16_avx_avx2_f16c, "f16c", float, float16, f32, half,
  *
  * @pre @p status must not be @c nullptr.
  */
-void tf32_to_fp16_avx_avx2_f16c(const Tensor *restrict src,
-                                Tensor *restrict dst, novaStatus_t *status) {
+void tf32_to_fp16_avx_f16c(const Tensor *restrict src, Tensor *restrict dst,
+                           novaStatus_t *status) {
   const size_t step = NOVA_SIMD_FP16_WITH_AVX_AVX2;
   size_t rem = src->size % step;
   size_t n = src->size - rem;
@@ -7975,15 +7965,15 @@ void tf32_to_fp16_avx_avx2_f16c(const Tensor *restrict src,
     for (uint32 w = 0; w < workers; ++w) {
       const size_t first = (size_t)w * chunk;
       const size_t last = first + chunk < blocks ? first + chunk : blocks;
-      tf32_to_fp16_avx_avx2_f16c_range(src, dst, first * step, last * step);
+      tf32_to_fp16_avx_f16c_range(src, dst, first * step, last * step);
     }
   } else
 #endif
   {
-    tf32_to_fp16_avx_avx2_f16c_range(src, dst, 0, n);
+    tf32_to_fp16_avx_f16c_range(src, dst, 0, n);
   }
   if (rem > 0) {
-    tf32_to_fp16_avx_avx2_f16c_tail(src, dst, n, size);
+    tf32_to_fp16_avx_f16c_tail(src, dst, n, size);
   }
 
   *status = (novaStatus_t){.err = novaSuccess,
@@ -8094,7 +8084,7 @@ DEFINE_CAST_TAIL(tf32_to_f64_avx_avx2, "avx,avx2", float, double, f32, f64,
 /**
  * @brief Cast every element from float to double using AVX/AVX2.
  *
- * Requires: AVX/AVX2, AVX, AVX2
+ * Requires: AVX/AVX2
  *
  * @param[in]  src  Source tensor with element type float.
  * @param[out] dst  Destination tensor with element type double.
@@ -8720,7 +8710,7 @@ DEFINE_CAST_TAIL(tf64_to_f32_avx_avx2, "avx,avx2", double, float, f64, f32,
 /**
  * @brief Cast every element from double to float using AVX/AVX2.
  *
- * Requires: AVX/AVX2, AVX, AVX2
+ * Requires: AVX/AVX2
  *
  * @param[in]  src  Source tensor with element type double.
  * @param[out] dst  Destination tensor with element type float.
@@ -11159,7 +11149,7 @@ DEFINE_CAST_TAIL(tf64_to_s32_avx_avx2, "avx,avx2", double, int32, f64, s32,
 /**
  * @brief Cast every element from double to int32 using AVX/AVX2.
  *
- * Requires: AVX/AVX2, AVX, AVX2
+ * Requires: AVX/AVX2
  *
  * @param[in]  src  Source tensor with element type double.
  * @param[out] dst  Destination tensor with element type int32.
@@ -12876,7 +12866,7 @@ DEFINE_CAST_TAIL(ts32_to_f32_avx_avx2, "avx,avx2", int32, float, s32, f32,
 /**
  * @brief Cast every element from int32 to float using AVX/AVX2.
  *
- * Requires: AVX/AVX2, AVX, AVX2
+ * Requires: AVX/AVX2
  *
  * @param[in]  src  Source tensor with element type int32.
  * @param[out] dst  Destination tensor with element type float.
@@ -13557,7 +13547,7 @@ DEFINE_CAST_TAIL(ts32_to_f64_avx_avx2, "avx,avx2", int32, double, s32, f64,
 /**
  * @brief Cast every element from int32 to double using AVX/AVX2.
  *
- * Requires: AVX/AVX2, AVX, AVX2
+ * Requires: AVX/AVX2
  *
  * @param[in]  src  Source tensor with element type int32.
  * @param[out] dst  Destination tensor with element type double.
@@ -15827,7 +15817,7 @@ DEFINE_CAST_TAIL(ts8_to_u8_avx_avx2, "avx,avx2", int8, uint8, s8, u8,
 /**
  * @brief Cast every element from int8 to uint8 using AVX/AVX2.
  *
- * Requires: AVX/AVX2, AVX, AVX2
+ * Requires: AVX/AVX2
  *
  * @param[in]  src  Source tensor with element type int8.
  * @param[out] dst  Destination tensor with element type uint8.
@@ -16823,7 +16813,7 @@ DEFINE_CAST_TAIL(ts32_to_u32_avx_avx2, "avx,avx2", int32, uint32, s32, u32,
 /**
  * @brief Cast every element from int32 to uint32 using AVX/AVX2.
  *
- * Requires: AVX/AVX2, AVX, AVX2
+ * Requires: AVX/AVX2
  *
  * @param[in]  src  Source tensor with element type int32.
  * @param[out] dst  Destination tensor with element type uint32.
@@ -17415,7 +17405,7 @@ DEFINE_CAST_TAIL(ts64_to_u64_avx_avx2, "avx,avx2", int64, uint64, s64, u64,
 /**
  * @brief Cast every element from int64 to uint64 using AVX/AVX2.
  *
- * Requires: AVX/AVX2, AVX, AVX2
+ * Requires: AVX/AVX2
  *
  * @param[in]  src  Source tensor with element type int64.
  * @param[out] dst  Destination tensor with element type uint64.
@@ -18181,7 +18171,7 @@ DEFINE_CAST_TAIL(tu32_to_s32_avx_avx2, "avx,avx2", uint32, int32, u32, s32,
 /**
  * @brief Cast every element from uint32 to int32 using AVX/AVX2.
  *
- * Requires: AVX/AVX2, AVX, AVX2
+ * Requires: AVX/AVX2
  *
  * @param[in]  src  Source tensor with element type uint32.
  * @param[out] dst  Destination tensor with element type int32.
@@ -18772,7 +18762,7 @@ DEFINE_CAST_TAIL(tu64_to_s64_avx_avx2, "avx,avx2", uint64, int64, u64, s64,
 /**
  * @brief Cast every element from uint64 to int64 using AVX/AVX2.
  *
- * Requires: AVX/AVX2, AVX, AVX2
+ * Requires: AVX/AVX2
  *
  * @param[in]  src  Source tensor with element type uint64.
  * @param[out] dst  Destination tensor with element type int64.
@@ -18890,4 +18880,3 @@ void tu64_to_s64_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
   *status = (novaStatus_t){.err = novaSuccess,
                            .message = nova_get_error_msg(novaSuccess, nullptr)};
 }
-#endif

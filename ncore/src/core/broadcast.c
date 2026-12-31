@@ -62,8 +62,10 @@ broadcast_error(novaError_t err, const char *fmt, ...) {
 
 /// @brief Report the success status
 static inline novaStatus_t broadcast_ok() {
-  return (novaStatus_t){.err = novaSuccess,
-                        .message = nova_get_error_msg(novaSuccess, nullptr)};
+  return (novaStatus_t){
+      .err = novaSuccess,
+      .message = nova_get_error_msg(novaSuccess, nullptr),
+  };
 }
 
 /**
@@ -201,6 +203,9 @@ static inline void broadcast_shape_of(const BroadcastAccum *acc,
  * @return @c true if the tensor repeats an element.
  */
 bool is_broadcast_view(const Tensor *ten) {
+  if (ten->size == 0) {
+    return false;
+  }
   for (size_t dim = 0; dim < ten->ndims; ++dim) {
     if (ten->shape[dim] > 1 && ten->strides[dim] == 0) {
       return true;
@@ -260,7 +265,8 @@ novaStatus_t broadcast_shapes(const shape_t shapes[], const size_t ndims[],
     return (novaStatus_t){
         .err = novaInvalidPointer,
         .message = "Broadcasting needs a destination shape and its rank. Got "
-                   "null.\n"};
+                   "null.\n",
+    };
   }
   if (count == 0) {
     memset(out_shape, 0, sizeof(shape_t));
@@ -271,7 +277,8 @@ novaStatus_t broadcast_shapes(const shape_t shapes[], const size_t ndims[],
     return (novaStatus_t){
         .err = novaInvalidPointer,
         .message = "Broadcasting needs a live shape group and its dimension "
-                   "counts. Got null.\n"};
+                   "counts. Got null.\n",
+    };
   }
 
   BroadcastAccum acc = {};
@@ -318,7 +325,8 @@ novaStatus_t broadcast_shapes_from_tensors(const Tensor *const tensors[],
     return (novaStatus_t){
         .err = novaInvalidPointer,
         .message = "Broadcasting needs a destination shape and its rank. Got "
-                   "null.\n"};
+                   "null.\n",
+    };
   }
   if (count == 0) {
     memset(out_shape, 0, sizeof(shape_t));
@@ -328,7 +336,8 @@ novaStatus_t broadcast_shapes_from_tensors(const Tensor *const tensors[],
   if (tensors == nullptr) {
     return (novaStatus_t){
         .err = novaInvalidPointer,
-        .message = "Broadcasting needs a live tensor group. Got null.\n"};
+        .message = "Broadcasting needs a live tensor group. Got null.\n",
+    };
   }
 
   for (size_t i = 0; i < count; ++i) {
@@ -413,7 +422,8 @@ novaStatus_t create_layouts_from_tensors(const Tensor *const tensors[],
     return (novaStatus_t){
         .err = novaInvalidPointer,
         .message = "Snapshotting the group needs a live tensor group and a "
-                   "destination layout. Got null.\n"};
+                   "destination layout. Got null.\n",
+    };
   }
 
   shape_t broadcast_shape = {};
@@ -457,7 +467,8 @@ novaStatus_t broadcast_layouts(const BroadcastLayout *const inputs[],
     return (novaStatus_t){
         .err = novaInvalidPointer,
         .message = "Expanding the group needs a live layout group and a "
-                   "destination view. Got null.\n"};
+                   "destination view. Got null.\n",
+    };
   }
 
   BroadcastAccum acc = {};
@@ -515,7 +526,8 @@ novaStatus_t broadcast_tensors_from_layouts(Tensor *const tensors[],
     return (novaStatus_t){
         .err = novaInvalidPointer,
         .message = "Applying the views needs a live tensor group and a live "
-                   "view group. Got null.\n"};
+                   "view group. Got null.\n",
+    };
   }
 
   for (size_t i = 0; i < count; ++i) {

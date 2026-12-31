@@ -14,6 +14,7 @@ LOG_DIR="build/logs"
 CONTINUE_ON_ERROR=0
 LIST_ONLY=0
 FILTER=""
+CMAKE_DEFINES=()
 
 usage() {
     cat <<EOF
@@ -28,12 +29,16 @@ ${C_BOLD}Arguments:${C_RESET}
 ${C_BOLD}Options:${C_RESET}
   -c, --continue        Keep going after a preset fails.
   -l, --list            Print the matching presets and exit.
+  -D, --define KEY=VAL  Pass -DKEY=VAL to cmake --preset (repeatable);
+                        -DKEY=VAL and --define=KEY=VAL also work.
   -h, --help            Show this help and exit.
 
 ${C_BOLD}Examples:${C_RESET}
   $0                     Configure all presets.
   $0 cpu                 Configure the cpu-* presets.
   $0 --continue cuda     Configure cuda-* presets, ignoring failures.
+  $0 -D USE_DNNL=ON -D USE_CCACHE=OFF cpu-release-linux
+                                                    # configure with extra cache vars
 
 Full output is written to ${C_BOLD}build/logs/<preset>.log${C_RESET}. Exit status:
 0 = all configured, 1 = at least one preset failed, 2 = usage error.
@@ -45,6 +50,22 @@ while [[ $# -gt 0 ]]; do
         -h|--help) usage; exit 0 ;;
         -c|--continue) CONTINUE_ON_ERROR=1 ;;
         -l|--list) LIST_ONLY=1 ;;
+        -D|--define)
+            [[ $# -ge 2 ]] || usage_error "--define requires a KEY=VAL argument"
+            CMAKE_DEFINES+=("$2")
+            shift 2
+            continue
+            ;;
+        -D?*)
+            CMAKE_DEFINES+=("${1#-D}")
+            shift
+            continue
+            ;;
+        --define=*)
+            CMAKE_DEFINES+=("${1#--define=}")
+            shift
+            continue
+            ;;
         -*) usage_error "unknown option: $1" ;;
         *)
             [[ -z "$FILTER" ]] || usage_error "only one FILTER is allowed"
@@ -96,14 +117,14 @@ for i in "${!PRESETS[@]}"; do
     start=$(date +%s)
 
     if [[ -t 1 ]]; then
-        cmake --preset "$preset" >"$LOG_DIR/$preset.log" 2>&1 &
+        cmake --preset "$preset" "${CMAKE_DEFINES[@]/#/-D}" >"$LOG_DIR/$preset.log" 2>&1 &
         run_pid=$!
         common::spinner "$run_pid" "$LOG_DIR/$preset.log" "$preset" "$n" "$TOTAL" &
         spin_pid=$!
         wait "$run_pid" && rc=0 || rc=$?
         wait "$spin_pid" 2>/dev/null || true
     else
-        cmake --preset "$preset" >"$LOG_DIR/$preset.log" 2>&1 && rc=0 || rc=$?
+        cmake --preset "$preset" "${CMAKE_DEFINES[@]/#/-D}" >"$LOG_DIR/$preset.log" 2>&1 && rc=0 || rc=$?
     fi
 
     elapsed=$(( $(date +%s) - start ))

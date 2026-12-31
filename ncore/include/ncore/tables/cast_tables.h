@@ -223,47 +223,26 @@ extern const CastVariant lookup_tfp16_to_fp8e4m3[];
  */
 extern const CastVariant lookup_tfp16_to_fp8e5m2[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float16 to float conversions.
  *
  * Variants:
  * @li Index 0: tfp16_to_f32_avx512() — Requires: AVX512F
- * @li Index 1: tfp16_to_f32_avx_avx2_fp16c() — Requires: AVX/AVX2, F16C, AVX, AVX2
+ * @li Index 1: tfp16_to_f32_avx_f16c() — Requires: AVX, F16C
  * @li Index 2: tfp16_to_f32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tfp16_to_f32[];
-#else
-/**
- * @brief Dispatch table for float16 to float conversions.
- *
- * Variants:
- * @li Index 0: tfp16_to_f32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tfp16_to_f32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float16 to double conversions.
  *
  * Variants:
  * @li Index 0: tfp16_to_f64_avx512() — Requires: AVX512F, AVX512FP16, AVX512BW, AVX512VL
- * @li Index 1: tfp16_to_f64_avx_avx2_fp16c() — Requires: F16C
+ * @li Index 1: tfp16_to_f64_avx_f16c() — Requires: AVX, F16C
  * @li Index 2: tfp16_to_f64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tfp16_to_f64[];
-#else
-/**
- * @brief Dispatch table for float16 to double conversions.
- *
- * Variants:
- * @li Index 0: tfp16_to_f64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tfp16_to_f64[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float16 to bfloat16 conversions.
  *
@@ -272,15 +251,6 @@ extern const CastVariant lookup_tfp16_to_f64[];
  * @li Index 1: tfp16_to_bf16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tfp16_to_bf16[];
-#else
-/**
- * @brief Dispatch table for float16 to bfloat16 conversions.
- *
- * Variants:
- * @li Index 0: tfp16_to_bf16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tfp16_to_bf16[];
-#endif
 
 /**
  * @brief Dispatch table for float to float4_e2m1fn_x2 conversions.
@@ -306,48 +276,27 @@ extern const CastVariant lookup_tf32_to_fp8e4m3[];
  */
 extern const CastVariant lookup_tf32_to_fp8e5m2[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float to float16 conversions.
  *
  * Variants:
  * @li Index 0: tf32_to_fp16_avx512fp16() — Requires: AVX512F, AVX512FP16, AVX512BW, AVX512DQ, AVX512VL
- * @li Index 1: tf32_to_fp16_avx_avx2_f16c() — Requires: F16C
+ * @li Index 1: tf32_to_fp16_avx_f16c() — Requires: AVX, F16C
  * @li Index 2: tf32_to_fp16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf32_to_fp16[];
-#else
-/**
- * @brief Dispatch table for float to float16 conversions.
- *
- * Variants:
- * @li Index 0: tf32_to_fp16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf32_to_fp16[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float to double conversions.
  *
  * Variants:
  * @li Index 0: tf32_to_f64_avx512() — Requires: AVX512F
- * @li Index 1: tf32_to_f64_avx_avx2() — Requires: AVX/AVX2, AVX, AVX2
+ * @li Index 1: tf32_to_f64_avx_avx2() — Requires: AVX/AVX2
  * @li Index 2: tf32_to_f64_sse4_2() — Requires: SSE4.2
  * @li Index 3: tf32_to_f64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf32_to_f64[];
-#else
-/**
- * @brief Dispatch table for float to double conversions.
- *
- * Variants:
- * @li Index 0: tf32_to_f64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf32_to_f64[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float to bfloat16 conversions.
  *
@@ -356,15 +305,6 @@ extern const CastVariant lookup_tf32_to_f64[];
  * @li Index 1: tf32_to_bf16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf32_to_bf16[];
-#else
-/**
- * @brief Dispatch table for float to bfloat16 conversions.
- *
- * Variants:
- * @li Index 0: tf32_to_bf16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf32_to_bf16[];
-#endif
 
 /**
  * @brief Dispatch table for bfloat16 to float4_e2m1fn_x2 conversions.
@@ -390,7 +330,6 @@ extern const CastVariant lookup_tbf16_to_fp8e4m3[];
  */
 extern const CastVariant lookup_tbf16_to_fp8e5m2[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for bfloat16 to float16 conversions.
  *
@@ -399,17 +338,7 @@ extern const CastVariant lookup_tbf16_to_fp8e5m2[];
  * @li Index 1: tbf16_to_fp16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tbf16_to_fp16[];
-#else
-/**
- * @brief Dispatch table for bfloat16 to float16 conversions.
- *
- * Variants:
- * @li Index 0: tbf16_to_fp16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tbf16_to_fp16[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for bfloat16 to float conversions.
  *
@@ -418,17 +347,7 @@ extern const CastVariant lookup_tbf16_to_fp16[];
  * @li Index 1: tbf16_to_f32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tbf16_to_f32[];
-#else
-/**
- * @brief Dispatch table for bfloat16 to float conversions.
- *
- * Variants:
- * @li Index 0: tbf16_to_f32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tbf16_to_f32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for bfloat16 to double conversions.
  *
@@ -437,15 +356,6 @@ extern const CastVariant lookup_tbf16_to_f32[];
  * @li Index 1: tbf16_to_f64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tbf16_to_f64[];
-#else
-/**
- * @brief Dispatch table for bfloat16 to double conversions.
- *
- * Variants:
- * @li Index 0: tbf16_to_f64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tbf16_to_f64[];
-#endif
 
 /**
  * @brief Dispatch table for double to float4_e2m1fn_x2 conversions.
@@ -471,7 +381,6 @@ extern const CastVariant lookup_tf64_to_fp8e4m3[];
  */
 extern const CastVariant lookup_tf64_to_fp8e5m2[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for double to float16 conversions.
  *
@@ -480,38 +389,18 @@ extern const CastVariant lookup_tf64_to_fp8e5m2[];
  * @li Index 1: tf64_to_fp16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf64_to_fp16[];
-#else
-/**
- * @brief Dispatch table for double to float16 conversions.
- *
- * Variants:
- * @li Index 0: tf64_to_fp16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf64_to_fp16[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for double to float conversions.
  *
  * Variants:
  * @li Index 0: tf64_to_f32_avx512() — Requires: AVX512F
- * @li Index 1: tf64_to_f32_avx_avx2() — Requires: AVX/AVX2, AVX, AVX2
+ * @li Index 1: tf64_to_f32_avx_avx2() — Requires: AVX/AVX2
  * @li Index 2: tf64_to_f32_sse4_2() — Requires: SSE4.2
  * @li Index 3: tf64_to_f32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf64_to_f32[];
-#else
-/**
- * @brief Dispatch table for double to float conversions.
- *
- * Variants:
- * @li Index 0: tf64_to_f32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf64_to_f32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for double to bfloat16 conversions.
  *
@@ -520,15 +409,6 @@ extern const CastVariant lookup_tf64_to_f32[];
  * @li Index 1: tf64_to_bf16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf64_to_bf16[];
-#else
-/**
- * @brief Dispatch table for double to bfloat16 conversions.
- *
- * Variants:
- * @li Index 0: tf64_to_bf16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf64_to_bf16[];
-#endif
 
 /**
  * @brief Dispatch table for float to float8_e8m0fnu conversions.
@@ -642,7 +522,6 @@ extern const CastVariant lookup_tfp8e5m2_to_s32[];
  */
 extern const CastVariant lookup_tfp8e5m2_to_s64[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float16 to int8 conversions.
  *
@@ -651,15 +530,6 @@ extern const CastVariant lookup_tfp8e5m2_to_s64[];
  * @li Index 1: tfp16_to_s8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tfp16_to_s8[];
-#else
-/**
- * @brief Dispatch table for float16 to int8 conversions.
- *
- * Variants:
- * @li Index 0: tfp16_to_s8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tfp16_to_s8[];
-#endif
 
 /**
  * @brief Dispatch table for float16 to int16 conversions.
@@ -669,7 +539,6 @@ extern const CastVariant lookup_tfp16_to_s8[];
  */
 extern const CastVariant lookup_tfp16_to_s16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float16 to int32 conversions.
  *
@@ -678,17 +547,7 @@ extern const CastVariant lookup_tfp16_to_s16[];
  * @li Index 1: tfp16_to_s32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tfp16_to_s32[];
-#else
-/**
- * @brief Dispatch table for float16 to int32 conversions.
- *
- * Variants:
- * @li Index 0: tfp16_to_s32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tfp16_to_s32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float16 to int64 conversions.
  *
@@ -697,17 +556,7 @@ extern const CastVariant lookup_tfp16_to_s32[];
  * @li Index 1: tfp16_to_s64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tfp16_to_s64[];
-#else
-/**
- * @brief Dispatch table for float16 to int64 conversions.
- *
- * Variants:
- * @li Index 0: tfp16_to_s64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tfp16_to_s64[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float to int8 conversions.
  *
@@ -717,15 +566,6 @@ extern const CastVariant lookup_tfp16_to_s64[];
  * @li Index 2: tf32_to_s8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf32_to_s8[];
-#else
-/**
- * @brief Dispatch table for float to int8 conversions.
- *
- * Variants:
- * @li Index 0: tf32_to_s8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf32_to_s8[];
-#endif
 
 /**
  * @brief Dispatch table for float to int16 conversions.
@@ -735,7 +575,6 @@ extern const CastVariant lookup_tf32_to_s8[];
  */
 extern const CastVariant lookup_tf32_to_s16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float to int32 conversions.
  *
@@ -746,17 +585,7 @@ extern const CastVariant lookup_tf32_to_s16[];
  * @li Index 3: tf32_to_s32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf32_to_s32[];
-#else
-/**
- * @brief Dispatch table for float to int32 conversions.
- *
- * Variants:
- * @li Index 0: tf32_to_s32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf32_to_s32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float to int64 conversions.
  *
@@ -765,17 +594,7 @@ extern const CastVariant lookup_tf32_to_s32[];
  * @li Index 1: tf32_to_s64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf32_to_s64[];
-#else
-/**
- * @brief Dispatch table for float to int64 conversions.
- *
- * Variants:
- * @li Index 0: tf32_to_s64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf32_to_s64[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for bfloat16 to int8 conversions.
  *
@@ -784,15 +603,6 @@ extern const CastVariant lookup_tf32_to_s64[];
  * @li Index 1: tbf16_to_s8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tbf16_to_s8[];
-#else
-/**
- * @brief Dispatch table for bfloat16 to int8 conversions.
- *
- * Variants:
- * @li Index 0: tbf16_to_s8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tbf16_to_s8[];
-#endif
 
 /**
  * @brief Dispatch table for bfloat16 to int16 conversions.
@@ -802,7 +612,6 @@ extern const CastVariant lookup_tbf16_to_s8[];
  */
 extern const CastVariant lookup_tbf16_to_s16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for bfloat16 to int32 conversions.
  *
@@ -811,17 +620,7 @@ extern const CastVariant lookup_tbf16_to_s16[];
  * @li Index 1: tbf16_to_s32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tbf16_to_s32[];
-#else
-/**
- * @brief Dispatch table for bfloat16 to int32 conversions.
- *
- * Variants:
- * @li Index 0: tbf16_to_s32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tbf16_to_s32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for bfloat16 to int64 conversions.
  *
@@ -830,17 +629,7 @@ extern const CastVariant lookup_tbf16_to_s32[];
  * @li Index 1: tbf16_to_s64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tbf16_to_s64[];
-#else
-/**
- * @brief Dispatch table for bfloat16 to int64 conversions.
- *
- * Variants:
- * @li Index 0: tbf16_to_s64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tbf16_to_s64[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for double to int8 conversions.
  *
@@ -849,15 +638,6 @@ extern const CastVariant lookup_tbf16_to_s64[];
  * @li Index 1: tf64_to_s8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf64_to_s8[];
-#else
-/**
- * @brief Dispatch table for double to int8 conversions.
- *
- * Variants:
- * @li Index 0: tf64_to_s8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf64_to_s8[];
-#endif
 
 /**
  * @brief Dispatch table for double to int16 conversions.
@@ -867,28 +647,17 @@ extern const CastVariant lookup_tf64_to_s8[];
  */
 extern const CastVariant lookup_tf64_to_s16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for double to int32 conversions.
  *
  * Variants:
  * @li Index 0: tf64_to_s32_avx512() — Requires: AVX512F
- * @li Index 1: tf64_to_s32_avx_avx2() — Requires: AVX/AVX2, AVX, AVX2
+ * @li Index 1: tf64_to_s32_avx_avx2() — Requires: AVX/AVX2
  * @li Index 2: tf64_to_s32_sse4_2() — Requires: SSE4.2
  * @li Index 3: tf64_to_s32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf64_to_s32[];
-#else
-/**
- * @brief Dispatch table for double to int32 conversions.
- *
- * Variants:
- * @li Index 0: tf64_to_s32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf64_to_s32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for double to int64 conversions.
  *
@@ -897,15 +666,6 @@ extern const CastVariant lookup_tf64_to_s32[];
  * @li Index 1: tf64_to_s64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf64_to_s64[];
-#else
-/**
- * @brief Dispatch table for double to int64 conversions.
- *
- * Variants:
- * @li Index 0: tf64_to_s64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf64_to_s64[];
-#endif
 
 /**
  * @brief Dispatch table for float4_e2m1fn_x2 to uint8 conversions.
@@ -1003,7 +763,6 @@ extern const CastVariant lookup_tfp8e5m2_to_u32[];
  */
 extern const CastVariant lookup_tfp8e5m2_to_u64[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float16 to uint8 conversions.
  *
@@ -1012,15 +771,6 @@ extern const CastVariant lookup_tfp8e5m2_to_u64[];
  * @li Index 1: tfp16_to_u8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tfp16_to_u8[];
-#else
-/**
- * @brief Dispatch table for float16 to uint8 conversions.
- *
- * Variants:
- * @li Index 0: tfp16_to_u8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tfp16_to_u8[];
-#endif
 
 /**
  * @brief Dispatch table for float16 to uint16 conversions.
@@ -1030,7 +780,6 @@ extern const CastVariant lookup_tfp16_to_u8[];
  */
 extern const CastVariant lookup_tfp16_to_u16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float16 to uint32 conversions.
  *
@@ -1039,17 +788,7 @@ extern const CastVariant lookup_tfp16_to_u16[];
  * @li Index 1: tfp16_to_u32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tfp16_to_u32[];
-#else
-/**
- * @brief Dispatch table for float16 to uint32 conversions.
- *
- * Variants:
- * @li Index 0: tfp16_to_u32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tfp16_to_u32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float16 to uint64 conversions.
  *
@@ -1058,17 +797,7 @@ extern const CastVariant lookup_tfp16_to_u32[];
  * @li Index 1: tfp16_to_u64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tfp16_to_u64[];
-#else
-/**
- * @brief Dispatch table for float16 to uint64 conversions.
- *
- * Variants:
- * @li Index 0: tfp16_to_u64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tfp16_to_u64[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float to uint8 conversions.
  *
@@ -1078,15 +807,6 @@ extern const CastVariant lookup_tfp16_to_u64[];
  * @li Index 2: tf32_to_u8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf32_to_u8[];
-#else
-/**
- * @brief Dispatch table for float to uint8 conversions.
- *
- * Variants:
- * @li Index 0: tf32_to_u8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf32_to_u8[];
-#endif
 
 /**
  * @brief Dispatch table for float to uint16 conversions.
@@ -1096,7 +816,6 @@ extern const CastVariant lookup_tf32_to_u8[];
  */
 extern const CastVariant lookup_tf32_to_u16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float to uint32 conversions.
  *
@@ -1105,17 +824,7 @@ extern const CastVariant lookup_tf32_to_u16[];
  * @li Index 1: tf32_to_u32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf32_to_u32[];
-#else
-/**
- * @brief Dispatch table for float to uint32 conversions.
- *
- * Variants:
- * @li Index 0: tf32_to_u32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf32_to_u32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for float to uint64 conversions.
  *
@@ -1124,17 +833,7 @@ extern const CastVariant lookup_tf32_to_u32[];
  * @li Index 1: tf32_to_u64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf32_to_u64[];
-#else
-/**
- * @brief Dispatch table for float to uint64 conversions.
- *
- * Variants:
- * @li Index 0: tf32_to_u64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf32_to_u64[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for bfloat16 to uint8 conversions.
  *
@@ -1143,15 +842,6 @@ extern const CastVariant lookup_tf32_to_u64[];
  * @li Index 1: tbf16_to_u8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tbf16_to_u8[];
-#else
-/**
- * @brief Dispatch table for bfloat16 to uint8 conversions.
- *
- * Variants:
- * @li Index 0: tbf16_to_u8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tbf16_to_u8[];
-#endif
 
 /**
  * @brief Dispatch table for bfloat16 to uint16 conversions.
@@ -1161,7 +851,6 @@ extern const CastVariant lookup_tbf16_to_u8[];
  */
 extern const CastVariant lookup_tbf16_to_u16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for bfloat16 to uint32 conversions.
  *
@@ -1170,17 +859,7 @@ extern const CastVariant lookup_tbf16_to_u16[];
  * @li Index 1: tbf16_to_u32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tbf16_to_u32[];
-#else
-/**
- * @brief Dispatch table for bfloat16 to uint32 conversions.
- *
- * Variants:
- * @li Index 0: tbf16_to_u32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tbf16_to_u32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for bfloat16 to uint64 conversions.
  *
@@ -1189,17 +868,7 @@ extern const CastVariant lookup_tbf16_to_u32[];
  * @li Index 1: tbf16_to_u64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tbf16_to_u64[];
-#else
-/**
- * @brief Dispatch table for bfloat16 to uint64 conversions.
- *
- * Variants:
- * @li Index 0: tbf16_to_u64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tbf16_to_u64[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for double to uint8 conversions.
  *
@@ -1208,15 +877,6 @@ extern const CastVariant lookup_tbf16_to_u64[];
  * @li Index 1: tf64_to_u8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf64_to_u8[];
-#else
-/**
- * @brief Dispatch table for double to uint8 conversions.
- *
- * Variants:
- * @li Index 0: tf64_to_u8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf64_to_u8[];
-#endif
 
 /**
  * @brief Dispatch table for double to uint16 conversions.
@@ -1226,7 +886,6 @@ extern const CastVariant lookup_tf64_to_u8[];
  */
 extern const CastVariant lookup_tf64_to_u16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for double to uint32 conversions.
  *
@@ -1235,17 +894,7 @@ extern const CastVariant lookup_tf64_to_u16[];
  * @li Index 1: tf64_to_u32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf64_to_u32[];
-#else
-/**
- * @brief Dispatch table for double to uint32 conversions.
- *
- * Variants:
- * @li Index 0: tf64_to_u32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf64_to_u32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for double to uint64 conversions.
  *
@@ -1254,15 +903,6 @@ extern const CastVariant lookup_tf64_to_u32[];
  * @li Index 1: tf64_to_u64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tf64_to_u64[];
-#else
-/**
- * @brief Dispatch table for double to uint64 conversions.
- *
- * Variants:
- * @li Index 0: tf64_to_u64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tf64_to_u64[];
-#endif
 
 /**
  * @brief Dispatch table for int8 to float4_e2m1fn_x2 conversions.
@@ -1288,7 +928,6 @@ extern const CastVariant lookup_ts8_to_fp8e4m3[];
  */
 extern const CastVariant lookup_ts8_to_fp8e5m2[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int8 to float16 conversions.
  *
@@ -1297,17 +936,7 @@ extern const CastVariant lookup_ts8_to_fp8e5m2[];
  * @li Index 1: ts8_to_fp16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts8_to_fp16[];
-#else
-/**
- * @brief Dispatch table for int8 to float16 conversions.
- *
- * Variants:
- * @li Index 0: ts8_to_fp16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts8_to_fp16[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int8 to bfloat16 conversions.
  *
@@ -1316,17 +945,7 @@ extern const CastVariant lookup_ts8_to_fp16[];
  * @li Index 1: ts8_to_bf16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts8_to_bf16[];
-#else
-/**
- * @brief Dispatch table for int8 to bfloat16 conversions.
- *
- * Variants:
- * @li Index 0: ts8_to_bf16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts8_to_bf16[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int8 to float conversions.
  *
@@ -1336,17 +955,7 @@ extern const CastVariant lookup_ts8_to_bf16[];
  * @li Index 2: ts8_to_f32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts8_to_f32[];
-#else
-/**
- * @brief Dispatch table for int8 to float conversions.
- *
- * Variants:
- * @li Index 0: ts8_to_f32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts8_to_f32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int8 to double conversions.
  *
@@ -1355,15 +964,6 @@ extern const CastVariant lookup_ts8_to_f32[];
  * @li Index 1: ts8_to_f64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts8_to_f64[];
-#else
-/**
- * @brief Dispatch table for int8 to double conversions.
- *
- * Variants:
- * @li Index 0: ts8_to_f64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts8_to_f64[];
-#endif
 
 /**
  * @brief Dispatch table for int16 to float4_e2m1fn_x2 conversions.
@@ -1445,7 +1045,6 @@ extern const CastVariant lookup_ts32_to_fp8e4m3[];
  */
 extern const CastVariant lookup_ts32_to_fp8e5m2[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int32 to float16 conversions.
  *
@@ -1454,17 +1053,7 @@ extern const CastVariant lookup_ts32_to_fp8e5m2[];
  * @li Index 1: ts32_to_fp16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts32_to_fp16[];
-#else
-/**
- * @brief Dispatch table for int32 to float16 conversions.
- *
- * Variants:
- * @li Index 0: ts32_to_fp16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts32_to_fp16[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int32 to bfloat16 conversions.
  *
@@ -1473,57 +1062,28 @@ extern const CastVariant lookup_ts32_to_fp16[];
  * @li Index 1: ts32_to_bf16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts32_to_bf16[];
-#else
-/**
- * @brief Dispatch table for int32 to bfloat16 conversions.
- *
- * Variants:
- * @li Index 0: ts32_to_bf16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts32_to_bf16[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int32 to float conversions.
  *
  * Variants:
  * @li Index 0: ts32_to_f32_avx512() — Requires: AVX512F
- * @li Index 1: ts32_to_f32_avx_avx2() — Requires: AVX/AVX2, AVX, AVX2
+ * @li Index 1: ts32_to_f32_avx_avx2() — Requires: AVX/AVX2
  * @li Index 2: ts32_to_f32_sse4_2() — Requires: SSE4.2
  * @li Index 3: ts32_to_f32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts32_to_f32[];
-#else
-/**
- * @brief Dispatch table for int32 to float conversions.
- *
- * Variants:
- * @li Index 0: ts32_to_f32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts32_to_f32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int32 to double conversions.
  *
  * Variants:
  * @li Index 0: ts32_to_f64_avx512() — Requires: AVX512F
- * @li Index 1: ts32_to_f64_avx_avx2() — Requires: AVX/AVX2, AVX, AVX2
+ * @li Index 1: ts32_to_f64_avx_avx2() — Requires: AVX/AVX2
  * @li Index 2: ts32_to_f64_sse4_2() — Requires: SSE4.2
  * @li Index 3: ts32_to_f64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts32_to_f64[];
-#else
-/**
- * @brief Dispatch table for int32 to double conversions.
- *
- * Variants:
- * @li Index 0: ts32_to_f64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts32_to_f64[];
-#endif
 
 /**
  * @brief Dispatch table for int64 to float4_e2m1fn_x2 conversions.
@@ -1549,7 +1109,6 @@ extern const CastVariant lookup_ts64_to_fp8e4m3[];
  */
 extern const CastVariant lookup_ts64_to_fp8e5m2[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int64 to float16 conversions.
  *
@@ -1558,17 +1117,7 @@ extern const CastVariant lookup_ts64_to_fp8e5m2[];
  * @li Index 1: ts64_to_fp16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts64_to_fp16[];
-#else
-/**
- * @brief Dispatch table for int64 to float16 conversions.
- *
- * Variants:
- * @li Index 0: ts64_to_fp16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts64_to_fp16[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int64 to bfloat16 conversions.
  *
@@ -1577,17 +1126,7 @@ extern const CastVariant lookup_ts64_to_fp16[];
  * @li Index 1: ts64_to_bf16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts64_to_bf16[];
-#else
-/**
- * @brief Dispatch table for int64 to bfloat16 conversions.
- *
- * Variants:
- * @li Index 0: ts64_to_bf16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts64_to_bf16[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int64 to float conversions.
  *
@@ -1596,17 +1135,7 @@ extern const CastVariant lookup_ts64_to_bf16[];
  * @li Index 1: ts64_to_f32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts64_to_f32[];
-#else
-/**
- * @brief Dispatch table for int64 to float conversions.
- *
- * Variants:
- * @li Index 0: ts64_to_f32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts64_to_f32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int64 to double conversions.
  *
@@ -1615,15 +1144,6 @@ extern const CastVariant lookup_ts64_to_f32[];
  * @li Index 1: ts64_to_f64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts64_to_f64[];
-#else
-/**
- * @brief Dispatch table for int64 to double conversions.
- *
- * Variants:
- * @li Index 0: ts64_to_f64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts64_to_f64[];
-#endif
 
 /**
  * @brief Dispatch table for int8 to int16 conversions.
@@ -1633,7 +1153,6 @@ extern const CastVariant lookup_ts64_to_f64[];
  */
 extern const CastVariant lookup_ts8_to_s16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int8 to int32 conversions.
  *
@@ -1644,17 +1163,7 @@ extern const CastVariant lookup_ts8_to_s16[];
  * @li Index 3: ts8_to_s32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts8_to_s32[];
-#else
-/**
- * @brief Dispatch table for int8 to int32 conversions.
- *
- * Variants:
- * @li Index 0: ts8_to_s32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts8_to_s32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int8 to int64 conversions.
  *
@@ -1665,15 +1174,6 @@ extern const CastVariant lookup_ts8_to_s32[];
  * @li Index 3: ts8_to_s64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts8_to_s64[];
-#else
-/**
- * @brief Dispatch table for int8 to int64 conversions.
- *
- * Variants:
- * @li Index 0: ts8_to_s64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts8_to_s64[];
-#endif
 
 /**
  * @brief Dispatch table for int16 to int8 conversions.
@@ -1699,7 +1199,6 @@ extern const CastVariant lookup_ts16_to_s32[];
  */
 extern const CastVariant lookup_ts16_to_s64[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int32 to int8 conversions.
  *
@@ -1708,15 +1207,6 @@ extern const CastVariant lookup_ts16_to_s64[];
  * @li Index 1: ts32_to_s8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts32_to_s8[];
-#else
-/**
- * @brief Dispatch table for int32 to int8 conversions.
- *
- * Variants:
- * @li Index 0: ts32_to_s8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts32_to_s8[];
-#endif
 
 /**
  * @brief Dispatch table for int32 to int16 conversions.
@@ -1726,7 +1216,6 @@ extern const CastVariant lookup_ts32_to_s8[];
  */
 extern const CastVariant lookup_ts32_to_s16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int32 to int64 conversions.
  *
@@ -1737,17 +1226,7 @@ extern const CastVariant lookup_ts32_to_s16[];
  * @li Index 3: ts32_to_s64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts32_to_s64[];
-#else
-/**
- * @brief Dispatch table for int32 to int64 conversions.
- *
- * Variants:
- * @li Index 0: ts32_to_s64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts32_to_s64[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int64 to int8 conversions.
  *
@@ -1756,15 +1235,6 @@ extern const CastVariant lookup_ts32_to_s64[];
  * @li Index 1: ts64_to_s8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts64_to_s8[];
-#else
-/**
- * @brief Dispatch table for int64 to int8 conversions.
- *
- * Variants:
- * @li Index 0: ts64_to_s8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts64_to_s8[];
-#endif
 
 /**
  * @brief Dispatch table for int64 to int16 conversions.
@@ -1774,7 +1244,6 @@ extern const CastVariant lookup_ts64_to_s8[];
  */
 extern const CastVariant lookup_ts64_to_s16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int64 to int32 conversions.
  *
@@ -1783,36 +1252,17 @@ extern const CastVariant lookup_ts64_to_s16[];
  * @li Index 1: ts64_to_s32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts64_to_s32[];
-#else
-/**
- * @brief Dispatch table for int64 to int32 conversions.
- *
- * Variants:
- * @li Index 0: ts64_to_s32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts64_to_s32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int8 to uint8 conversions.
  *
  * Variants:
  * @li Index 0: ts8_to_u8_avx512() — Requires: AVX512F
- * @li Index 1: ts8_to_u8_avx_avx2() — Requires: AVX/AVX2, AVX, AVX2
+ * @li Index 1: ts8_to_u8_avx_avx2() — Requires: AVX/AVX2
  * @li Index 2: ts8_to_u8_sse4_2() — Requires: SSE4.2
  * @li Index 3: ts8_to_u8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts8_to_u8[];
-#else
-/**
- * @brief Dispatch table for int8 to uint8 conversions.
- *
- * Variants:
- * @li Index 0: ts8_to_u8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts8_to_u8[];
-#endif
 
 /**
  * @brief Dispatch table for int8 to uint16 conversions.
@@ -1822,7 +1272,6 @@ extern const CastVariant lookup_ts8_to_u8[];
  */
 extern const CastVariant lookup_ts8_to_u16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int8 to uint32 conversions.
  *
@@ -1833,17 +1282,7 @@ extern const CastVariant lookup_ts8_to_u16[];
  * @li Index 3: ts8_to_u32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts8_to_u32[];
-#else
-/**
- * @brief Dispatch table for int8 to uint32 conversions.
- *
- * Variants:
- * @li Index 0: ts8_to_u32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts8_to_u32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int8 to uint64 conversions.
  *
@@ -1852,15 +1291,6 @@ extern const CastVariant lookup_ts8_to_u32[];
  * @li Index 1: ts8_to_u64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts8_to_u64[];
-#else
-/**
- * @brief Dispatch table for int8 to uint64 conversions.
- *
- * Variants:
- * @li Index 0: ts8_to_u64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts8_to_u64[];
-#endif
 
 /**
  * @brief Dispatch table for int16 to uint8 conversions.
@@ -1894,7 +1324,6 @@ extern const CastVariant lookup_ts16_to_u32[];
  */
 extern const CastVariant lookup_ts16_to_u64[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int32 to uint8 conversions.
  *
@@ -1905,15 +1334,6 @@ extern const CastVariant lookup_ts16_to_u64[];
  * @li Index 3: ts32_to_u8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts32_to_u8[];
-#else
-/**
- * @brief Dispatch table for int32 to uint8 conversions.
- *
- * Variants:
- * @li Index 0: ts32_to_u8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts32_to_u8[];
-#endif
 
 /**
  * @brief Dispatch table for int32 to uint16 conversions.
@@ -1923,28 +1343,17 @@ extern const CastVariant lookup_ts32_to_u8[];
  */
 extern const CastVariant lookup_ts32_to_u16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int32 to uint32 conversions.
  *
  * Variants:
  * @li Index 0: ts32_to_u32_avx512() — Requires: AVX512F
- * @li Index 1: ts32_to_u32_avx_avx2() — Requires: AVX/AVX2, AVX, AVX2
+ * @li Index 1: ts32_to_u32_avx_avx2() — Requires: AVX/AVX2
  * @li Index 2: ts32_to_u32_sse4_2() — Requires: SSE4.2
  * @li Index 3: ts32_to_u32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts32_to_u32[];
-#else
-/**
- * @brief Dispatch table for int32 to uint32 conversions.
- *
- * Variants:
- * @li Index 0: ts32_to_u32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts32_to_u32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int32 to uint64 conversions.
  *
@@ -1955,17 +1364,7 @@ extern const CastVariant lookup_ts32_to_u32[];
  * @li Index 3: ts32_to_u64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts32_to_u64[];
-#else
-/**
- * @brief Dispatch table for int32 to uint64 conversions.
- *
- * Variants:
- * @li Index 0: ts32_to_u64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts32_to_u64[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int64 to uint8 conversions.
  *
@@ -1974,15 +1373,6 @@ extern const CastVariant lookup_ts32_to_u64[];
  * @li Index 1: ts64_to_u8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts64_to_u8[];
-#else
-/**
- * @brief Dispatch table for int64 to uint8 conversions.
- *
- * Variants:
- * @li Index 0: ts64_to_u8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts64_to_u8[];
-#endif
 
 /**
  * @brief Dispatch table for int64 to uint16 conversions.
@@ -1992,7 +1382,6 @@ extern const CastVariant lookup_ts64_to_u8[];
  */
 extern const CastVariant lookup_ts64_to_u16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int64 to uint32 conversions.
  *
@@ -2001,36 +1390,17 @@ extern const CastVariant lookup_ts64_to_u16[];
  * @li Index 1: ts64_to_u32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts64_to_u32[];
-#else
-/**
- * @brief Dispatch table for int64 to uint32 conversions.
- *
- * Variants:
- * @li Index 0: ts64_to_u32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts64_to_u32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for int64 to uint64 conversions.
  *
  * Variants:
  * @li Index 0: ts64_to_u64_avx512() — Requires: AVX512F
- * @li Index 1: ts64_to_u64_avx_avx2() — Requires: AVX/AVX2, AVX, AVX2
+ * @li Index 1: ts64_to_u64_avx_avx2() — Requires: AVX/AVX2
  * @li Index 2: ts64_to_u64_sse4_2() — Requires: SSE4.2
  * @li Index 3: ts64_to_u64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_ts64_to_u64[];
-#else
-/**
- * @brief Dispatch table for int64 to uint64 conversions.
- *
- * Variants:
- * @li Index 0: ts64_to_u64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_ts64_to_u64[];
-#endif
 
 /**
  * @brief Dispatch table for uint8 to float4_e2m1fn_x2 conversions.
@@ -2056,7 +1426,6 @@ extern const CastVariant lookup_tu8_to_fp8e4m3[];
  */
 extern const CastVariant lookup_tu8_to_fp8e5m2[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint8 to float16 conversions.
  *
@@ -2065,17 +1434,7 @@ extern const CastVariant lookup_tu8_to_fp8e5m2[];
  * @li Index 1: tu8_to_fp16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu8_to_fp16[];
-#else
-/**
- * @brief Dispatch table for uint8 to float16 conversions.
- *
- * Variants:
- * @li Index 0: tu8_to_fp16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu8_to_fp16[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint8 to bfloat16 conversions.
  *
@@ -2084,17 +1443,7 @@ extern const CastVariant lookup_tu8_to_fp16[];
  * @li Index 1: tu8_to_bf16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu8_to_bf16[];
-#else
-/**
- * @brief Dispatch table for uint8 to bfloat16 conversions.
- *
- * Variants:
- * @li Index 0: tu8_to_bf16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu8_to_bf16[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint8 to float conversions.
  *
@@ -2104,17 +1453,7 @@ extern const CastVariant lookup_tu8_to_bf16[];
  * @li Index 2: tu8_to_f32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu8_to_f32[];
-#else
-/**
- * @brief Dispatch table for uint8 to float conversions.
- *
- * Variants:
- * @li Index 0: tu8_to_f32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu8_to_f32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint8 to double conversions.
  *
@@ -2123,15 +1462,6 @@ extern const CastVariant lookup_tu8_to_f32[];
  * @li Index 1: tu8_to_f64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu8_to_f64[];
-#else
-/**
- * @brief Dispatch table for uint8 to double conversions.
- *
- * Variants:
- * @li Index 0: tu8_to_f64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu8_to_f64[];
-#endif
 
 /**
  * @brief Dispatch table for uint16 to float4_e2m1fn_x2 conversions.
@@ -2213,7 +1543,6 @@ extern const CastVariant lookup_tu32_to_fp8e4m3[];
  */
 extern const CastVariant lookup_tu32_to_fp8e5m2[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint32 to float16 conversions.
  *
@@ -2222,17 +1551,7 @@ extern const CastVariant lookup_tu32_to_fp8e5m2[];
  * @li Index 1: tu32_to_fp16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu32_to_fp16[];
-#else
-/**
- * @brief Dispatch table for uint32 to float16 conversions.
- *
- * Variants:
- * @li Index 0: tu32_to_fp16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu32_to_fp16[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint32 to bfloat16 conversions.
  *
@@ -2241,17 +1560,7 @@ extern const CastVariant lookup_tu32_to_fp16[];
  * @li Index 1: tu32_to_bf16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu32_to_bf16[];
-#else
-/**
- * @brief Dispatch table for uint32 to bfloat16 conversions.
- *
- * Variants:
- * @li Index 0: tu32_to_bf16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu32_to_bf16[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint32 to float conversions.
  *
@@ -2260,17 +1569,7 @@ extern const CastVariant lookup_tu32_to_bf16[];
  * @li Index 1: tu32_to_f32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu32_to_f32[];
-#else
-/**
- * @brief Dispatch table for uint32 to float conversions.
- *
- * Variants:
- * @li Index 0: tu32_to_f32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu32_to_f32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint32 to double conversions.
  *
@@ -2279,15 +1578,6 @@ extern const CastVariant lookup_tu32_to_f32[];
  * @li Index 1: tu32_to_f64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu32_to_f64[];
-#else
-/**
- * @brief Dispatch table for uint32 to double conversions.
- *
- * Variants:
- * @li Index 0: tu32_to_f64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu32_to_f64[];
-#endif
 
 /**
  * @brief Dispatch table for uint64 to float4_e2m1fn_x2 conversions.
@@ -2313,7 +1603,6 @@ extern const CastVariant lookup_tu64_to_fp8e4m3[];
  */
 extern const CastVariant lookup_tu64_to_fp8e5m2[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint64 to float16 conversions.
  *
@@ -2322,17 +1611,7 @@ extern const CastVariant lookup_tu64_to_fp8e5m2[];
  * @li Index 1: tu64_to_fp16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu64_to_fp16[];
-#else
-/**
- * @brief Dispatch table for uint64 to float16 conversions.
- *
- * Variants:
- * @li Index 0: tu64_to_fp16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu64_to_fp16[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint64 to bfloat16 conversions.
  *
@@ -2341,17 +1620,7 @@ extern const CastVariant lookup_tu64_to_fp16[];
  * @li Index 1: tu64_to_bf16_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu64_to_bf16[];
-#else
-/**
- * @brief Dispatch table for uint64 to bfloat16 conversions.
- *
- * Variants:
- * @li Index 0: tu64_to_bf16_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu64_to_bf16[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint64 to float conversions.
  *
@@ -2360,17 +1629,7 @@ extern const CastVariant lookup_tu64_to_bf16[];
  * @li Index 1: tu64_to_f32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu64_to_f32[];
-#else
-/**
- * @brief Dispatch table for uint64 to float conversions.
- *
- * Variants:
- * @li Index 0: tu64_to_f32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu64_to_f32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint64 to double conversions.
  *
@@ -2379,17 +1638,7 @@ extern const CastVariant lookup_tu64_to_f32[];
  * @li Index 1: tu64_to_f64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu64_to_f64[];
-#else
-/**
- * @brief Dispatch table for uint64 to double conversions.
- *
- * Variants:
- * @li Index 0: tu64_to_f64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu64_to_f64[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint8 to int8 conversions.
  *
@@ -2400,15 +1649,6 @@ extern const CastVariant lookup_tu64_to_f64[];
  * @li Index 3: tu8_to_s8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu8_to_s8[];
-#else
-/**
- * @brief Dispatch table for uint8 to int8 conversions.
- *
- * Variants:
- * @li Index 0: tu8_to_s8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu8_to_s8[];
-#endif
 
 /**
  * @brief Dispatch table for uint8 to int16 conversions.
@@ -2418,7 +1658,6 @@ extern const CastVariant lookup_tu8_to_s8[];
  */
 extern const CastVariant lookup_tu8_to_s16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint8 to int32 conversions.
  *
@@ -2429,17 +1668,7 @@ extern const CastVariant lookup_tu8_to_s16[];
  * @li Index 3: tu8_to_s32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu8_to_s32[];
-#else
-/**
- * @brief Dispatch table for uint8 to int32 conversions.
- *
- * Variants:
- * @li Index 0: tu8_to_s32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu8_to_s32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint8 to int64 conversions.
  *
@@ -2450,15 +1679,6 @@ extern const CastVariant lookup_tu8_to_s32[];
  * @li Index 3: tu8_to_s64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu8_to_s64[];
-#else
-/**
- * @brief Dispatch table for uint8 to int64 conversions.
- *
- * Variants:
- * @li Index 0: tu8_to_s64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu8_to_s64[];
-#endif
 
 /**
  * @brief Dispatch table for uint16 to int8 conversions.
@@ -2492,7 +1712,6 @@ extern const CastVariant lookup_tu16_to_s32[];
  */
 extern const CastVariant lookup_tu16_to_s64[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint32 to int8 conversions.
  *
@@ -2501,15 +1720,6 @@ extern const CastVariant lookup_tu16_to_s64[];
  * @li Index 1: tu32_to_s8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu32_to_s8[];
-#else
-/**
- * @brief Dispatch table for uint32 to int8 conversions.
- *
- * Variants:
- * @li Index 0: tu32_to_s8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu32_to_s8[];
-#endif
 
 /**
  * @brief Dispatch table for uint32 to int16 conversions.
@@ -2519,28 +1729,17 @@ extern const CastVariant lookup_tu32_to_s8[];
  */
 extern const CastVariant lookup_tu32_to_s16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint32 to int32 conversions.
  *
  * Variants:
  * @li Index 0: tu32_to_s32_avx512() — Requires: AVX512F
- * @li Index 1: tu32_to_s32_avx_avx2() — Requires: AVX/AVX2, AVX, AVX2
+ * @li Index 1: tu32_to_s32_avx_avx2() — Requires: AVX/AVX2
  * @li Index 2: tu32_to_s32_sse4_2() — Requires: SSE4.2
  * @li Index 3: tu32_to_s32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu32_to_s32[];
-#else
-/**
- * @brief Dispatch table for uint32 to int32 conversions.
- *
- * Variants:
- * @li Index 0: tu32_to_s32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu32_to_s32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint32 to int64 conversions.
  *
@@ -2551,17 +1750,7 @@ extern const CastVariant lookup_tu32_to_s32[];
  * @li Index 3: tu32_to_s64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu32_to_s64[];
-#else
-/**
- * @brief Dispatch table for uint32 to int64 conversions.
- *
- * Variants:
- * @li Index 0: tu32_to_s64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu32_to_s64[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint64 to int8 conversions.
  *
@@ -2570,15 +1759,6 @@ extern const CastVariant lookup_tu32_to_s64[];
  * @li Index 1: tu64_to_s8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu64_to_s8[];
-#else
-/**
- * @brief Dispatch table for uint64 to int8 conversions.
- *
- * Variants:
- * @li Index 0: tu64_to_s8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu64_to_s8[];
-#endif
 
 /**
  * @brief Dispatch table for uint64 to int16 conversions.
@@ -2588,7 +1768,6 @@ extern const CastVariant lookup_tu64_to_s8[];
  */
 extern const CastVariant lookup_tu64_to_s16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint64 to int32 conversions.
  *
@@ -2597,36 +1776,17 @@ extern const CastVariant lookup_tu64_to_s16[];
  * @li Index 1: tu64_to_s32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu64_to_s32[];
-#else
-/**
- * @brief Dispatch table for uint64 to int32 conversions.
- *
- * Variants:
- * @li Index 0: tu64_to_s32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu64_to_s32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint64 to int64 conversions.
  *
  * Variants:
  * @li Index 0: tu64_to_s64_avx512() — Requires: AVX512F
- * @li Index 1: tu64_to_s64_avx_avx2() — Requires: AVX/AVX2, AVX, AVX2
+ * @li Index 1: tu64_to_s64_avx_avx2() — Requires: AVX/AVX2
  * @li Index 2: tu64_to_s64_sse4_2() — Requires: SSE4.2
  * @li Index 3: tu64_to_s64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu64_to_s64[];
-#else
-/**
- * @brief Dispatch table for uint64 to int64 conversions.
- *
- * Variants:
- * @li Index 0: tu64_to_s64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu64_to_s64[];
-#endif
 
 /**
  * @brief Dispatch table for uint8 to uint16 conversions.
@@ -2636,7 +1796,6 @@ extern const CastVariant lookup_tu64_to_s64[];
  */
 extern const CastVariant lookup_tu8_to_u16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint8 to uint32 conversions.
  *
@@ -2646,17 +1805,7 @@ extern const CastVariant lookup_tu8_to_u16[];
  * @li Index 2: tu8_to_u32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu8_to_u32[];
-#else
-/**
- * @brief Dispatch table for uint8 to uint32 conversions.
- *
- * Variants:
- * @li Index 0: tu8_to_u32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu8_to_u32[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint8 to uint64 conversions.
  *
@@ -2667,15 +1816,6 @@ extern const CastVariant lookup_tu8_to_u32[];
  * @li Index 3: tu8_to_u64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu8_to_u64[];
-#else
-/**
- * @brief Dispatch table for uint8 to uint64 conversions.
- *
- * Variants:
- * @li Index 0: tu8_to_u64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu8_to_u64[];
-#endif
 
 /**
  * @brief Dispatch table for uint16 to uint8 conversions.
@@ -2701,7 +1841,6 @@ extern const CastVariant lookup_tu16_to_u32[];
  */
 extern const CastVariant lookup_tu16_to_u64[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint32 to uint8 conversions.
  *
@@ -2710,15 +1849,6 @@ extern const CastVariant lookup_tu16_to_u64[];
  * @li Index 1: tu32_to_u8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu32_to_u8[];
-#else
-/**
- * @brief Dispatch table for uint32 to uint8 conversions.
- *
- * Variants:
- * @li Index 0: tu32_to_u8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu32_to_u8[];
-#endif
 
 /**
  * @brief Dispatch table for uint32 to uint16 conversions.
@@ -2728,7 +1858,6 @@ extern const CastVariant lookup_tu32_to_u8[];
  */
 extern const CastVariant lookup_tu32_to_u16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint32 to uint64 conversions.
  *
@@ -2739,17 +1868,7 @@ extern const CastVariant lookup_tu32_to_u16[];
  * @li Index 3: tu32_to_u64_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu32_to_u64[];
-#else
-/**
- * @brief Dispatch table for uint32 to uint64 conversions.
- *
- * Variants:
- * @li Index 0: tu32_to_u64_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu32_to_u64[];
-#endif
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint64 to uint8 conversions.
  *
@@ -2758,15 +1877,6 @@ extern const CastVariant lookup_tu32_to_u64[];
  * @li Index 1: tu64_to_u8_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu64_to_u8[];
-#else
-/**
- * @brief Dispatch table for uint64 to uint8 conversions.
- *
- * Variants:
- * @li Index 0: tu64_to_u8_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu64_to_u8[];
-#endif
 
 /**
  * @brief Dispatch table for uint64 to uint16 conversions.
@@ -2776,7 +1886,6 @@ extern const CastVariant lookup_tu64_to_u8[];
  */
 extern const CastVariant lookup_tu64_to_u16[];
 
-#ifdef _GNUC_CLANG_
 /**
  * @brief Dispatch table for uint64 to uint32 conversions.
  *
@@ -2785,15 +1894,6 @@ extern const CastVariant lookup_tu64_to_u16[];
  * @li Index 1: tu64_to_u32_scalar() — Portable fallback
  */
 extern const CastVariant lookup_tu64_to_u32[];
-#else
-/**
- * @brief Dispatch table for uint64 to uint32 conversions.
- *
- * Variants:
- * @li Index 0: tu64_to_u32_scalar() — Portable fallback
- */
-extern const CastVariant lookup_tu64_to_u32[];
-#endif
 
 #ifdef __cplusplus
 }

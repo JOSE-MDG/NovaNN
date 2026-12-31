@@ -5,9 +5,7 @@ rule through a Jinja2 template, and writes the combined C output and
 header files to the appropriate locations in the source tree.
 """
 
-import json
 from pathlib import Path
-from typing import Any
 
 from jinja2 import Environment
 
@@ -48,13 +46,6 @@ _TEMPLATE1 = (Path("dtype_casting") / "DTypeCasting.h.jinja").as_posix()
 _jinja_env = Environment(loader=DEFAULT_LOADER, keep_trailing_newline=True)
 _jinja_env.filters["split"] = lambda s, sep=None: s.split(sep)
 
-# Rules
-if not _RULES_PATH.exists():
-    raise FileNotFoundError(f"rules file not found: {_RULES_PATH}")
-
-with open(_RULES_PATH) as _f:
-    _rules: dict[Any, Any] = json.load(_f)
-
 # EngineSpec
 _env_specs: list[EnvSpec] = [
     EnvSpec(id=0, env=_jinja_env, name="env_0"),
@@ -66,13 +57,13 @@ _renders: list[list[Renders]] = [
             template_name=_TEMPLATE0,
             render_path=_TARGET_PATH0,
             formatter=ClangFormatter(target=_TARGET_PATH0),
-            data=_rules,
+            rules_path=_RULES_PATH,
         ),
         Renders(
             template_name=_TEMPLATE1,
             render_path=_TARGET_PATH1,
             formatter=ClangFormatter(target=_TARGET_PATH1),
-            data=_rules,
+            rules_path=_RULES_PATH,
         ),
     ]
 ]

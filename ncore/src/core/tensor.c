@@ -36,7 +36,9 @@
 #include <ncore/headeronly/macros.h>
 #include <ncore/headeronly/tensor_utils.h>
 #include <ncore/native/cpu/layout/contiguous.h>
-#include <ncore/native/kernels/contiguous.h>
+#include <ncore/native/cpu/layout/fill.h>
+#include <ncore/native/kernels/layout/contiguous.h>
+#include <ncore/native/kernels/layout/fill.h>
 #include <ncore/tensor.h>
 
 /**
@@ -64,9 +66,9 @@
  * @param[out] status        Receives the operation result.
  *
  * @return Initialized @c Tensor with valid backing storage, or a
- *         META tensor with nullptr storage.
- *
- * @pre  @c product(shape[0..ndims]) must be > 0 for non-META.
+ *         META tensor with nullptr storage. A shape with a zero
+ *         dimension yields an empty tensor: size 0 over a reserved
+ *         backing buffer that no element ever touches.
  *
  * @see create_scalar_tensor()  Scalar (0-D) variant.
  * @see create_tensor_like()    Clone metadata from an existing tensor.
@@ -101,10 +103,13 @@ Tensor create_tensor(const shape_t shape, DType_ dtype, Device_ device,
   tensor.grad_fn_ = nullptr;
   tensor.scale_ = 1.0F;
   tensor.zero_point_ = 0;
-  tensor.version_ = 0;
   tensor.is_pinned_ = pin_memory;
   compute_tensor_size_(&tensor, storage_shape);
   compute_tensor_strides_(&tensor, ndims, storage_shape, tensor.item_size);
+  tensor.version = version_handle_create(status);
+  if (status->err != novaSuccess) {
+    goto fail;
+  }
   if (device_tag_equal(device, kDeviceMeta)) {
     tensor.storage = nullptr;
     tensor.data.data = nullptr;
@@ -125,7 +130,7 @@ Tensor create_tensor(const shape_t shape, DType_ dtype, Device_ device,
                            nullptr, &tensor, true);
 
   if (status->err != novaSuccess) {
-    goto fail;
+    goto fail_collect;
   }
   if (requires_grad) {
     tensor.grad = create_unallocated_grad_tensor(shape, dtype, device,
@@ -192,8 +197,11 @@ Tensor create_scalar_tensor(DType_ dtype, Device_ device, bool requires_grad,
   tensor.grad_fn_ = nullptr;
   tensor.scale_ = 1.0F;
   tensor.zero_point_ = 0;
-  tensor.version_ = 0;
   tensor.is_pinned_ = pin_memory;
+  tensor.version = version_handle_create(status);
+  if (status->err != novaSuccess) {
+    goto fail;
+  }
 
   if (device_tag_equal(device, kDeviceMeta)) {
     tensor.storage = nullptr;
@@ -215,7 +223,7 @@ Tensor create_scalar_tensor(DType_ dtype, Device_ device, bool requires_grad,
                            nullptr, &tensor, true);
 
   if (status->err != novaSuccess) {
-    goto fail;
+    goto fail_collect;
   }
 
   if (requires_grad) {
@@ -286,12 +294,12 @@ Tensor create_tensor_like(const Tensor *ten, novaStatus_t *status) {
  * @brief Create a view of an existing tensor with a new shape.
  *
  * @details
- * Shallow-copies @p src, bumps the storage reference count via
- * @c retain(), then rewrites shape and strides for @p new_shape.
- * The view shares the source's storage, no data is copied and the
- * source must outlive the view.  If the source carries a gradient,
- * an unallocated gradient tensor is created for the view; on failure
- * the view's storage is collected and the tensor zeroed.
+ * Shallow-copies @p src, retains the shared version handle, bumps the
+ * storage reference count via @c retain(), then rewrites shape and strides
+ * for @p new_shape. The view shares the source's storage and mutation
+ * counter, no data is copied and the source must outlive the view. If the
+ * source carries a gradient, an unallocated gradient tensor is created for
+ * the view; on failure the view's resources are collected and zeroed.
  *
  * A META source has no buffer, so there is nothing to retain: the view
  * shares the source's layout only.  Any other tensor without storage is
@@ -317,20 +325,34 @@ Tensor create_tensor_like(const Tensor *ten, novaStatus_t *status) {
 Tensor create_view(const Tensor *restrict src, const shape_t new_shape,
                    size_t new_ndims, novaStatus_t *status) {
 
+  if (!is_contiguous(src)) {
+    status->err = novaInvalidMemoryLayout;
+    status->message =
+        "Source tensor is not contiguous, please call contiguous() first.\n";
+    goto fail;
+  }
+
   Tensor dst = *src;
 
-  if (dst.storage == nullptr) {
+  if (dst.storage == nullptr && src->device.tag != DeviceMeta) {
     // A META tensor carries metadata only, so the view shares the
-    // source's layout and there is no reference to retain.
-    if (!device_tag_equal(src->device, kDeviceMeta)) {
-      status->err = novaInvalidTensor;
-      status->message = "A view shares the source's storage.\n"
-                        "Only a META tensor may have no storage.\n";
-      goto fail;
-    }
-  } else {
-    novaStatus_t retain_status = retain(&dst.storage->handle);
+    // source's layout and there is no storage reference to retain.
+    status->err = novaInvalidTensor;
+    status->message = "A view shares the source's storage.\n"
+                      "Only a META tensor may have no storage.\n";
+    goto fail;
+  }
+
+  const novaStatus_t version_status = version_handle_retain(&dst.version);
+  if (version_status.err != novaSuccess) {
+    *status = version_status;
+    goto fail;
+  }
+
+  if (dst.storage != nullptr) {
+    const novaStatus_t retain_status = retain(&dst.storage->handle);
     if (retain_status.err != novaSuccess) {
+      version_handle_release(&dst.version);
       *status = retain_status;
       goto fail;
     }
@@ -387,7 +409,7 @@ fail:
  *
  * @see create_view()  Views may break contiguity.
  */
-bool is_contiguous(const Tensor *restrict ten) {
+bool is_contiguous(const Tensor *ten) {
   if (is_scalar(ten)) {
     return true;
   }
@@ -461,6 +483,48 @@ fail:
   (void)collect(&dst);
   memset(&dst, 0, sizeof(Tensor));
   return dst;
+}
+
+/**
+ * @brief Write one value into every storage unit of a tensor.
+ *
+ * @details
+ * Treats META as a success no-op that still advances its version
+ * counter, and dispatches by placement: GPU-resident tensors take
+ * @ref launchFillKernel(), host tensors take @ref fill_cpu_impl().
+ * The version counter advances once on every successful fill.
+ *
+ * @param[in,out] ten    Tensor to fill.
+ * @param[in]     value  Value to write, read as @c ten->item_size bytes.
+ *
+ * @return @ref novaSuccess on success, @ref novaInvalidMemoryLayout for
+ *         overlapping strides, @ref novaInvalidTensor when
+ *         @p ten is not allocated on host or device, or the backend
+ *         status.
+ */
+novaStatus_t fill(Tensor *ten, data_ptr value) {
+  if (is_meta(ten)) {
+    version_handle_bump(&ten->version);
+    return (novaStatus_t){
+        .err = novaSuccess,
+        .message = nova_get_error_msg(novaSuccess, nullptr),
+    };
+  }
+  if (in_device(ten)) {
+    return launchFillKernel(ten, value);
+  }
+  if (in_host(ten)) {
+    const FillParams params = {
+        .ten = ten,
+        .value = value,
+    };
+    return fill_cpu_impl(&params);
+  }
+  return (novaStatus_t){
+      .err = novaInvalidTensor,
+      .message = "Fill needs an allocated host or device "
+                 "tensor.\n",
+  };
 }
 
 /**
@@ -554,7 +618,7 @@ Tensor transpose(const Tensor *ten, novaStatus_t *st, int dim0, int dim1) {
   dst.strides[d1] = ten->strides[d0];
 
   /**
-  * @brief Autograd configuration (empty yet)
+  * @brief Autograd configuration.
   * ...
   */
 
@@ -661,7 +725,7 @@ Tensor permute(const Tensor *ten, novaStatus_t *st,
   }
 
   /**
-  * @brief Autograd configuration (empty yet)
+  * @brief Autograd configuration.
   * ...
   */
 
@@ -698,13 +762,16 @@ fail:
  */
 novaStatus_t move_tensor(Tensor *restrict dst, Tensor *restrict src) {
   if (dst == nullptr || src == nullptr) {
-    return (novaStatus_t){.err = novaInvalidPointer,
-                          .message =
-                              nova_get_error_msg(novaInvalidPointer, nullptr)};
+    return (novaStatus_t){
+        .err = novaInvalidPointer,
+        .message = nova_get_error_msg(novaInvalidPointer, nullptr),
+    };
   }
   if (dst == src) {
-    return (novaStatus_t){.err = novaSuccess,
-                          .message = nova_get_error_msg(novaSuccess, nullptr)};
+    return (novaStatus_t){
+        .err = novaSuccess,
+        .message = nova_get_error_msg(novaSuccess, nullptr),
+    };
   }
   novaStatus_t st = collect(dst);
   if (st.err != novaSuccess) {
@@ -717,17 +784,21 @@ novaStatus_t move_tensor(Tensor *restrict dst, Tensor *restrict src) {
   src->grad = nullptr;
   src->grad_fn_ = nullptr;
   src->is_allocated_ = false;
-  return (novaStatus_t){.err = novaSuccess,
-                        .message = nova_get_error_msg(novaSuccess, nullptr)};
+  src->version = (VersionHandle){.cell = nullptr};
+  return (novaStatus_t){
+      .err = novaSuccess,
+      .message = nova_get_error_msg(novaSuccess, nullptr),
+  };
 }
 
 /**
  * @brief Release tensor memory and gradients.
  *
  * @details
- * Releases @c ten->storage with @c release() and, when the reference
- * count reaches zero, frees the @c TensorStorage.  On release
- * failure the storage stays attached for a later cleanup attempt.
+ * Releases the tensor's version reference, then @c ten->storage with
+ * @c release() and, when the reference count reaches zero, frees the
+ * @c TensorStorage. On release failure the storage stays attached for a
+ * later cleanup attempt.
  * The @c grad chain is walked iteratively the same way; a node whose
  * release fails stays linked under @c ten->grad with the remainder
  * of the chain for retry.
@@ -740,11 +811,15 @@ novaStatus_t move_tensor(Tensor *restrict dst, Tensor *restrict src) {
  * @see is_collected()  Query predicate after collection.
  */
 novaStatus_t collect(Tensor *ten) {
-  novaStatus_t st = {.err = novaSuccess,
-                     .message = nova_get_error_msg(novaSuccess, nullptr)};
+  novaStatus_t st = {
+      .err = novaSuccess,
+      .message = nova_get_error_msg(novaSuccess, nullptr),
+  };
   if (ten == nullptr) {
     return st;
   }
+
+  version_handle_release(&ten->version);
 
   if (ten->storage != nullptr) {
     novaStatus_t release_status = {};
@@ -783,6 +858,7 @@ novaStatus_t collect(Tensor *ten) {
         cur->is_allocated_ = false;
       }
     }
+    version_handle_release(&cur->version);
     free(cur);
     cur = nxt;
   }
@@ -989,6 +1065,25 @@ bool in_host(const Tensor *ten) {
 }
 
 /**
+ * @brief Check whether a tensor lives on the meta device.
+ *
+ * @details
+ * Meta tensors carry no storage by design, so the placement tag alone
+ * decides the check. Unlike in_host() and in_device(), allocation is
+ * not a precondition: an unallocated meta tensor is still meta.
+ *
+ * @param[in] ten  Tensor to check.  Must not be @c nullptr.
+ *
+ * @return @c true if the tensor's device is meta, @c false otherwise.
+ *
+ * @see in_host()   Host placement check.
+ * @see in_device() Device placement check.
+ */
+bool is_meta(const Tensor *ten) {
+  return device_tag_equal(ten->device, kDeviceMeta);
+}
+
+/**
  * @brief Common transfer logic for device-to-host and host-to-device
  *        moves.
  *
@@ -1011,13 +1106,15 @@ static inline novaStatus_t transf_tensor_common(const Tensor *restrict src,
                                                 bool condition,
                                                 bool non_blocking) {
   if (condition) {
-    return (novaStatus_t){.err = novaTransferError,
-                          .message =
-                              nova_get_error_msg(novaTransferError, nullptr)};
+    return (novaStatus_t){
+        .err = novaTransferError,
+        .message = nova_get_error_msg(novaTransferError, nullptr),
+    };
   }
 
   return transfer_to(src->device, dst->device, src->data.data + src->offset,
-                     dst->data.data, src->size * src->item_size, non_blocking);
+                     dst->data.data, src->storage->handle.requested_bytes,
+                     non_blocking);
 }
 
 /**
@@ -1039,9 +1136,10 @@ novaStatus_t transf_tensor_from_device(const Tensor *restrict src,
 
   if ((src->storage != nullptr && !is_valid_handle(&src->storage->handle)) ||
       (dst->storage != nullptr && !is_valid_handle(&dst->storage->handle))) {
-    return (novaStatus_t){.err = novaInvalidHandle,
-                          .message =
-                              nova_get_error_msg(novaInvalidHandle, nullptr)};
+    return (novaStatus_t){
+        .err = novaInvalidHandle,
+        .message = nova_get_error_msg(novaInvalidHandle, nullptr),
+    };
   }
 
   bool condition = !in_device(src) || !in_host(dst);
@@ -1067,9 +1165,10 @@ novaStatus_t transf_tensor_from_host(const Tensor *restrict src,
 
   if ((src->storage != nullptr && !is_valid_handle(&src->storage->handle)) ||
       (dst->storage != nullptr && !is_valid_handle(&dst->storage->handle))) {
-    return (novaStatus_t){.err = novaInvalidHandle,
-                          .message =
-                              nova_get_error_msg(novaInvalidHandle, nullptr)};
+    return (novaStatus_t){
+        .err = novaInvalidHandle,
+        .message = nova_get_error_msg(novaInvalidHandle, nullptr),
+    };
   }
 
   bool condition = !in_host(src) || !in_device(dst);
@@ -1122,13 +1221,16 @@ novaStatus_t transf_tensor_from_host(const Tensor *restrict src,
 novaStatus_t broadcast(const Tensor *const inputs[], Tensor *const outputs[],
                        size_t count) {
   if (count == 0) {
-    return (novaStatus_t){.err = novaSuccess,
-                          .message = nova_get_error_msg(novaSuccess, nullptr)};
+    return (novaStatus_t){
+        .err = novaSuccess,
+        .message = nova_get_error_msg(novaSuccess, nullptr),
+    };
   }
   if (inputs == nullptr || outputs == nullptr) {
-    return (novaStatus_t){.err = novaInvalidPointer,
-                          .message =
-                              nova_get_error_msg(novaInvalidPointer, nullptr)};
+    return (novaStatus_t){
+        .err = novaInvalidPointer,
+        .message = nova_get_error_msg(novaInvalidPointer, nullptr),
+    };
   }
 
   shape_t broadcast_shape = {};
@@ -1143,22 +1245,26 @@ novaStatus_t broadcast(const Tensor *const inputs[], Tensor *const outputs[],
   size_t i = 0;
   for (; i < count; ++i) {
     if (outputs[i]->storage != nullptr || outputs[i]->grad != nullptr ||
-        outputs[i]->grad_fn_ != nullptr) {
+        outputs[i]->grad_fn_ != nullptr ||
+        outputs[i]->version.cell != nullptr) {
       // Overwriting a destination that owns resources would drop them
       // without releasing them.
       st = (novaStatus_t){
           .err = novaInvalidTensor,
           .message = "Broadcasting needs an empty destination per tensor.\n"
-                     "The destination already holds storage or a gradient.\n"};
+                     "The destination already holds storage, a gradient, "
+                     "or a version handle.\n",
+      };
       goto fail;
     }
     if (!device_tag_equal(inputs[i]->device, kDeviceMeta) &&
         !is_allocated(inputs[i])) {
-      st = (novaStatus_t){.err = novaInvalidTensor,
-                          .message =
-                              "Broadcasting builds a view over the input's "
-                              "storage.\nOnly a META tensor may have no "
-                              "storage.\n"};
+      st = (novaStatus_t){
+          .err = novaInvalidTensor,
+          .message = "Broadcasting builds a view over the input's "
+                     "storage.\nOnly a META tensor may have no "
+                     "storage.\n",
+      };
       goto fail;
     }
 

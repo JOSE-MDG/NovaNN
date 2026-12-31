@@ -2,14 +2,9 @@
  * @file MagicDivision_test.cpp
  * @brief Certification for the multiply-shift division table.
  *
- * Validates ncore::magic helpers against exact 64-bit division for the
- * full gate the launchers apply: divisors under 2^32 and dividends
- * under 2^32. The scan is expected to resolve every such divisor, so
- * the fallback sentinel appears only for rank/divisor-zero inputs.
- * Exactness uses dividends around the two worst-case points the
- * header proof walks (the last dividend and the last fully traversed
- * quotient bucket), dense interior strides, randomized large
- * divisors, and the packed hot path the gather kernels execute.
+ * Checks the @c ncore::magic helpers against exact 64-bit division for
+ * dividends under 2^32, including worst-case points, dense interior
+ * strides, randomized large divisors, and the packed hot path.
  */
 
 #include <array>
@@ -44,24 +39,24 @@ void checkWorstPoints(const uint32_t d, const char *what) {
   const uint64_t bucket = kMaxDividend + 1ULL;
   const uint64_t fullTop =
       ((bucket / static_cast<uint64_t>(d)) * static_cast<uint64_t>(d)) - 1ULL;
-  const std::initializer_list<uint64_t> points = {
-      0ULL,
-      1ULL,
-      fullTop + 1ULL,
-      fullTop,
-      fullTop ? fullTop - 1ULL : 0ULL,
-      kMaxDividend};
-  for (const uint64_t x : points) {
-    checkExact(d, x, what);
+  checkExact(d, 0ULL, what);
+  checkExact(d, 1ULL, what);
+  if (fullTop > 1ULL) {
+    checkExact(d, fullTop - 1ULL, what);
+  }
+  checkExact(d, fullTop, what);
+  if (fullTop < kMaxDividend) {
+    checkExact(d, fullTop + 1ULL, what);
+    checkExact(d, kMaxDividend, what);
   }
 }
 
 } // namespace
 
 /**
- * @brief Every divisor up to 2^16 must resolve. Dense boundary checks cover
- *        the bucket-edge transitions the coordinate odometer walks, and the
- *        fused div+mod helper agrees with the native pair.
+ * @brief Every divisor up to 2^16 must resolve. Dense boundary checks cover the
+ * bucket-edge transitions the coordinate odometer walks, and the fused div+mod
+ * helper agrees with the native pair.
  */
 TEST(MagicDivision, ExhaustiveSmallDivisors) {
   for (uint32_t d = 1U; d <= 65536U; ++d) {
@@ -75,7 +70,8 @@ TEST(MagicDivision, ExhaustiveSmallDivisors) {
     }
 
     const std::array<uint32_t, 8> seeds = {
-        0U, 1U, 2U, d - 1U, d, d + 1U, 0x7FFFFFFFU, 0xFFFFFFFFU};
+        0U, 1U, 2U, d - 1U, d, d + 1U, 0x7FFFFFFFU, 0xFFFFFFFFU,
+    };
     for (const uint32_t x : seeds) {
       uint32_t divVal = 0U;
       uint32_t modVal = 0U;
@@ -99,15 +95,15 @@ TEST(MagicDivision, ExhaustiveSmallDivisors) {
 }
 
 /**
- * @brief Interior sweep: every dividend in [0, 4 * d + 7] is validated for
- *        divisors up to 4096, catching carry behavior inside the smallest
- *        quotients (e.g. x = k * d + d - 1).
+ * @brief Interior sweep: every dividend in [0, 4 * d + 7] is validated for divisors
+ * up to 4096, catching carry behavior inside the smallest quotients (e.g. x =
+ * k * d + d - 1).
  */
 TEST(MagicDivision, ExhaustiveSmallInterior) {
   for (uint32_t d = 2U; d <= 4096U; ++d) {
     const uint32_t span = (4U * d) + 7U;
+    const nm::DivMagic m = nm::make_magic_divisor(d);
     for (uint32_t x = 0U; x < span; ++x) {
-      const nm::DivMagic m = nm::make_magic_divisor(d);
       ASSERT_EQ(nm::magic_div32_bit(m, x), x / d)
           << "interior mismatch d=" << d << " x=" << x;
     }
@@ -115,11 +111,10 @@ TEST(MagicDivision, ExhaustiveSmallInterior) {
 }
 
 /**
- * @brief Full large-divisor coverage: random divisors across [2, 2^32) all
- *        resolve (the coverage claim behind removing the plain-division
- *        coordinate path for supported extents), with exactness checked at
- *        the two worst-case residual points from the header proof plus
- *        randomized dividends.
+ * @brief Full large-divisor coverage: random divisors across [2, 2^32) all resolve
+ * (the coverage claim behind removing the plain-division coordinate path for
+ * supported extents), with exactness checked at the two worst-case residual
+ * points from the header proof plus randomized dividends.
  */
 TEST(MagicDivision, UniversalLargeDivisorCoverage) {
   std::mt19937_64 rng(20260501U);
@@ -137,10 +132,9 @@ TEST(MagicDivision, UniversalLargeDivisorCoverage) {
 }
 
 /**
- * @brief Structured boundary divisors: powers of two and their neighbors.
- *        A power of two must resolve plain (bare shift), never take the wide
- *        network, and stay exact; adjacent divisors exercise the first
- *        multi-bit correction levels.
+ * @brief Structured boundary divisors: powers of two and their neighbors. A power of
+ * two must resolve plain (bare shift), never take the wide network, and stay
+ * exact. Adjacent divisors exercise the first multi-bit correction levels.
  */
 TEST(MagicDivision, PowerOfTwoBoundaries) {
   for (uint32_t k = 1U; k <= 31U; ++k) {
@@ -151,8 +145,18 @@ TEST(MagicDivision, PowerOfTwoBoundaries) {
     ASSERT_EQ(m.mul, 1U << (31U - k)) << "bare shift multiplier, 2^" << k;
     ASSERT_EQ(m.shift, 31U) << "bare shift exponent, 2^" << k;
 
-    for (const uint32_t x : {0U, 1U, 3U, 5U, 17U, 1023U, 1024U, 65535U,
-                             0x7FFFFFFFU, 0xFFFFFFFFU}) {
+    for (const uint32_t x : {
+             0U,
+             1U,
+             3U,
+             5U,
+             17U,
+             1023U,
+             1024U,
+             65535U,
+             0x7FFFFFFFU,
+             0xFFFFFFFFU,
+         }) {
       checkExact(pot, x, "power of two");
     }
 
@@ -171,10 +175,10 @@ TEST(MagicDivision, PowerOfTwoBoundaries) {
 }
 
 /**
- * @brief Encoding goldens pinned from the real scan and from the networks
- *        GNU compilers emit for these divisors: d = 3 and d = 5 are plain
- *        32-bit multipliers, d = 7 and d = 37 recover the 33rd bit through
- *        the wide class, and d = 2^31 - 1 uses the LEA-style M = 3 network.
+ * @brief Encoding goldens pinned from the real scan and from the networks GNU
+ * compilers emit for these divisors: d = 3 and d = 5 are plain 32-bit
+ * multipliers, d = 7 and d = 37 recover the 33rd bit through the wide class,
+ * and d = 2^31 - 1 uses the LEA-style M = 3 network.
  */
 TEST(MagicDivision, ClassEncodingGoldens) {
   const nm::DivMagic three = nm::make_magic_divisor(3U);
@@ -212,19 +216,19 @@ TEST(MagicDivision, ClassEncodingGoldens) {
 }
 
 /**
- * @brief Sentinel contract: zero is routed to the fallback and never reads
- *        like a resolved pair.
+ * @brief Sentinel contract: zero is routed to the fallback and never reads like a
+ * resolved pair.
  */
 TEST(MagicDivision, SentinelContract) {
   const nm::DivMagic zero = nm::make_magic_divisor(0U);
   EXPECT_EQ(zero.valid, 0U);
   EXPECT_EQ(zero.mul, 0U);
-  EXPECT_TRUE(zero.wide == 0U);
+  EXPECT_EQ(zero.wide, 0U);
 }
 
 /**
- * @brief Table-level gate: the launcher-facing validity check rejects an
- *        empty rank, a rank past the packed cap, and any invalid entry.
+ * @brief Table-level gate: the launcher-facing validity check rejects an empty rank,
+ * a rank past the packed cap, and any invalid entry.
  */
 TEST(MagicDivision, TableValidation) {
   nm::DivMagic table[nm::MAGIC_MAX_NDIMS] = {};
@@ -245,24 +249,24 @@ TEST(MagicDivision, TableValidation) {
 
 /**
  * @brief Hot-path certification: pack a mixed wide/plain table and evaluate
- *        packed_div32 (the helper the gather kernels execute per element)
- *        against native division for randomized dividends, plus the packed
- *        failure contract for broken ranks.
+ * packed_div32 (the helper the gather kernels execute per element) against
+ * native division for randomized dividends, plus the packed failure contract
+ * for broken ranks.
  */
 TEST(MagicDivision, PackedSetHotPath) {
-  nm::DivMagic table[nm::MAGIC_MAX_NDIMS] = {};
-  const uint32_t dims[] = {1U,     7U,         4096U,       65533U,
-                           65537U, 3U,         37U,         1024U,
-                           5U,     268435455U, 1073741823U, 2147483646U};
-  constexpr uint32_t kRank = 12U;
+  std::array<nm::DivMagic, nm::MAGIC_MAX_NDIMS> table = {};
+  const std::array<uint32_t, 12> dims{
+      1U,  7U,    4096U, 65533U,     65537U,      3U,
+      37U, 1024U, 5U,    268435455U, 1073741823U, 2147483646U,
+  };
+  constexpr uint32_t kRank = static_cast<uint32_t>(dims.size());
   for (uint32_t i = 0U; i < kRank; ++i) {
     table[i] = nm::make_magic_divisor(dims[i]);
     ASSERT_EQ(table[i].valid, 1U);
   }
-  ASSERT_EQ(kRank, 12U);
 
   nm::DivMagicSet set{};
-  ASSERT_TRUE(nm::pack_magic_set(&set, table, kRank));
+  ASSERT_TRUE(nm::pack_magic_set(&set, table.data(), kRank));
   for (uint32_t i = 0U; i < kRank; ++i) {
     EXPECT_EQ(set.mul[i], table[i].mul);
     EXPECT_EQ(set.shift[i], table[i].shift);
@@ -282,13 +286,13 @@ TEST(MagicDivision, PackedSetHotPath) {
   }
 
   // Fallback contract through the pack path.
-  nm::DivMagic broken[nm::MAGIC_MAX_NDIMS] = {};
+  std::array<nm::DivMagic, nm::MAGIC_MAX_NDIMS> broken = {};
   broken[0] = nm::make_magic_divisor(3U);
   broken[0].valid = 0U;
-  ASSERT_TRUE(nm::pack_magic_set(&set, broken, 4U) == false);
+  EXPECT_FALSE(nm::pack_magic_set(&set, broken.data(), 4U));
   EXPECT_EQ(set.mul[0], 0U);
   EXPECT_EQ(set.wide[3], 0U);
-  EXPECT_TRUE(nm::pack_magic_set(&set, table, nm::MAGIC_MAX_NDIMS + 1U) ==
-              false);
+  EXPECT_FALSE(
+      nm::pack_magic_set(&set, table.data(), nm::MAGIC_MAX_NDIMS + 1U));
   EXPECT_EQ(set.shift[0], 0U);
 }

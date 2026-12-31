@@ -9,9 +9,7 @@ and writes the combined header-only cast.h file to the source tree.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
-from typing import Any
 
 from jinja2 import Environment
 
@@ -38,13 +36,6 @@ _TEMPLATE = (Path("dtype_casting") / "CastFuncs.h.jinja").as_posix()
 _jinja_env = Environment(loader=DEFAULT_LOADER, keep_trailing_newline=True)
 _jinja_env.filters["split"] = lambda s, sep=None: s.split(sep)
 
-# Rules
-if not _RULES_PATH.exists():
-    raise FileNotFoundError(f"rules file not found: {_RULES_PATH}")
-
-with open(_RULES_PATH) as _f:
-    _rules: dict[Any, Any] = json.load(_f)
-
 # EngineSpec
 _env_specs: list[EnvSpec] = [
     EnvSpec(id=2, env=_jinja_env, name="env_2"),
@@ -55,7 +46,7 @@ _render: list[Renders] = [
         template_name=_TEMPLATE,
         render_path=_TARGET_PATH,
         formatter=ClangFormatter(target=_TARGET_PATH),
-        data=_rules,
+        rules_path=_RULES_PATH,
     ),
 ]
 

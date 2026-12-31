@@ -11,7 +11,7 @@ One reference for CPU operation work. It describes the dispatch that already exi
 
 1. Classify the operation before designing anything: elementwise, GEMM, reduction, layout, scan, gather/scatter, stencil or fused. The pattern decides which optimizations are legal.
 2. Read `references/isa-and-simd.md` before writing or reviewing any intrinsic or ISA variant.
-3. If a vendor library is in scope, follow `references/vendor-libraries.md` with the exact version that would be built.
+3. If a vendor library is in scope, follow `references/vendor-libraries.md` with the exact version that would be built. If the owner selects oneDNN or OpenBLAS for implementation, continue with `cpu-library-integration`.
 4. Use `references/benchmarking.md` for the baseline, the measurement protocol and the stop condition.
 5. Pin every semantic with tests through `test-creator`. A changed behavior without a pin drifts back.
 
@@ -23,7 +23,7 @@ One reference for CPU operation work. It describes the dispatch that already exi
 - `ncore/src/core/simd.c`: pure CPUID decode, including AVX10 version gated by the presence bit, plus the feature and XCR0 state checks that fail closed on unknown bits.
 - `ncore/native/cpu/dtype/DTypeCasting.c`: `__attribute__((target(isa), noinline))` variants and scalar tail helpers.
 - `ncore/include/ncore/headeronly/heuristics/kernels/`: GPU launch heuristics (`ElementWiseParams`, `GemmParams`, and so on). They are not the CPU dispatch. Do not call `resolveLaunchConfig` for CPU kernels.
-- `cmake/Modules/NovaNNCPU.cmake`: optional OpenMP behind `NOVA_OPENMP`; `ncore/src/core/threading/decide.c`: the project's own worker-pool decisions. Both threading systems exist, so an operation must state which one it uses.
+- `cmake/Modules/CPU.cmake`: optional OpenMP behind `NOVA_OPENMP`; `ncore/src/core/threading/decide.c`: the project's own worker-pool decisions. Both threading systems exist, so an operation must state which one it uses.
 - Files with a `DO NOT EDIT - GENERATED CODE` banner come from `tools/codegen/`. Edit the template and rules, then regenerate with `uv run tools/codegen/generate.py gen --all --keep-going --run-formatters`.
 
 ## Hard rules
