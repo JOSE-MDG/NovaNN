@@ -1,6 +1,6 @@
 #[=======================================================================[.rst:
-NovaNNHIP
----------
+HIP
+---
 
 AMD HIP/ROCm backend detection and target configuration for the NovaNN
 project.  Detects the ROCm installation, enables the HIP language, and
@@ -282,10 +282,6 @@ endif()
 
 find_package(hip QUIET CONFIG)
 
-# The HIP kernels are generated from the CUDA sources at build time,
-# so hipify-perl is a hard requirement of every HIP configure.  This
-# runs before the idempotent guard below so build directories created
-# before the translator was required also resolve it.
 if(hip_FOUND)
     set(_nova_hipify_hints "")
     if(NOVA_ROCM_PATH)
