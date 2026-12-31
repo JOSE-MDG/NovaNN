@@ -44,11 +44,7 @@ public:
   ScopedTensor(const ScopedTensor &) = delete;
   ScopedTensor &operator=(const ScopedTensor &) = delete;
 
-  ~ScopedTensor() {
-    if (tensor_.storage != nullptr) {
-      (void)collect(&tensor_);
-    }
-  }
+  ~ScopedTensor() { (void)collect(&tensor_); }
 
   Tensor &get() { return tensor_; }
   [[nodiscard]] const Tensor &get() const { return tensor_; }
