@@ -6,7 +6,8 @@
  * Declares @ref launchCudaContiguousKernel(), the CUDA entry point
  * for materializing contiguous tensor layouts. The device-agnostic
  * dispatcher in @c ContiguousDispatchImpl.cpp calls it after
- * resolving the active backend.
+ * resolving the active backend. The launcher collapses the source
+ * and forwards to the generalized strided copy.
  *
  * @see ContiguousLayoutKernel.cu  Kernel implementation.
  */
@@ -27,12 +28,10 @@ extern "C" {
  *
  * @details
  * Already-contiguous inputs are handled by the caller before dispatch
- * (see @c tensor.c ); this launcher assumes a non-contiguous source and
- * always materializes a copy: 1-D tensors move through the
- * device-to-device fast path; anything else is collapsed and gathered
- * by a grid-stride kernel whose geometry comes from
- * @ref ncore::heuristics::kernels::resolveLaunchConfig() fed with the
- * detected CUDA properties.
+ * (see @c tensor.c ); this launcher assumes a non-contiguous source
+ * and always materializes a copy. It collapses the source view,
+ * computes the dense destination strides of the collapsed shape,
+ * and forwards to @ref launchCudaStridedCopyKernel().
  *
  * @param[in]  src  Source tensor in CUDA device memory.
  * @param[out] dst  Destination tensor in CUDA device memory.
@@ -44,8 +43,7 @@ extern "C" {
  *         (@ref novaKernelLaunchError on launch failure), or the property
  *         query error when the device caps cannot be read.
  */
-novaStatus_t launchCudaContiguousKernel(const Tensor *restrict src,
-                                        Tensor *restrict dst,
+novaStatus_t launchCudaContiguousKernel(const Tensor *src, Tensor *dst,
                                         cudaStream_t stream);
 
 #ifdef __cplusplus
