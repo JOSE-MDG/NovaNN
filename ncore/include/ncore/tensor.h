@@ -19,7 +19,6 @@
 
 #include <stdint.h>
 
-#include <ncore/core/backend.h>
 #include <ncore/core/device.h>
 #include <ncore/core/dtype.h>
 #include <ncore/core/status.h>
@@ -247,7 +246,7 @@ novaStatus_t collect(Tensor *ten);
  * @param[in] ten  Tensor to check.  Must not be @c nullptr.
  * @return @c true if the tensor is contiguous.
  */
-bool is_contiguous(const Tensor *restrict ten);
+bool is_contiguous(const Tensor *ten);
 
 /**
  * @brief Ensure a tensor's data is stored contiguously.
@@ -264,6 +263,32 @@ bool is_contiguous(const Tensor *restrict ten);
  * @return Contiguous @ref Tensor, or a zeroed tensor on failure.
  */
 Tensor contiguous(const Tensor *restrict ten, novaStatus_t *status);
+
+/**
+ * @brief Write one value into every storage unit of a tensor.
+ *
+ * @details
+ * Reads the value from host memory as @c ten->item_size bytes and writes
+ * it verbatim into every storage unit, respecting the tensor layout,
+ * offset, and placement. Host tensors use the optimized CPU fill; device
+ * tensors launch the backend fill kernel on the device engine stream.
+ * Meta tensors have no storage and accept the call as a no-op while
+ * advancing their version counter. The version counter advances once on
+ * every successful fill. Overlapping positive strides are rejected
+ * before any write.
+ *
+ * @param[in,out] ten    Tensor to fill. Must not be @c nullptr.
+ * @param[in]     value  Value to write. Must reference at least
+ *                       @c ten->item_size readable host bytes.
+ *
+ * @return @ref novaSuccess on success, @ref novaInvalidMemoryLayout for
+ *         overlapping strides, @ref novaInvalidTensor when the tensor
+ *         is not allocated on host or device, or the backend status.
+ *
+ * @see fill_cpu_impl()        Host fill implementation.
+ * @see launchFillKernel()     Device fill launcher.
+ */
+novaStatus_t fill(Tensor *ten, data_ptr value);
 
 /**
  * @brief Swap two dimensions of a tensor, returning a view.
