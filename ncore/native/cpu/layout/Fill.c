@@ -40,6 +40,7 @@
 #include <ncore/headeronly/macros.h>
 #include <ncore/headeronly/tensor_utils.h>
 #include <ncore/native/cpu/layout/fill.h>
+#include <ncore/native/kernels/layout/fill.h>
 #include <ncore/simd/simd.h>
 #include <ncore/tensor.h>
 #include <ncore/threading/parallel.h>
@@ -157,9 +158,14 @@ typedef struct {
               fp16) FILL_VARIANT_TABLE_ENTRY(layout, Float8E4M3fn, fp8e4m3)    \
               FILL_VARIANT_TABLE_ENTRY(                                        \
                   layout, Float8E5M2,                                          \
-                  fp8e5m2) FILL_VARIANT_TABLE_ENTRY(layout, Signed8, s8)       \
-                  FILL_VARIANT_TABLE_ENTRY(layout, UnSigned8, u8)              \
-                      FILL_VARIANT_TABLE_ENTRY(layout, Signed16, s16)          \
+                  fp8e5m2) FILL_VARIANT_TABLE_ENTRY(layout, Float8E8M0fnu,     \
+                                                    fp8e8m0)                   \
+                  FILL_VARIANT_TABLE_ENTRY(                                    \
+                      layout, Float4E2M1fn,                                    \
+                      fp4e2m1) FILL_VARIANT_TABLE_ENTRY(layout, Signed8, s8)   \
+                      FILL_VARIANT_TABLE_ENTRY(                                \
+                          layout, UnSigned8,                                   \
+                          u8) FILL_VARIANT_TABLE_ENTRY(layout, Signed16, s16)  \
                           FILL_VARIANT_TABLE_ENTRY(layout, UnSigned16, u16)    \
                               FILL_VARIANT_TABLE_ENTRY(layout, Signed32, s32)  \
                                   FILL_VARIANT_TABLE_ENTRY(layout, UnSigned32, \
@@ -212,13 +218,6 @@ typedef struct {
   static inline novaStatus_t fill_##layout##_impl(const FillParams *params) {  \
     Tensor *ten = params->ten;                                                 \
     const data_ptr value = params->value;                                      \
-    if (ten->dtype.tag == Float8E8M0fnu || ten->dtype.tag == Float4E2M1fn) {   \
-      return (novaStatus_t){.err = novaNotImplemented,                         \
-                            .message =                                         \
-                                "Fill needs a sampleable data type, not a "    \
-                                "storage-only format.\n"};                     \
-    }                                                                          \
-                                                                               \
     novaStatus_t result = {};                                                  \
                                                                                \
     const FillVariant *variant = fill_pick_##layout##_variant(ten->dtype.tag); \
@@ -973,6 +972,306 @@ fill_contiguous_map_fp8e5m2_avx512(Tensor *ten, const data_ptr value,
   } else {
     for (i = n; i < ten->size; ++i) {
       d[i] = *value.fp8e5m2;
+    }
+  }
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+}
+
+/**
+ * @brief Fill a contiguous fp8e8m0 tensor with one value.
+ *
+ * Requires: SSE4.2
+ *
+ * @param[in,out]  ten    Tensor to fill in place.
+ * @param[in]      value  Value to write, interpreted as float8_e8m0fnu.
+ * @param[in,out]  status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+[[gnu::target("sse4.2")]] static inline void
+fill_contiguous_map_fp8e8m0_sse(Tensor *ten, const data_ptr value,
+                                novaStatus_t *status) {
+  const size_t step = NOVA_SIMD_S8_WITH_SSE;
+  const size_t n = ten->size - (ten->size % step);
+  size_t i = 0;
+  float8_e8m0fnu *d = ten->data.fp8e8m0fnu + ten->offset;
+  char bits;
+  memcpy(&bits, value.fp8e8m0fnu, sizeof(bits));
+  __m128i r = _mm_set1_epi8(bits);
+#ifdef NOVA_OPENMP
+  auto threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const LayoutWork work = make_layout_work(ten);
+  const ParallelDecision decision = decide_layout(&work, threads);
+
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+  for (i = 0; i < n; i += step) {
+    _mm_storeu_si128((__m128i_u *)&d[i], r);
+  }
+#else
+  for (i = 0; i < n; i += step) {
+    _mm_storeu_si128((__m128i_u *)&d[i], r);
+  }
+#endif
+  if (ten->size >= step) {
+    _mm_storeu_si128((__m128i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.fp8e8m0fnu;
+    }
+  }
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+}
+
+/**
+ * @brief Fill a contiguous fp8e8m0 tensor with one value.
+ *
+ * Requires: AVX/AVX2
+ *
+ * @param[in,out]  ten    Tensor to fill in place.
+ * @param[in]      value  Value to write, interpreted as float8_e8m0fnu.
+ * @param[in,out]  status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+[[gnu::target("avx,avx2")]] static inline void
+fill_contiguous_map_fp8e8m0_avx_avx2(Tensor *ten, const data_ptr value,
+                                     novaStatus_t *status) {
+  const size_t step = NOVA_SIMD_S8_WITH_AVX_AVX2;
+  const size_t n = ten->size - (ten->size % step);
+  size_t i = 0;
+  float8_e8m0fnu *d = ten->data.fp8e8m0fnu + ten->offset;
+  char bits;
+  memcpy(&bits, value.fp8e8m0fnu, sizeof(bits));
+  __m256i r = _mm256_set1_epi8(bits);
+#ifdef NOVA_OPENMP
+  auto threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const LayoutWork work = make_layout_work(ten);
+  const ParallelDecision decision = decide_layout(&work, threads);
+
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+  for (i = 0; i < n; i += step) {
+    _mm256_storeu_si256((__m256i_u *)&d[i], r);
+  }
+#else
+  for (i = 0; i < n; i += step) {
+    _mm256_storeu_si256((__m256i_u *)&d[i], r);
+  }
+#endif
+  if (ten->size >= step) {
+    _mm256_storeu_si256((__m256i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.fp8e8m0fnu;
+    }
+  }
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+}
+
+/**
+ * @brief Fill a contiguous fp8e8m0 tensor with one value.
+ *
+ * Requires: AVX512F
+ *
+ * @param[in,out]  ten    Tensor to fill in place.
+ * @param[in]      value  Value to write, interpreted as float8_e8m0fnu.
+ * @param[in,out]  status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+[[gnu::target("avx512f")]] static inline void
+fill_contiguous_map_fp8e8m0_avx512(Tensor *ten, const data_ptr value,
+                                   novaStatus_t *status) {
+  const size_t step = NOVA_SIMD_S8_WITH_AVX512F;
+  const size_t n = ten->size - (ten->size % step);
+  size_t i = 0;
+  float8_e8m0fnu *d = ten->data.fp8e8m0fnu + ten->offset;
+  char bits;
+  memcpy(&bits, value.fp8e8m0fnu, sizeof(bits));
+  __m512i r = _mm512_set1_epi8(bits);
+#ifdef NOVA_OPENMP
+  auto threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const LayoutWork work = make_layout_work(ten);
+  const ParallelDecision decision = decide_layout(&work, threads);
+
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+  for (i = 0; i < n; i += step) {
+    _mm512_storeu_si512(&d[i], r);
+  }
+#else
+  for (i = 0; i < n; i += step) {
+    _mm512_storeu_si512(&d[i], r);
+  }
+#endif
+  if (ten->size >= step) {
+    _mm512_storeu_si512(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.fp8e8m0fnu;
+    }
+  }
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+}
+
+/**
+ * @brief Fill a contiguous fp4e2m1 tensor with one value.
+ *
+ * Requires: SSE4.2
+ *
+ * @param[in,out]  ten    Tensor to fill in place.
+ * @param[in]      value  Value to write, interpreted as float4_e2m1fn_x2.
+ * @param[in,out]  status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+[[gnu::target("sse4.2")]] static inline void
+fill_contiguous_map_fp4e2m1_sse(Tensor *ten, const data_ptr value,
+                                novaStatus_t *status) {
+  const size_t step = NOVA_SIMD_S8_WITH_SSE;
+  const size_t n = ten->size - (ten->size % step);
+  size_t i = 0;
+  float4_e2m1fn_x2 *d = ten->data.fp4e2m1fn_x2 + ten->offset;
+  char bits;
+  memcpy(&bits, value.fp4e2m1fn_x2, sizeof(bits));
+  __m128i r = _mm_set1_epi8(bits);
+#ifdef NOVA_OPENMP
+  auto threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const LayoutWork work = make_layout_work(ten);
+  const ParallelDecision decision = decide_layout(&work, threads);
+
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+  for (i = 0; i < n; i += step) {
+    _mm_storeu_si128((__m128i_u *)&d[i], r);
+  }
+#else
+  for (i = 0; i < n; i += step) {
+    _mm_storeu_si128((__m128i_u *)&d[i], r);
+  }
+#endif
+  if (ten->size >= step) {
+    _mm_storeu_si128((__m128i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.fp4e2m1fn_x2;
+    }
+  }
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+}
+
+/**
+ * @brief Fill a contiguous fp4e2m1 tensor with one value.
+ *
+ * Requires: AVX/AVX2
+ *
+ * @param[in,out]  ten    Tensor to fill in place.
+ * @param[in]      value  Value to write, interpreted as float4_e2m1fn_x2.
+ * @param[in,out]  status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+[[gnu::target("avx,avx2")]] static inline void
+fill_contiguous_map_fp4e2m1_avx_avx2(Tensor *ten, const data_ptr value,
+                                     novaStatus_t *status) {
+  const size_t step = NOVA_SIMD_S8_WITH_AVX_AVX2;
+  const size_t n = ten->size - (ten->size % step);
+  size_t i = 0;
+  float4_e2m1fn_x2 *d = ten->data.fp4e2m1fn_x2 + ten->offset;
+  char bits;
+  memcpy(&bits, value.fp4e2m1fn_x2, sizeof(bits));
+  __m256i r = _mm256_set1_epi8(bits);
+#ifdef NOVA_OPENMP
+  auto threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const LayoutWork work = make_layout_work(ten);
+  const ParallelDecision decision = decide_layout(&work, threads);
+
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+  for (i = 0; i < n; i += step) {
+    _mm256_storeu_si256((__m256i_u *)&d[i], r);
+  }
+#else
+  for (i = 0; i < n; i += step) {
+    _mm256_storeu_si256((__m256i_u *)&d[i], r);
+  }
+#endif
+  if (ten->size >= step) {
+    _mm256_storeu_si256((__m256i_u *)&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.fp4e2m1fn_x2;
+    }
+  }
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+}
+
+/**
+ * @brief Fill a contiguous fp4e2m1 tensor with one value.
+ *
+ * Requires: AVX512F
+ *
+ * @param[in,out]  ten    Tensor to fill in place.
+ * @param[in]      value  Value to write, interpreted as float4_e2m1fn_x2.
+ * @param[in,out]  status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+[[gnu::target("avx512f")]] static inline void
+fill_contiguous_map_fp4e2m1_avx512(Tensor *ten, const data_ptr value,
+                                   novaStatus_t *status) {
+  const size_t step = NOVA_SIMD_S8_WITH_AVX512F;
+  const size_t n = ten->size - (ten->size % step);
+  size_t i = 0;
+  float4_e2m1fn_x2 *d = ten->data.fp4e2m1fn_x2 + ten->offset;
+  char bits;
+  memcpy(&bits, value.fp4e2m1fn_x2, sizeof(bits));
+  __m512i r = _mm512_set1_epi8(bits);
+#ifdef NOVA_OPENMP
+  auto threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const LayoutWork work = make_layout_work(ten);
+  const ParallelDecision decision = decide_layout(&work, threads);
+
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+  for (i = 0; i < n; i += step) {
+    _mm512_storeu_si512(&d[i], r);
+  }
+#else
+  for (i = 0; i < n; i += step) {
+    _mm512_storeu_si512(&d[i], r);
+  }
+#endif
+  if (ten->size >= step) {
+    _mm512_storeu_si512(&d[ten->size - step], r);
+  } else {
+    for (i = n; i < ten->size; ++i) {
+      d[i] = *value.fp4e2m1fn_x2;
     }
   }
   status->err = novaSuccess;
@@ -1976,6 +2275,78 @@ static inline void fill_contiguous_map_fp8e5m2_scalar(Tensor *ten,
 }
 
 /**
+ * @brief Fill a contiguous fp8e8m0 tensor with one value.
+ *
+ * @param[in,out]  ten    Tensor to fill in place.
+ * @param[in]      value  Value to write, interpreted as float8_e8m0fnu.
+ * @param[in,out]  status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+static inline void fill_contiguous_map_fp8e8m0_scalar(Tensor *ten,
+                                                      const data_ptr value,
+                                                      novaStatus_t *status) {
+  const size_t n = ten->size;
+  const float8_e8m0fnu val = *value.fp8e8m0fnu;
+  float8_e8m0fnu *d = ten->data.fp8e8m0fnu + ten->offset;
+#ifdef NOVA_OPENMP
+  auto threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const LayoutWork work = make_layout_work(ten);
+  const ParallelDecision decision = decide_layout(&work, threads);
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+  for (size_t i = 0; i < n; ++i) {
+    d[i] = val;
+  }
+#else
+  for (size_t i = 0; i < n; ++i) {
+    d[i] = val;
+  }
+#endif
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+}
+
+/**
+ * @brief Fill a contiguous fp4e2m1 tensor with one value.
+ *
+ * @param[in,out]  ten    Tensor to fill in place.
+ * @param[in]      value  Value to write, interpreted as float4_e2m1fn_x2.
+ * @param[in,out]  status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+static inline void fill_contiguous_map_fp4e2m1_scalar(Tensor *ten,
+                                                      const data_ptr value,
+                                                      novaStatus_t *status) {
+  const size_t n = ten->size;
+  const float4_e2m1fn_x2 val = *value.fp4e2m1fn_x2;
+  float4_e2m1fn_x2 *d = ten->data.fp4e2m1fn_x2 + ten->offset;
+#ifdef NOVA_OPENMP
+  auto threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const LayoutWork work = make_layout_work(ten);
+  const ParallelDecision decision = decide_layout(&work, threads);
+#pragma omp parallel for num_threads(decision.num_threads)                     \
+    schedule(static) if (decision.go)
+  for (size_t i = 0; i < n; ++i) {
+    d[i] = val;
+  }
+#else
+  for (size_t i = 0; i < n; ++i) {
+    d[i] = val;
+  }
+#endif
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+}
+
+/**
  * @brief Fill a contiguous s8 tensor with one value.
  *
  * @param[in,out]  ten    Tensor to fill in place.
@@ -2537,6 +2908,34 @@ static inline void fill_strided_map_fp8e5m2(Tensor *ten, const data_ptr value,
 }
 
 /**
+ * @brief Fill a strided fp8e8m0 tensor with one value.
+ *
+ * @param[in,out]  ten    Tensor to fill in place.
+ * @param[in]      value  Value to write, interpreted as float8_e8m0fnu.
+ * @param[in,out]  status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+static inline void fill_strided_map_fp8e8m0(Tensor *ten, const data_ptr value,
+                                            novaStatus_t *status) {
+  fill_strided_map_raw(ten, value, status);
+}
+
+/**
+ * @brief Fill a strided fp4e2m1 tensor with one value.
+ *
+ * @param[in,out]  ten    Tensor to fill in place.
+ * @param[in]      value  Value to write, interpreted as float4_e2m1fn_x2.
+ * @param[in,out]  status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+static inline void fill_strided_map_fp4e2m1(Tensor *ten, const data_ptr value,
+                                            novaStatus_t *status) {
+  fill_strided_map_raw(ten, value, status);
+}
+
+/**
  * @brief Fill a strided s8 tensor with one value.
  *
  * @param[in,out]  ten    Tensor to fill in place.
@@ -2658,6 +3057,8 @@ FILL_VARIANTS_AVX512FP16(contiguous, fp16, fp16)
 FILL_VARIANTS_BF16_AVX10(contiguous)
 FILL_VARIANTS_WIDE(contiguous, fp8e4m3)
 FILL_VARIANTS_WIDE(contiguous, fp8e5m2)
+FILL_VARIANTS_WIDE(contiguous, fp8e8m0)
+FILL_VARIANTS_WIDE(contiguous, fp4e2m1)
 
 FILL_VARIANTS_WIDE(contiguous, s8)
 FILL_VARIANTS_WIDE(contiguous, u8)
@@ -2674,6 +3075,8 @@ FILL_VARIANT_SINGLE(strided, fp16)
 FILL_VARIANT_SINGLE(strided, bf16)
 FILL_VARIANT_SINGLE(strided, fp8e4m3)
 FILL_VARIANT_SINGLE(strided, fp8e5m2)
+FILL_VARIANT_SINGLE(strided, fp8e8m0)
+FILL_VARIANT_SINGLE(strided, fp4e2m1)
 
 FILL_VARIANT_SINGLE(strided, s8)
 FILL_VARIANT_SINGLE(strided, u8)
@@ -2712,9 +3115,15 @@ FILL_IMPL(strided, false)
  * @pre @p params.value must reference at least the tensor's item size
  *      readable bytes.
  *
- * @return Status with @c err set to @c novaSuccess on success.
+ * @return Status with @c err set to @c novaSuccess on success,
+ *         @ref novaInvalidMemoryLayout for overlapping strides, or the
+ *         implementation failure.
  */
 novaStatus_t fill_cpu_impl(const FillParams *params) {
+  const novaStatus_t layout = fill_check_layout(params->ten);
+  if (layout.err != novaSuccess) {
+    return layout;
+  }
   return is_contiguous(params->ten) ? fill_contiguous_impl(params)
                                     : fill_strided_impl(params);
 }
