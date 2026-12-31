@@ -34,7 +34,8 @@ typedef void (*CopySpanFn)(unsigned char *restrict,
  * all metadata and element data from @p src, and recursively
  * deep-copies the gradient subtree (gradient copy errors propagate
  * through @p status). The destination becomes a leaf with no backward
- * node and mirrors the source layout and offset.
+ * node, mirrors the source layout and offset, and owns a new independent
+ * version counter initialized to zero.
  *
  * @param[in]  src     Source tensor.  May be @c nullptr (no-op).
  * @param[out] dst     Destination tensor.  Must not be @c nullptr and
@@ -46,8 +47,9 @@ typedef void (*CopySpanFn)(unsigned char *restrict,
  * @pre  If @p src has a non-nullptr @c storage, its @c requested_bytes
  *       must be > 0.
  * @post On success, @p dst is a complete independent copy of @p src,
- *       including gradient history.
- * @post On failure, @p status contains the error code.
+ *       including gradient history and a fresh version counter.
+ * @post On failure, @p status contains the error code. If a new version
+ *       or storage was already attached, @p dst must be collected.
  */
 void deepcopy(const Tensor *restrict src, Tensor *restrict dst,
               novaStatus_t *status);

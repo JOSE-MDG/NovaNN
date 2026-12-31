@@ -520,8 +520,9 @@ novaStatus_t copy_strided_elements(const Tensor *restrict src,
  * @details
  * Allocates new storage for @p dst via @ref safe_allocator(), copies
  * all metadata and element data from @p src, and recursively
- * deep-copies the gradient subtree.  The destination mirrors the source
- * layout and offset; it is a leaf with no backward node attached.
+ * deep-copies the gradient subtree. The destination mirrors the source
+ * layout and offset, owns an independent version counter, and is a leaf
+ * with no backward node attached.
  * Gradient copy errors propagate through @p status.
  *
  * @param[in]  src     Source tensor.  May be @c nullptr (no-op).
@@ -533,8 +534,9 @@ novaStatus_t copy_strided_elements(const Tensor *restrict src,
  *       must be > 0.
  * @post On success, @p dst is a complete independent copy of @p src,
  *       including gradient history.
- * @post On failure, @p status contains the error code and no storage
- *       is attached to @p dst; metadata may be partially populated.
+ * @post On failure, @p status contains the error code. Metadata may be
+ *       partially populated, and any version or storage already attached
+ *       remains owned by @p dst for collection.
  */
 void deepcopy(const Tensor *restrict src, Tensor *restrict dst,
               novaStatus_t *status) {
@@ -595,7 +597,13 @@ void deepcopy(const Tensor *restrict src, Tensor *restrict dst,
   dst->is_pinned_ = src->is_pinned_;
   dst->grad_fn_ = nullptr;
   dst->offset = src->offset;
-  dst->version_ = 0;
+
+  VersionHandle new_version = version_handle_create(status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  version_handle_release(&dst->version);
+  dst->version = new_version;
 
   if (src->storage != nullptr) {
     *status = safe_allocator(src->storage->handle.requested_bytes, src->device,
