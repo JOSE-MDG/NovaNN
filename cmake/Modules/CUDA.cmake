@@ -1,6 +1,6 @@
 #[=======================================================================[.rst:
-NovaNNCUDA
-----------
+CUDA
+----
 
 NVIDIA CUDA backend detection and target configuration for the NovaNN
 project.  Detects the CUDA toolkit, enables the CUDA language, and
