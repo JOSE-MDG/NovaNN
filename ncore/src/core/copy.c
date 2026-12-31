@@ -641,7 +641,7 @@ void deepcopy(const Tensor *restrict src, Tensor *restrict dst,
       // dst belongs to the caller: attached resources stay for the
       // caller's collect(). The grad shell failed before attachment,
       // so it is dropped here instead of leaking.
-      free(new_grad);
+      free_grad_shell(new_grad);
       return;
     }
 
