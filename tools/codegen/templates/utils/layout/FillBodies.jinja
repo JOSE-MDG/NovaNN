@@ -2,7 +2,7 @@
   Body emitters for the fill maps. One macro per body kind, so the JSON
   rules only name the kind and the ISA tier.
 -#}
-{%- from "utils/creation/FillTypes.jinja" import fill_type, fill_ptr_member, fill_offset -%}
+{%- from "utils/layout/FillTypes.jinja" import fill_type, fill_ptr_member, fill_offset -%}
 
 {%- set ops = {
   "broadcast_f64": {
@@ -53,7 +53,7 @@
   {%- elif abbr == "f32" %}F32
   {%- elif abbr == "fp16" %}FP16
   {%- elif abbr == "bf16" %}BF16
-  {%- elif abbr == "fp8e4m3" or abbr == "fp8e5m2" %}S8
+  {%- elif abbr == "fp8e4m3" or abbr == "fp8e5m2" or abbr == "fp8e8m0" or abbr == "fp4e2m1" %}S8
   {%- else %}{{ abbr | upper }}
   {%- endif -%}
 {%- endmacro -%}
@@ -309,9 +309,6 @@ static inline void fill_strided_run(unsigned char *restrict dst,
     status->message = nova_get_error_msg(novaSuccess, nullptr);
     return;
   }
-  /* Defense in depth: is_contiguous() routes every 0-D tensor to the
-   * contiguous path, but a direct strided caller would underflow the
-   * cv.strides[cv.ndims - 1] index below without this branch. */
   if (cv.ndims == 0) {
     memcpy(dst, pat, item_size);
     status->err = novaSuccess;
@@ -325,9 +322,6 @@ static inline void fill_strided_run(unsigned char *restrict dst,
     uniform &= (pat[i] == ubyte);
   }
   const size_t inner_stride = cv.strides[cv.ndims - 1];
-  /* A stride below the item size makes consecutive runs write overlapping
-   * bytes, so parallel writers would race with order-dependent results;
-   * the serial fallback covers this and zero strides alike. */
   int has_overlapping_stride = 0;
   for (size_t dim = 0; dim < cv.ndims; ++dim) {
     has_overlapping_stride |= (cv.strides[dim] < item_size);
