@@ -4,22 +4,41 @@
  *
  * @details
  * The operation fills a tensor that already exists: the storage is
- * neither replaced nor resized. The per-ISA variants are declared
- * here so a harness can exercise each instruction set on hosts that
- * do not run it.
+ * neither replaced nor resized. The public @ref uniform() entry owns
+ * parameter, layout and range validation; this CPU leaf receives the
+ * resolved execution values and performs the fill computation.
  */
 
 #pragma once
 
+#include <stdbool.h>
+
 #include <ncore/core/status.h>
 #include <ncore/headeronly/macros.h>
+#include <ncore/headeronly/rand/uniform_math.h>
+#include <ncore/headeronly/tensor_utils.h>
 #include <ncore/rand/generator.h>
+#include <ncore/rand/uniform.h>
 #include <ncore/simd/simd.h>
 #include <ncore/tensor.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/**
+ * @struct UniformCpuExecParams
+ * @brief Validated execution values for one CPU uniform fill.
+ */
+typedef struct {
+  Tensor *ten;                 ///< Validated destination tensor.
+  const CollapsedView *layout; ///< Collapsed layout for the scatter path.
+  bool contiguous;             ///< Destination storage is row-major contiguous.
+  UniformRangeU32 range32;     ///< Resolved range for 32-bit-sourced dtypes.
+  double base64;               ///< Lower end for Float64.
+  double span64;               ///< Width for Float64.
+  Generator_ *generator;       ///< Private generator, or null for the default.
+} UniformCpuExecParams;
 
 /**
  * @typedef UniformFunc
@@ -29,17 +48,11 @@ extern "C" {
  * The operation fills the destination in place and reports through the
  * status pointer.
  *
- * @param[in]  ten        Destination tensor, filled in place. Must be a
- *                        live CPU tensor of a floating point type whose
- *                        elements are contiguous.
- * @param[in]  low        Lower bound of the sampling interval.
- * @param[in]  high       Exclusive upper bound of the sampling interval.
- * @param[in]  generator  Private generator, or null for the process
- *                        default. Must live on the tensor's device.
- * @param[out] st         Caller-owned status. Must not be @c nullptr.
+ * @param[in]  params Validated execution values.
+ * @param[out] st     Caller-owned status. Must not be @c nullptr.
  */
-typedef void (*UniformFunc)(Tensor *, float, float, Generator_ *,
-                            novaStatus_t *);
+typedef void (*UniformFunc)(const UniformCpuExecParams *params,
+                            novaStatus_t *st);
 
 /**
  * @struct UniformVariant
@@ -58,39 +71,25 @@ static_assert(alignof(UniformVariant) == alignof(SimdVariant),
               "UniformVariant must match SimdVariant alignment");
 
 /**
- * @struct UniformParams
- * @brief Parameters of the CPU uniform fill.
+ * @brief Fill @p params->ten with uniform samples.
  *
  * @details
- * One struct carries every argument, so every operation entry point
- * keeps the shape @c op(const OpParams *): the dispatch layer builds
- * the struct and calls the operation through it.
- */
-typedef struct {
-  Tensor *ten;           ///< Destination tensor, filled in place.
-  float low;             ///< Lower bound of the sampling interval.
-  float high;            ///< Exclusive upper bound of the interval.
-  Generator_ *generator; ///< Private generator, or null for the default.
-} UniformParams;
-
-/**
- * @brief Fill @p params.ten with uniform samples drawn from
- *        [@p params.low, @p params.high).
+ * The caller provides a live CPU tensor of a floating point type whose
+ * parameters, layout and interval were already validated by
+ * @ref uniform(). Contiguous layouts use the SIMD variants; strided
+ * layouts scatter samples in logical row-major order. Both honor the
+ * tensor's byte offset.
  *
- * @details
- * The samples land in the tensor's own storage, so the call is
- * in-place. Without a private generator the live process default is
- * consumed, which advances the shared stream.
+ * @param[in] params Validated execution values.
  *
- * The caller provides a live CPU tensor of a floating point type
- * and a generator that lives on the same device.
- *
- * @param[in] params Destination tensor, sampling interval, and
- *                   generator handle.
+ * @pre @p params and @p params->ten are non-null.
+ * @pre @p params->ten is an allocated CPU floating tensor whose layout and
+ *      range were validated by @ref uniform().
  *
  * @return Status with @c err set to @c novaSuccess on success.
  */
-novaStatus_t uniform_cpu_impl(const UniformParams *params);
+novaStatus_t uniform_cpu_impl(const UniformCpuExecParams *params);
+
 #ifdef __cplusplus
 }
 #endif
