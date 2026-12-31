@@ -859,7 +859,7 @@ novaStatus_t collect(Tensor *ten) {
       }
     }
     version_handle_release(&cur->version);
-    free(cur);
+    free_grad_shell(cur);
     cur = nxt;
   }
   if (failed != nullptr) {
