@@ -24,9 +24,8 @@
 #include <ncore/core/storage.h>
 
 #include <tests/common/Gpu.hpp>
+#include <tests/common/Pool.hpp>
 #include <tests/common/Status.hpp>
-
-#include "utils/Pool.hpp"
 
 namespace {
 
