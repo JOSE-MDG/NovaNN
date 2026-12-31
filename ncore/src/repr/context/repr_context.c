@@ -65,18 +65,10 @@ static inline double lane_abs_double(const Tensor *ten, const void *ptr,
     v = *(const double *)ptr;
     break;
   case Float16:
-#ifdef _GNUC_CLANG_
     v = (double)*(const float16 *)ptr;
-#else
-    v = (double)fp16_to_float(*(const float16 *)ptr);
-#endif
     break;
   case BFloat16:
-#ifdef _GNUC_CLANG_
     v = (double)*(const bfloat16 *)ptr;
-#else
-    v = (double)fp16_to_float(*(const bfloat16 *)ptr);
-#endif
     break;
   case Float8E4M3fn:
     v = (double)fp8e4m3fn_to_float(*(const float8_e4m3fn *)ptr);
