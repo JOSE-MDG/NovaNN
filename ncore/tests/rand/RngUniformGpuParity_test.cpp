@@ -53,6 +53,7 @@ using tests::rand::UniformDtypeCase;
 using tests::tensor::DeviceMirror;
 using tests::tensor::expectBytesDiffer;
 using tests::tensor::expectBytesEqual;
+using tests::tensor::tensorVersion;
 
 /// @brief Assert a GPU fill matches CPU bytes, state and sampled range.
 void expectGpuUniformMatchesCpu(const UniformDtypeCase &cs, size_t count,
@@ -63,14 +64,15 @@ void expectGpuUniformMatchesCpu(const UniformDtypeCase &cs, size_t count,
   novaStatus_t st{};
   TensorCXX cpu({count}, cs.dtype, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
-  const int64_t cpuVersionBefore = cpu.mutableCTensor().version_;
+  const uint32_t cpuVersionBefore = tensorVersion(cpu.mutableCTensor());
 
   DeviceMirror mirror(count, cs.dtype);
   ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
-  const int64_t gpuVersionBefore = mirror.devTen().version_;
+  const uint32_t gpuVersionBefore = tensorVersion(mirror.devTen());
 
   Generator_ cpuGen = makeGenerator(Philox4x32, kDeviceCPU);
-  Generator_ gpuGen = makeGenerator(Philox4x32, mirror.devTen().device);
+  Generator_ gpuGen =
+      makeGenerator(Philox4x32, mirror.devTen().device);
 
   UniformParams cpuParams{
       .ten = &cpu.mutableCTensor(),
@@ -86,8 +88,9 @@ void expectGpuUniformMatchesCpu(const UniformDtypeCase &cs, size_t count,
       .generator = &gpuGen,
   };
   expectOk(uniform(&gpuParams), "gpu parity fill");
-  EXPECT_EQ(cpu.mutableCTensor().version_, cpuVersionBefore + int64_t{1});
-  EXPECT_EQ(mirror.devTen().version_, gpuVersionBefore + int64_t{1});
+  EXPECT_EQ(tensorVersion(cpu.mutableCTensor()),
+            cpuVersionBefore + uint32_t{1});
+  EXPECT_EQ(tensorVersion(mirror.devTen()), gpuVersionBefore + uint32_t{1});
 
   mirror.fetch();
   expectBytesEqual(cpu.mutableCTensor().data.data, mirror.homeTen().data.data,
@@ -172,9 +175,10 @@ void checkGpuUniformRejection(DType_ dtype, float low, float high,
   expectOk(transfer_to(kDeviceCPU, ten.mutableCTensor().device, pattern.data(),
                        ten.mutableCTensor().data.data, pattern.size(), false),
            "rejection pattern h2d");
-  Generator_ gen = makeGenerator(Philox4x32, ten.mutableCTensor().device);
+  Generator_ gen =
+      makeGenerator(Philox4x32, ten.mutableCTensor().device);
   Generator_ before = cloneGenerator(gen);
-  const int64_t versionBefore = ten.mutableCTensor().version_;
+  const uint32_t versionBefore = tensorVersion(ten.mutableCTensor());
   UniformParams params{
       .ten = &ten.mutableCTensor(),
       .low = low,
@@ -182,7 +186,7 @@ void checkGpuUniformRejection(DType_ dtype, float low, float high,
       .generator = &gen,
   };
   expectError(uniform(&params), expected, ctx);
-  EXPECT_EQ(ten.mutableCTensor().version_, versionBefore);
+  EXPECT_EQ(tensorVersion(ten.mutableCTensor()), versionBefore);
   expectGeneratorExactEqual(gen, before, ctx);
   expectOk(transf_tensor_from_device(&ten.mutableCTensor(),
                                      &home.mutableCTensor(), false),
@@ -319,10 +323,11 @@ TEST(RngUniformGpuParity, RejectsExpandedAndOverlappingGpuViews) {
                                      lc.strides, lc.offset, &st);
     ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
 
-    Generator_ gen = makeGenerator(Philox4x32, base.mutableCTensor().device);
+    Generator_ gen =
+        makeGenerator(Philox4x32, base.mutableCTensor().device);
     Generator_ untouched =
         makeGenerator(Philox4x32, base.mutableCTensor().device);
-    const int64_t versionBefore = view.get()->version_;
+    const uint32_t versionBefore = tensorVersion(*view.get());
     UniformParams params{
         .ten = view.get(),
         .low = cs.low,
@@ -330,7 +335,7 @@ TEST(RngUniformGpuParity, RejectsExpandedAndOverlappingGpuViews) {
         .generator = &gen,
     };
     expectError(uniform(&params), novaInvalidMemoryLayout, "gpu layout");
-    EXPECT_EQ(view.get()->version_, versionBefore);
+    EXPECT_EQ(tensorVersion(*view.get()), versionBefore);
     expectGeneratorExactEqual(gen, untouched,
                               "gpu rejected layout touched gen");
     expectOk(transf_tensor_from_device(&base.mutableCTensor(),
@@ -398,9 +403,10 @@ TEST(RngUniformGpuParity, ZeroSizeInvalidRangeRejectedBeforeEmptyReturn) {
     novaStatus_t st{};
     TensorCXX ten({0U}, rc.dtype, kDeviceGPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
-    Generator_ gen = makeGenerator(Philox4x32, ten.mutableCTensor().device);
+    Generator_ gen =
+        makeGenerator(Philox4x32, ten.mutableCTensor().device);
     Generator_ before = cloneGenerator(gen);
-    const int64_t versionBefore = ten.mutableCTensor().version_;
+    const uint32_t versionBefore = tensorVersion(ten.mutableCTensor());
     UniformParams params{
         .ten = &ten.mutableCTensor(),
         .low = rc.low,
@@ -409,7 +415,7 @@ TEST(RngUniformGpuParity, ZeroSizeInvalidRangeRejectedBeforeEmptyReturn) {
     };
     expectError(uniform(&params), novaInvalidValue,
                 "gpu zero-size invalid range");
-    EXPECT_EQ(ten.mutableCTensor().version_, versionBefore);
+    EXPECT_EQ(tensorVersion(ten.mutableCTensor()), versionBefore);
     expectGeneratorExactEqual(gen, before,
                               "gpu zero-size invalid range touched generator");
   }
@@ -430,10 +436,11 @@ TEST(RngUniformGpuParity, RejectsXoshiroEngineOnGpuUniform) {
                        ten.mutableCTensor().data.data, pattern.size(), false),
            "xoshiro pattern h2d");
 
-  Generator_ gen = makeGenerator(Philox4x32, ten.mutableCTensor().device);
+  Generator_ gen =
+      makeGenerator(Philox4x32, ten.mutableCTensor().device);
   gen.engine = Xoshiro256;
   const Generator_ before = gen;
-  const int64_t versionBefore = ten.mutableCTensor().version_;
+  const uint32_t versionBefore = tensorVersion(ten.mutableCTensor());
   UniformParams params{
       .ten = &ten.mutableCTensor(),
       .low = cs.low,
@@ -442,7 +449,7 @@ TEST(RngUniformGpuParity, RejectsXoshiroEngineOnGpuUniform) {
   };
   expectError(uniform(&params), novaInvalidValue,
               "xoshiro engine on gpu uniform");
-  EXPECT_EQ(ten.mutableCTensor().version_, versionBefore);
+  EXPECT_EQ(tensorVersion(ten.mutableCTensor()), versionBefore);
   expectGeneratorExactEqual(gen, before, "xoshiro rejection touched gen");
   expectOk(transf_tensor_from_device(&ten.mutableCTensor(),
                                      &home.mutableCTensor(), false),
@@ -511,7 +518,8 @@ TEST(RngUniformGpuParity, DegenerateRangesMatchCpu) {
     DeviceMirror mirror(kCount, rc.dtype);
     ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
     Generator_ cpuGen = makeGenerator(Philox4x32, kDeviceCPU);
-    Generator_ gpuGen = makeGenerator(Philox4x32, mirror.devTen().device);
+    Generator_ gpuGen =
+        makeGenerator(Philox4x32, mirror.devTen().device);
     UniformParams cpuParams{
         .ten = &cpu.mutableCTensor(),
         .low = rc.low,
@@ -555,8 +563,8 @@ TEST(RngUniformGpuParity, DefaultGeneratorMatchesExplicitReference) {
   EXPECT_EQ(before.subsequence, uint64_t{0});
   EXPECT_EQ(before.offset, uint64_t{0});
 
-  Generator_ refGen =
-      makeGenerator(Philox4x32, kDeviceCPU, kUniformSeed, uint64_t{0});
+  Generator_ refGen = makeGenerator(Philox4x32, kDeviceCPU,
+                                    kUniformSeed, uint64_t{0});
   TensorCXX refFirst({kCount}, cs.dtype, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
   UniformParams refFirstParams{
@@ -627,7 +635,8 @@ TEST(RngUniformGpuParity, SnapshotAtBlockBoundaryReproducesNextFill) {
                  << "dtype=" << cs.label << " count=" << count);
     DeviceMirror boundary(count, cs.dtype);
     ASSERT_EQ(boundary.st.err, novaSuccess) << messageOf(boundary.st);
-    Generator_ gen = makeGenerator(Philox4x32, boundary.devTen().device);
+    Generator_ gen =
+        makeGenerator(Philox4x32, boundary.devTen().device);
     UniformParams boundaryParams{
         .ten = &boundary.devTen(),
         .low = cs.low,
@@ -656,8 +665,8 @@ TEST(RngUniformGpuParity, SnapshotAtBlockBoundaryReproducesNextFill) {
         next.homeTen().data.data, next.homeTen().data.data + (count * item));
 
     Generator_ restored{};
-    expectOk(generator_init(&restored, Philox4x32, gen.device, gen.seed,
-                            gen.subsequence),
+    expectOk(generator_init(&restored, Philox4x32, gen.device,
+                            gen.seed, gen.subsequence),
              "restored init");
     expectOk(generator_set_state(&restored, snap.data(), capacity), "restore");
     EXPECT_EQ(restored.lane_count, 0U);
@@ -697,7 +706,8 @@ TEST(RngUniformGpuParity, EngineStreamOrdersFillBeforeFetch) {
   ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
 
   Generator_ cpuGen = makeGenerator(Philox4x32, kDeviceCPU);
-  Generator_ gpuGen = makeGenerator(Philox4x32, first.devTen().device);
+  Generator_ gpuGen =
+      makeGenerator(Philox4x32, first.devTen().device);
   UniformParams cpuFirstParams{
       .ten = &cpuFirst.mutableCTensor(),
       .low = cs.low,
@@ -761,9 +771,10 @@ TEST(RngUniformGpuParity, ZeroSizeFillLeavesPatternAndStateUntouched) {
   ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
   ASSERT_EQ(zeroView.get()->size, size_t{0});
 
-  Generator_ gen = makeGenerator(Philox4x32, base.mutableCTensor().device);
+  Generator_ gen =
+      makeGenerator(Philox4x32, base.mutableCTensor().device);
   Generator_ before = cloneGenerator(gen);
-  const int64_t viewVersionBefore = zeroView.get()->version_;
+  const uint32_t viewVersionBefore = tensorVersion(*zeroView.get());
   UniformParams params{
       .ten = zeroView.get(),
       .low = cs.low,
@@ -771,14 +782,15 @@ TEST(RngUniformGpuParity, ZeroSizeFillLeavesPatternAndStateUntouched) {
       .generator = &gen,
   };
   expectOk(uniform(&params), "gpu zero-size view fill");
-  EXPECT_EQ(zeroView.get()->version_, viewVersionBefore + int64_t{1});
+  EXPECT_EQ(tensorVersion(*zeroView.get()), viewVersionBefore + uint32_t{1});
   expectGeneratorExactEqual(gen, before, "gpu zero-size view advanced gen");
   expectOk(transf_tensor_from_device(&base.mutableCTensor(),
                                      &home.mutableCTensor(), false),
            "fetch gpu zero pattern");
   expectBytesEqual(home.mutableCTensor().data.data, pattern.data(),
                    pattern.size(), "gpu zero-size view wrote buffer");
-  EXPECT_EQ(base.mutableCTensor().version_, int64_t{0});
+  EXPECT_EQ(tensorVersion(base.mutableCTensor()),
+            viewVersionBefore + uint32_t{1});
 
   TensorCXX empty({0U}, cs.dtype, kDeviceGPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
@@ -792,7 +804,7 @@ TEST(RngUniformGpuParity, ZeroSizeFillLeavesPatternAndStateUntouched) {
       .generator = nullptr,
   };
   expectOk(uniform(&emptyParams), "gpu empty default fill");
-  EXPECT_EQ(empty.mutableCTensor().version_, int64_t{1});
+  EXPECT_EQ(tensorVersion(empty.mutableCTensor()), uint32_t{1});
   Generator_ defaultAfter{};
   expectOk(default_generator(empty.mutableCTensor().device, &defaultAfter),
            "gpu default after");
