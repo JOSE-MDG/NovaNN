@@ -101,7 +101,8 @@ TEST(RngGpuParity, FillU32MatchesHostBitwise) {
   DeviceMirror mirror(kN, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
   expectOk(launchRngFillU32Kernel(key.data(), base.data(),
-                                  mirror.devTen().data.u32, kN),
+                                  mirror.devTen().data.u32, kN,
+                                  mirror.devTen().device.id),
            "device");
   mirror.fetch();
 
@@ -123,7 +124,8 @@ TEST(RngGpuParity, FillU64MatchesHostBitwise) {
   DeviceMirror mirror(kN, kUnSigned64);
   ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
   expectOk(launchRngFillU64Kernel(key.data(), base.data(),
-                                  mirror.devTen().data.u64, kN),
+                                  mirror.devTen().data.u64, kN,
+                                  mirror.devTen().device.id),
            "device");
   mirror.fetch();
 
@@ -145,7 +147,8 @@ TEST(RngGpuParity, PartialTailMatchesHostBitwise) {
   DeviceMirror mirror(kN, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
   expectOk(launchRngFillU32Kernel(key.data(), base.data(),
-                                  mirror.devTen().data.u32, kN),
+                                  mirror.devTen().data.u32, kN,
+                                  mirror.devTen().device.id),
            "device");
   mirror.fetch();
 
@@ -168,7 +171,8 @@ TEST(RngGpuParity, CounterCrossesCountsAcross32Bit) {
   DeviceMirror mirror(kN, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
   expectOk(launchRngFillU32Kernel(gen.state.philox.key, boundary.data(),
-                                  mirror.devTen().data.u32, kN),
+                                  mirror.devTen().data.u32, kN,
+                                  mirror.devTen().device.id),
            "device");
   mirror.fetch();
 
@@ -191,7 +195,8 @@ TEST(RngGpuParity, CounterCrossesCountsAcross64Bit) {
   DeviceMirror mirror(kN, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
   expectOk(launchRngFillU32Kernel(gen.state.philox.key, boundary.data(),
-                                  mirror.devTen().data.u32, kN),
+                                  mirror.devTen().data.u32, kN,
+                                  mirror.devTen().device.id),
            "device");
   mirror.fetch();
 
@@ -208,14 +213,16 @@ TEST(RngGpuParity, ZeroDemandSucceedsAndLeavesTheBufferAlone) {
   ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
 
   expectOk(launchRngFillU32Kernel(gen.state.philox.key, gen.state.philox.ctr,
-                                  mirror.devTen().data.u32, kN),
+                                  mirror.devTen().data.u32, kN,
+                                  mirror.devTen().device.id),
            "pattern launch");
   mirror.fetch();
   const std::vector<uint32_t> pattern(mirror.homeTen().data.u32,
                                       mirror.homeTen().data.u32 + kN);
 
   const novaStatus_t zero = launchRngFillU32Kernel(
-      gen.state.philox.key, gen.state.philox.ctr, mirror.devTen().data.u32, 0);
+      gen.state.philox.key, gen.state.philox.ctr, mirror.devTen().data.u32, 0,
+      mirror.devTen().device.id);
   expectOk(zero, "zero demand");
   mirror.fetch();
   expectBytesEqual(pattern.data(), mirror.homeTen().data.u32,
