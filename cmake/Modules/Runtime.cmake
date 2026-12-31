@@ -1,15 +1,17 @@
 #[=======================================================================[.rst:
-NovaNNRuntime
--------------
+Runtime
+-------
 
 Top-level orchestrator: includes all detection and configuration
 modules and prints a capabilities summary (SIMD flags, threading
-backends, GPU backends, GTest, LTO, ccache, sanitizer status).
+backends, GPU backends, vendor libraries, GTest, LTO, ccache,
+sanitizer status).
 
-When ``USE_CUDA`` or ``USE_HIP`` is ``OFF`` the module defines empty
-stub functions for the corresponding ``nova_configure_*`` API so that
-callers do not need to guard every call site.  The same is done for
-GTest when ``BUILD_TESTING`` is ``OFF`` or the library is not found.
+When ``USE_CUDA``, ``USE_HIP``, ``USE_DNNL``, ``USE_CUDNN`` or
+``USE_MIOPEN`` is ``OFF`` the module defines empty stub functions for
+the corresponding ``nova_configure_*`` API so that callers do not
+need to guard every call site.  The same is done for GTest when
+``BUILD_TESTING`` is ``OFF`` or the library is not found.
 
 Finally defines the ``nova_codegen`` custom target (aliased as
 ``nova::codegen``) that runs the auto-code generation command
@@ -23,9 +25,9 @@ without generating anything.
 
 include(Detect/simd/DetectSIMD)
 include(Detect/ccache/DetectCcache)
-include(Modules/NovaNNCPU)
-include(Modules/NovaNNBuildFlags)
-include(Modules/NovaNNHandleCompilerRT)
+include(Modules/CPU)
+include(Modules/BuildFlags)
+include(Modules/HandleCompilerRT)
 
 if(BUILD_TESTING)
     include(Detect/testing/DetectGTest)
@@ -44,7 +46,7 @@ else()
 endif()
 
 if(USE_CUDA)
-    include(Modules/NovaNNCUDA)
+    include(Modules/CUDA)
 else()
     set(NOVA_HAS_CUDA 0 CACHE INTERNAL "")
 
@@ -62,7 +64,7 @@ else()
 endif()
 
 if(USE_HIP)
-    include(Modules/NovaNNHIP)
+    include(Modules/HIP)
 else()
     set(NOVA_HAS_HIP 0 CACHE INTERNAL "")
 
@@ -76,6 +78,33 @@ else()
     endfunction()
 
     function(nova_configure_hip_target TARGET)
+    endfunction()
+endif()
+
+if(USE_DNNL)
+    include(Modules/OneDNN)
+else()
+    set(NOVA_HAS_DNNL 0)
+
+    function(nova_configure_dnnl_target TARGET)
+    endfunction()
+endif()
+
+if(USE_CUDNN)
+    include(Modules/CUDNN)
+else()
+    set(NOVA_HAS_CUDNN 0)
+
+    function(nova_configure_cudnn_target TARGET)
+    endfunction()
+endif()
+
+if(USE_MIOPEN)
+    include(Modules/MIOpen)
+else()
+    set(NOVA_HAS_MIOPEN 0)
+
+    function(nova_configure_miopen_target TARGET)
     endfunction()
 endif()
 
@@ -114,6 +143,30 @@ if(USE_HIP)
         message(STATUS "  HIP             : Enabled")
     else()
         message(STATUS "  HIP             : Disabled")
+    endif()
+endif()
+
+if(USE_DNNL)
+    if(NOVA_HAS_DNNL)
+        message(STATUS "  oneDNN          : Enabled")
+    else()
+        message(STATUS "  oneDNN          : Disabled")
+    endif()
+endif()
+
+if(USE_CUDNN)
+    if(NOVA_HAS_CUDNN)
+        message(STATUS "  cuDNN           : Enabled")
+    else()
+        message(STATUS "  cuDNN           : Disabled")
+    endif()
+endif()
+
+if(USE_MIOPEN)
+    if(NOVA_HAS_MIOPEN)
+        message(STATUS "  MIOpen          : Enabled")
+    else()
+        message(STATUS "  MIOpen          : Disabled")
     endif()
 endif()
 
