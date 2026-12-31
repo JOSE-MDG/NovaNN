@@ -42,7 +42,7 @@ constexpr uint64_t kSubDev = 11;
 
 /// @brief One CPU Philox handle for the host side checks.
 GeneratorCXX hostGen(uint64_t seed, uint64_t subsequence) {
-  return GeneratorCXX(Philox4x32, kDeviceCPU, seed, subsequence);
+  return GeneratorCXX(RngEngine::Philox4x32, kDeviceCPU, seed, subsequence);
 }
 
 TEST(RngGenerator, SameInputsProduceSameBits) {
@@ -198,14 +198,14 @@ TEST(RngGenerator, CopyForkMatchesClone) {
 }
 
 TEST(RngGenerator, FailedInitCloneSurfacesOnNextCall) {
-  GeneratorCXX bad(Xoshiro256, kDeviceGPU, kSeed, 0);
+  GeneratorCXX bad(RngEngine::Xoshiro256, kDeviceGPU, kSeed, 0);
   GeneratorCXX forked = bad.clone();
   expectError(forked.fillU32(nullptr, 0), novaInvalidValue,
               "clone of failed handle");
 }
 
 TEST(RngGenerator, FailedInitSurfacesOnNextCall) {
-  GeneratorCXX bad(Xoshiro256, kDeviceGPU, kSeed, 0);
+  GeneratorCXX bad(RngEngine::Xoshiro256, kDeviceGPU, kSeed, 0);
   expectError(bad.fillU32(nullptr, 0), novaInvalidValue, "failed handle");
 }
 
@@ -215,7 +215,7 @@ TEST(RngGenerator, TensorPlacementMixReportsInvalidDevice) {
       .id = 0,
       .repr = nullptr,
   };
-  GeneratorCXX dev(Philox4x32, gpu0, kSeed, 0);
+  GeneratorCXX dev(RngEngine::Philox4x32, gpu0, kSeed, 0);
   novaStatus_t st{};
   TensorCXX homeTen(std::vector<size_t>{4}, kUnSigned32, kDeviceCPU, false,
                     false, &st);
@@ -232,7 +232,7 @@ TEST(RngGenerator, DeviceFillMatchesHostBitwise) {
   std::array<uint32_t, kN> hostBits{};
   expectOk(host.fillU32(hostBits.data(), kN), "host fill");
 
-  GeneratorCXX dev(Philox4x32, kDeviceGPU, kSeed, kSubDev);
+  GeneratorCXX dev(RngEngine::Philox4x32, kDeviceGPU, kSeed, kSubDev);
   DeviceMirror mirror(kN, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
   expectOk(dev.fillU32(mirror.devTen().data.u32, kN), "device fill");
@@ -253,7 +253,7 @@ TEST(RngGenerator, DeviceTailAndContinuationMatchHost) {
   expectOk(host.fillU32(hostBits.data(), kHead), "host head");
   expectOk(host.fillU32(hostBits.data() + kHead, kNext), "host tail");
 
-  GeneratorCXX dev(Philox4x32, kDeviceGPU, kSeed, kSubDev + 1);
+  GeneratorCXX dev(RngEngine::Philox4x32, kDeviceGPU, kSeed, kSubDev + 1);
   DeviceMirror mirror(kN, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
   expectOk(dev.fillU32(mirror.devTen().data.u32, kHead), "device head");
@@ -266,7 +266,7 @@ TEST(RngGenerator, DeviceTailAndContinuationMatchHost) {
 
 TEST(RngGenerator, DeviceByteTailRejected) {
   NOVA_TEST_REQUIRE_GPU();
-  GeneratorCXX dev(Philox4x32, kDeviceGPU, kSeed, 0);
+  GeneratorCXX dev(RngEngine::Philox4x32, kDeviceGPU, kSeed, 0);
   DeviceMirror mirror(4, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
   const novaStatus_t rejected = dev.fillBytes(mirror.devTen().data.data, 6);
@@ -284,7 +284,7 @@ TEST(RngGenerator, DeviceU64FillMatchesHostBitwise) {
   expectOk(host.fillU64(hostBits.data(), kHead), "host head");
   expectOk(host.fillU64(hostBits.data() + kHead, kNext), "host tail");
 
-  GeneratorCXX dev(Philox4x32, kDeviceGPU, kSeed, kSubDev + 2);
+  GeneratorCXX dev(RngEngine::Philox4x32, kDeviceGPU, kSeed, kSubDev + 2);
   DeviceMirror mirror(kN, kUnSigned64);
   ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
   expectOk(dev.fillU64(mirror.devTen().data.u64, kHead), "device head");
@@ -301,7 +301,7 @@ TEST(RngGenerator, DeviceByteFillRoundTrip) {
   std::array<uint8_t, 8> hostBits{};
   expectOk(host.fillBytes(hostBits.data(), hostBits.size()), "host byte fill");
 
-  GeneratorCXX dev(Philox4x32, kDeviceGPU, kSeed, kSubDev + 3);
+  GeneratorCXX dev(RngEngine::Philox4x32, kDeviceGPU, kSeed, kSubDev + 3);
   DeviceMirror mirror(2, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
   expectOk(dev.fillBytes(mirror.devTen().data.data, 8), "device byte fill");
@@ -317,7 +317,7 @@ TEST(RngGenerator, DeviceFillSurvivesHostDelayBeforeRead) {
   std::array<uint32_t, 8> hostBits{};
   expectOk(host.fillU32(hostBits.data(), hostBits.size()), "host fill");
 
-  GeneratorCXX dev(Philox4x32, kDeviceGPU, kSeed, kSubDev + 4);
+  GeneratorCXX dev(RngEngine::Philox4x32, kDeviceGPU, kSeed, kSubDev + 4);
   DeviceMirror mirror(8, kUnSigned32);
   ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
   expectOk(dev.fillU32(mirror.devTen().data.u32, 8), "device fill");

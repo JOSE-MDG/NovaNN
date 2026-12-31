@@ -245,7 +245,8 @@ TEST(IEEESemantic, QuantizationIsMonotonic) {
 
     // Seeded pseudo-random mantissas inside [1, 2) scaled across binades.
     std::vector<uint32_t> draws(2048);
-    ncore::wrappers::GeneratorCXX rng(Philox4x32, kDeviceCPU, kDefaultSeed);
+    ncore::wrappers::GeneratorCXX rng(RngEngine::Philox4x32, kDeviceCPU,
+                                      kDefaultSeed);
     ASSERT_EQ(rng.fillU32(draws.data(), draws.size()).err, novaSuccess);
     for (int i = 0; i < 1024; ++i) {
       const double frac =
@@ -319,7 +320,8 @@ TEST(IEEESemantic, SignSymmetryHolds) {
     const uint64_t signBit = 1ULL << (tests::casting::totalBits(fmt.spec) - 1);
 
     std::vector<uint32_t> draws(1024);
-    ncore::wrappers::GeneratorCXX rng(Philox4x32, kDeviceCPU, kDefaultSeed, 1U);
+    ncore::wrappers::GeneratorCXX rng(RngEngine::Philox4x32, kDeviceCPU,
+                                      kDefaultSeed, 1U);
     ASSERT_EQ(rng.fillU32(draws.data(), draws.size()).err, novaSuccess);
     for (int i = 0; i < 512; ++i) {
       const double frac =

@@ -44,7 +44,8 @@ TEST(RngLease, DrawsThroughTheLeaseAdvanceTheSharedDefault) {
   expectOk(manual_seed(kSeed), "seed");
 
   Generator_ ref{};
-  expectOk(generator_init(&ref, Xoshiro256, kDeviceCPU, kSeed, 0), "ref init");
+  expectOk(generator_init(&ref, RngEngine::Xoshiro256, kDeviceCPU, kSeed, 0),
+           "ref init");
   std::vector<uint32_t> refWhole(kN * 3);
   expectOk(generator_fill_u32(&ref, refWhole.data(), refWhole.size()),
            "ref fill");
@@ -88,7 +89,8 @@ TEST(RngLease, LeaseSpansMultiStepFillsOfBothWidths) {
   constexpr size_t kLast = 3;
 
   Generator_ ref{};
-  expectOk(generator_init(&ref, Xoshiro256, kDeviceCPU, kSeed, 0), "ref init");
+  expectOk(generator_init(&ref, RngEngine::Xoshiro256, kDeviceCPU, kSeed, 0),
+           "ref init");
   std::array<uint32_t, kHead> refHead{};
   std::array<uint64_t, kMid> refMid{};
   std::array<uint32_t, kLast> refLast{};

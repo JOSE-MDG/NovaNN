@@ -35,7 +35,8 @@ TEST(RngDefaults, CpuDefaultFillAdvancesTheSharedStream) {
   expectOk(manual_seed(kSeed), "seed");
 
   Generator_ ref{};
-  expectOk(generator_init(&ref, Xoshiro256, kDeviceCPU, kSeed, 0), "ref init");
+  expectOk(generator_init(&ref, RngEngine::Xoshiro256, kDeviceCPU, kSeed, 0),
+           "ref init");
   std::array<uint32_t, kN * 2> refWhole{};
   expectOk(generator_fill_u32(&ref, refWhole.data(), refWhole.size()),
            "ref fill");
@@ -98,7 +99,8 @@ TEST(RngDefaults, GpuDefaultFillAdvancesTheSharedStream) {
   expectOk(manual_seed(kSeed), "seed");
 
   Generator_ ref{};
-  expectOk(generator_init(&ref, Philox4x32, kDeviceCPU, kSeed, 0), "ref init");
+  expectOk(generator_init(&ref, RngEngine::Philox4x32, kDeviceCPU, kSeed, 0),
+           "ref init");
   std::array<uint32_t, kN * 2> refWhole{};
   expectOk(generator_fill_u32(&ref, refWhole.data(), refWhole.size()),
            "ref fill");

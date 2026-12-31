@@ -402,7 +402,7 @@ void runManualCpuViewCase(const UniformDtypeCase &cs, RngEngine engine,
 TEST(RngUniformCpu, MatchesStreamOracleForAllDtypesAndSizes) {
   for (const UniformDtypeCase &cs : kUniformDtypes) {
     for (const RngEngine engine :
-         {Philox4x32, Xoshiro256}) {
+         {RngEngine::Philox4x32, RngEngine::Xoshiro256}) {
       for (const size_t count : kUniformSizes) {
         expectCpuUniformMatchesOracle(cs, engine, count, "canonical");
       }
@@ -417,7 +417,7 @@ TEST(RngUniformCpu, ExtremeGridBoundsMatchStreamOracle) {
   };
   for (const UniformDtypeCase &cs : kExtremeReducedRanges) {
     for (const RngEngine engine :
-         {Philox4x32, Xoshiro256}) {
+         {RngEngine::Philox4x32, RngEngine::Xoshiro256}) {
       for (const size_t count : kExtremeSizes) {
         expectCpuUniformMatchesOracle(cs, engine, count, "extreme");
       }
@@ -433,7 +433,7 @@ TEST(RngUniformCpu, SplitFillsJoinWholeFill) {
   for (const UniformDtypeCase &cs : kUniformDtypes) {
     const size_t item = dtype_size(cs.dtype);
     for (const RngEngine engine :
-         {Philox4x32, Xoshiro256}) {
+         {RngEngine::Philox4x32, RngEngine::Xoshiro256}) {
       for (const size_t first : kCuts) {
         SCOPED_TRACE(::testing::Message()
                      << "dtype=" << cs.label
@@ -500,7 +500,7 @@ TEST(RngUniformCpu, ChunkBoundarySplitMatchesWholeFill) {
     const size_t chunk = cs.dtype.tag == Float64 ? 32768U : 65536U;
     const size_t total = chunk + 1U;
     for (const RngEngine engine :
-         {Philox4x32, Xoshiro256}) {
+         {RngEngine::Philox4x32, RngEngine::Xoshiro256}) {
       SCOPED_TRACE(::testing::Message() << "dtype=" << cs.label << " engine="
                                         << static_cast<int>(engine));
       novaStatus_t st{};
@@ -553,7 +553,7 @@ TEST(RngUniformCpu, OffsetViewsMatchContiguousForAllDtypes) {
   for (const UniformDtypeCase &cs : kUniformDtypes) {
     const size_t item = dtype_size(cs.dtype);
     for (const RngEngine engine :
-         {Philox4x32, Xoshiro256}) {
+         {RngEngine::Philox4x32, RngEngine::Xoshiro256}) {
       runManualCpuViewCase(cs, engine, 16U, {5U}, {item}, 3U * item,
                            "nonzero byte offset");
     }
@@ -570,18 +570,18 @@ TEST(RngUniformCpu, UnalignedByteOffsetViewsMatchContiguous) {
   const size_t item32 = dtype_size(f32.dtype);
   const size_t item64 = dtype_size(f64.dtype);
 
-  runManualCpuViewCase(f16, Philox4x32, 33U, {17U}, {item16}, 1U,
+  runManualCpuViewCase(f16, RngEngine::Philox4x32, 33U, {17U}, {item16}, 1U,
                        "f16 unaligned offset");
-  runManualCpuViewCase(bf16, Philox4x32, 33U, {17U}, {item16}, 1U,
+  runManualCpuViewCase(bf16, RngEngine::Philox4x32, 33U, {17U}, {item16}, 1U,
                        "bf16 unaligned offset");
   for (size_t offset = 1U; offset <= 3U; ++offset) {
     SCOPED_TRACE(::testing::Message() << "f32 offset=" << offset);
-    runManualCpuViewCase(f32, Philox4x32, 40U, {19U}, {item32},
+    runManualCpuViewCase(f32, RngEngine::Philox4x32, 40U, {19U}, {item32},
                          offset, "f32 unaligned offset");
   }
   for (size_t offset = 1U; offset <= 7U; ++offset) {
     SCOPED_TRACE(::testing::Message() << "f64 offset=" << offset);
-    runManualCpuViewCase(f64, Philox4x32, 28U, {11U}, {item64},
+    runManualCpuViewCase(f64, RngEngine::Philox4x32, 28U, {11U}, {item64},
                          offset, "f64 unaligned offset");
   }
 }
@@ -595,7 +595,7 @@ TEST(RngUniformCpu, Fp8UnalignedViewsCoverHeadBodyTail) {
     const size_t item = dtype_size(dtype);
     for (size_t offset = 1U; offset <= 15U; ++offset) {
       SCOPED_TRACE(::testing::Message() << cs.label << " offset=" << offset);
-      runManualCpuViewCase(cs, Philox4x32, kBacking, {kCount},
+      runManualCpuViewCase(cs, RngEngine::Philox4x32, kBacking, {kCount},
                            {item}, offset, "fp8 unaligned head body tail");
     }
   }
@@ -674,8 +674,8 @@ TEST(RngUniformCpu, ParallelPathsHonorPhiloxParkedLanesAtFloors) {
                                             {pc.count}, {stride}, 0U, &st);
         ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
 
-        Generator_ refGen = makeGenerator(Philox4x32, kDeviceCPU);
-        Generator_ parGen = makeGenerator(Philox4x32, kDeviceCPU);
+        Generator_ refGen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
+        Generator_ parGen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
         seedPhiloxLaneState(&refGen, parked);
         seedPhiloxLaneState(&parGen, parked);
         expectGeneratorExactEqual(parGen, refGen, "seeded handles");
@@ -715,7 +715,7 @@ TEST(RngUniformCpu, StridedViewsMatchLogicalRowMajorOrder) {
   const size_t item64 = dtype_size(f64.dtype);
 
   for (const RngEngine engine :
-       {Philox4x32, Xoshiro256}) {
+       {RngEngine::Philox4x32, RngEngine::Xoshiro256}) {
     runManualCpuViewCase(f32, engine, 24U, {2U, 4U}, {6U * item32, item32},
                          7U * item32, "sliced rows");
     runManualCpuViewCase(f32, engine, 20U, {5U, 2U}, {4U * item32, 2U * item32},
@@ -724,9 +724,9 @@ TEST(RngUniformCpu, StridedViewsMatchLogicalRowMajorOrder) {
                          {20U * item32, 5U * item32, 2U * item32}, 21U * item32,
                          "3D strided");
   }
-  runManualCpuViewCase(f64, Philox4x32, 24U, {2U, 4U},
+  runManualCpuViewCase(f64, RngEngine::Philox4x32, 24U, {2U, 4U},
                        {6U * item64, item64}, 7U * item64, "f64 sliced rows");
-  runManualCpuViewCase(f32, Philox4x32, 8U, {1U, 5U}, {0U, item32},
+  runManualCpuViewCase(f32, RngEngine::Philox4x32, 8U, {1U, 5U}, {0U, item32},
                        0U, "shape-one zero stride");
 }
 
@@ -743,7 +743,7 @@ TEST(RngUniformCpu, PublicTransposeAndPermuteMatchContiguous) {
   Tensor transposed = transpose(&base.mutableCTensor(), &st, 0, 1);
   ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
   ScopedTensor transposeView(transposed);
-  expectCpuViewMatchesContiguous(cs, Philox4x32, base, transposeView,
+  expectCpuViewMatchesContiguous(cs, RngEngine::Philox4x32, base, transposeView,
                                  pattern, "public transpose");
 
   TensorCXX cube({2U, 3U, 4U}, cs.dtype, kDeviceCPU, false, false, &st);
@@ -757,7 +757,7 @@ TEST(RngUniformCpu, PublicTransposeAndPermuteMatchContiguous) {
   Tensor permuted = permute(&cube.mutableCTensor(), &st, dims.data());
   ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
   ScopedTensor permuteView(permuted);
-  expectCpuViewMatchesContiguous(cs, Xoshiro256, cube, permuteView,
+  expectCpuViewMatchesContiguous(cs, RngEngine::Xoshiro256, cube, permuteView,
                                  cubePattern, "public permute");
 }
 
@@ -800,8 +800,8 @@ TEST(RngUniformCpu, RejectsExpandedAndOverlappingLayouts) {
                                      lc.strides, lc.offset, &st);
     ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
 
-    Generator_ gen = makeGenerator(Philox4x32, kDeviceCPU);
-    Generator_ untouched = makeGenerator(Philox4x32, kDeviceCPU);
+    Generator_ gen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
+    Generator_ untouched = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
     const uint32_t versionBefore = tensorVersion(*view.get());
     UniformParams params{
         .ten = view.get(),
@@ -867,7 +867,7 @@ TEST(RngUniformCpu, SingleGridRangesProduceTheRepresentableEndpoint) {
     novaStatus_t st{};
     TensorCXX ten({kCount}, rc.dtype, kDeviceCPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
-    Generator_ gen = makeGenerator(Philox4x32, kDeviceCPU);
+    Generator_ gen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
     UniformParams params{
         .ten = &ten.mutableCTensor(),
         .low = rc.low,
@@ -879,7 +879,7 @@ TEST(RngUniformCpu, SingleGridRangesProduceTheRepresentableEndpoint) {
         constantOneBytes(rc.dtype, kCount);
     expectBytesEqual(ten.mutableCTensor().data.data, expected.data(),
                      expected.size(), "single-grid endpoint bytes");
-    Generator_ ref = makeGenerator(Philox4x32, kDeviceCPU);
+    Generator_ ref = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
     std::vector<uint32_t> raw(kCount);
     expectOk(generator_fill_u32(&ref, raw.data(), kCount), "raw reference");
     expectGeneratorExactEqual(gen, ref, "single-grid generator state");
@@ -901,10 +901,10 @@ TEST(RngUniformCpu, F64AdjacentFloatBoundsMatchOracle) {
   novaStatus_t st{};
   TensorCXX ten({kCount}, cs.dtype, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
-  Generator_ gen = makeGenerator(Philox4x32, kDeviceCPU);
+  Generator_ gen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
   Generator_ refGen{};
   const std::vector<unsigned char> expected =
-      makeCpuOracleBytes(cs, Philox4x32, kCount, &refGen);
+      makeCpuOracleBytes(cs, RngEngine::Philox4x32, kCount, &refGen);
   UniformParams params{
       .ten = &ten.mutableCTensor(),
       .low = cs.low,
@@ -937,7 +937,7 @@ TEST(RngUniformCpu, DefaultGeneratorMatchesExplicitReference) {
   EXPECT_EQ(before.subsequence, uint64_t{0});
   EXPECT_EQ(before.offset, uint64_t{0});
 
-  Generator_ refGen = makeGenerator(Xoshiro256, kDeviceCPU,
+  Generator_ refGen = makeGenerator(RngEngine::Xoshiro256, kDeviceCPU,
                                     kUniformSeed, uint64_t{0});
   novaStatus_t st{};
   TensorCXX first({kFirst}, cs.dtype, kDeviceCPU, false, false, &st);
@@ -1012,7 +1012,7 @@ TEST(RngUniformCpu, ZeroSizeFillLeavesPatternAndStateUntouched) {
   ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
   ASSERT_EQ(zeroView.get()->size, size_t{0});
 
-  Generator_ gen = makeGenerator(Philox4x32, kDeviceCPU);
+  Generator_ gen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
   Generator_ before = cloneGenerator(gen);
   const uint32_t viewVersionBefore = tensorVersion(*zeroView.get());
   UniformParams viewParams{

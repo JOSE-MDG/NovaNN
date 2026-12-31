@@ -356,7 +356,7 @@ inline void expectGeneratorCoreEqual(const Generator_ &actual,
     ADD_FAILURE() << ctx << " engine mismatch";
     return;
   }
-  if (actual.engine == Philox4x32) {
+  if (actual.engine == RngEngine::Philox4x32) {
     for (size_t i = 0; i < 4U; ++i) {
       EXPECT_EQ(actual.state.philox.ctr[i], expected.state.philox.ctr[i])
           << ctx << " ctr[" << i << "]";

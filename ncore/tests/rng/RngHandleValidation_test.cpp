@@ -27,7 +27,7 @@ void stampSentinel(Generator_ *gen) {
   gen->subsequence = 7;
   gen->offset = 9;
   gen->device = kDeviceCPU;
-  gen->engine = Philox4x32;
+  gen->engine = RngEngine::Philox4x32;
 }
 
 void expectSentinel(const Generator_ &gen, const char *ctx) {
@@ -35,7 +35,7 @@ void expectSentinel(const Generator_ &gen, const char *ctx) {
   EXPECT_EQ(gen.subsequence, 7U) << ctx;
   EXPECT_EQ(gen.offset, 9U) << ctx;
   EXPECT_EQ(gen.device, kDeviceCPU) << ctx;
-  EXPECT_EQ(gen.engine, Philox4x32) << ctx;
+  EXPECT_EQ(gen.engine, RngEngine::Philox4x32) << ctx;
 }
 
 TEST(RngHandleValidation, InitRejectsXoshiroOnGpuAndKeepsSentinel) {
@@ -43,7 +43,7 @@ TEST(RngHandleValidation, InitRejectsXoshiroOnGpuAndKeepsSentinel) {
   stampSentinel(&gen);
 
   const novaStatus_t st =
-      generator_init(&gen, Xoshiro256, kDeviceGPU, kSeed, 0);
+      generator_init(&gen, RngEngine::Xoshiro256, kDeviceGPU, kSeed, 0);
 
   EXPECT_EQ(st.err, novaInvalidValue)
       << "Xoshiro owns no device fill path" << messageOf(st);
@@ -67,8 +67,8 @@ TEST(RngHandleValidation, InitRejectsUnknownDevice) {
   stampSentinel(&gen);
 
   const novaStatus_t st = generator_init(
-      &gen, Philox4x32, Device_{static_cast<DeviceTag>(77), -1, nullptr}, kSeed,
-      0);
+      &gen, RngEngine::Philox4x32,
+      Device_{static_cast<DeviceTag>(77), -1, nullptr}, kSeed, 0);
 
   EXPECT_EQ(st.err, novaInvalidDevice)
       << "unknown device must not fall through to the CPU path"
@@ -108,8 +108,9 @@ TEST(RngHandleValidation, FillOnGpuWithXoshiroStaysRejected) {
       .repr = nullptr,
   };
   Generator_ gen{};
-  ASSERT_EQ(generator_init(&gen, Philox4x32, gpu0, kSeed, 0).err, novaSuccess);
-  gen.engine = Xoshiro256;
+  ASSERT_EQ(generator_init(&gen, RngEngine::Philox4x32, gpu0, kSeed, 0).err,
+            novaSuccess);
+  gen.engine = RngEngine::Xoshiro256;
 
   std::array<uint32_t, 4> out{};
   const novaStatus_t st = generator_fill_u32(&gen, out.data(), out.size());

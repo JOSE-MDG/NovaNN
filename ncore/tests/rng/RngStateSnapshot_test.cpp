@@ -26,7 +26,7 @@ constexpr size_t kMaxSnapshot = 16;
 
 TEST(RngStateSnapshot, SnapshotWritesNothingPastThePassedCapacity) {
   Generator_ philox{};
-  expectOk(generator_init(&philox, Philox4x32, kDeviceCPU, kSeed, 0),
+  expectOk(generator_init(&philox, RngEngine::Philox4x32, kDeviceCPU, kSeed, 0),
            "philox init");
 
   constexpr uint64_t kSentinel = 0xA5A5A5A5A5A5A5A5ULL;
@@ -45,8 +45,9 @@ TEST(RngStateSnapshot, SnapshotWritesNothingPastThePassedCapacity) {
 
 TEST(RngStateSnapshot, XoshiroSnapshotReportsFiveEntries) {
   Generator_ xoshiro{};
-  expectOk(generator_init(&xoshiro, Xoshiro256, kDeviceCPU, kSeed, 0),
-           "xoshiro init");
+  expectOk(
+      generator_init(&xoshiro, RngEngine::Xoshiro256, kDeviceCPU, kSeed, 0),
+      "xoshiro init");
 
   size_t capacity = kMaxSnapshot;
   std::array<uint64_t, kMaxSnapshot> snap{};
@@ -58,7 +59,7 @@ TEST(RngStateSnapshot, XoshiroSnapshotReportsFiveEntries) {
 
 TEST(RngStateSnapshot, PhiloxSnapshotReportsSevenEntries) {
   Generator_ philox{};
-  expectOk(generator_init(&philox, Philox4x32, kDeviceCPU, kSeed, 0),
+  expectOk(generator_init(&philox, RngEngine::Philox4x32, kDeviceCPU, kSeed, 0),
            "philox init");
 
   size_t capacity = kMaxSnapshot;
@@ -71,7 +72,8 @@ TEST(RngStateSnapshot, PhiloxSnapshotReportsSevenEntries) {
 
 TEST(RngStateSnapshot, SnapshotCarriesTheEmittedOffset) {
   Generator_ src{};
-  expectOk(generator_init(&src, Philox4x32, kDeviceCPU, kSeed, 0), "src init");
+  expectOk(generator_init(&src, RngEngine::Philox4x32, kDeviceCPU, kSeed, 0),
+           "src init");
   std::array<uint32_t, 6> scratch{};
   expectOk(generator_fill_u32(&src, scratch.data(), scratch.size()), "fill");
   ASSERT_EQ(src.offset, 6U);
@@ -82,7 +84,8 @@ TEST(RngStateSnapshot, SnapshotCarriesTheEmittedOffset) {
   ASSERT_EQ(capacity, 7U);
 
   Generator_ dst{};
-  expectOk(generator_init(&dst, Philox4x32, kDeviceCPU, 0, 0), "dst init");
+  expectOk(generator_init(&dst, RngEngine::Philox4x32, kDeviceCPU, 0, 0),
+           "dst init");
   expectOk(generator_set_state(&dst, snap.data(), capacity), "set state");
   EXPECT_EQ(dst.offset, 6U)
       << "a restored handle must keep the count of emitted values";
@@ -93,7 +96,8 @@ TEST(RngStateSnapshot, SetStateRejectsEntriesBeyond32Bits) {
   snap[0] = (uint64_t{1} << 32) | 5; // out of counter range.
 
   Generator_ dst{};
-  expectOk(generator_init(&dst, Philox4x32, kDeviceCPU, 0, 0), "dst init");
+  expectOk(generator_init(&dst, RngEngine::Philox4x32, kDeviceCPU, 0, 0),
+           "dst init");
   const novaStatus_t st = generator_set_state(&dst, snap.data(), 7);
 
   expectError(st, novaInvalidValue, "64-bit entry truncation");

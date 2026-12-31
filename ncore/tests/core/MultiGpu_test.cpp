@@ -153,7 +153,7 @@ TEST(MultiGpu, GeneratorRejectsDifferentOrdinalBeforeWritingTensor) {
   const Device_ gpu0 = gpuAt(0);
   const Device_ gpu1 = gpuAt(1);
   novaStatus_t status{};
-  GeneratorCXX generator(Philox4x32, gpu0, 123, 0, &status);
+  GeneratorCXX generator(RngEngine::Philox4x32, gpu0, 123, 0, &status);
   ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
   TensorCXX before({kCount}, kUnSigned32, kDeviceCPU, false, false, &status);
@@ -192,9 +192,10 @@ TEST(MultiGpu, GeneratorFillsMatchingNonCurrentOrdinalAndRestoresSelection) {
   constexpr size_t kCount = 16;
   constexpr uint64_t kSeed = 1234;
   novaStatus_t status{};
-  GeneratorCXX gpuGenerator(Philox4x32, gpuAt(1), kSeed, 0, &status);
+  GeneratorCXX gpuGenerator(RngEngine::Philox4x32, gpuAt(1), kSeed, 0, &status);
   ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
-  GeneratorCXX cpuReference(Philox4x32, kDeviceCPU, kSeed, 0, &status);
+  GeneratorCXX cpuReference(RngEngine::Philox4x32, kDeviceCPU, kSeed, 0,
+                            &status);
   ASSERT_EQ(status.err, novaSuccess) << messageOf(status);
 
   std::array<uint32_t, kCount> expected{};

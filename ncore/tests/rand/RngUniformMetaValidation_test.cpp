@@ -149,7 +149,7 @@ TEST(RngUniformValidation, RejectsInvalidAndUnrepresentableBounds) {
     ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
     const auto pattern = makePatternBytes(4U * item);
     stampHostBytes(ten, pattern);
-    Generator_ gen = makeGenerator(Philox4x32, kDeviceCPU);
+    Generator_ gen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
     Generator_ before = cloneGenerator(gen);
     UniformParams params{
         .ten = &ten.mutableCTensor(),
@@ -170,7 +170,7 @@ TEST(RngUniformValidation, RejectsInvalidAndUnrepresentableBounds) {
   ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
   const auto pattern = makePatternBytes(4U * item);
   stampHostBytes(ten, pattern);
-  Generator_ gen = makeGenerator(Philox4x32, kDeviceCPU);
+  Generator_ gen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
   Generator_ before = cloneGenerator(gen);
   UniformParams params{
       .ten = &ten.mutableCTensor(),
@@ -218,7 +218,7 @@ TEST(RngUniformValidation, ZeroSizeInvalidRangeRejectedOnCpuAndMeta) {
       novaStatus_t st{};
       TensorCXX ten({0U}, rc.dtype, device, false, false, &st);
       ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
-      Generator_ gen = makeGenerator(Philox4x32, kDeviceCPU);
+      Generator_ gen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
       Generator_ before = cloneGenerator(gen);
       const uint32_t versionBefore = tensorVersion(ten.mutableCTensor());
       UniformParams params{
@@ -247,7 +247,7 @@ TEST(RngUniformValidation, RejectsGpuGeneratorOnCpuTensor) {
   stampHostBytes(ten, pattern);
 
   Generator_ gpuGen{};
-  expectOk(generator_init(&gpuGen, Philox4x32, gpuAt(0),
+  expectOk(generator_init(&gpuGen, RngEngine::Philox4x32, gpuAt(0),
                           kUniformSeed, kUniformSubsequence),
            "explicit gpu handle");
   Generator_ before = cloneGenerator(gpuGen);
@@ -281,7 +281,7 @@ TEST(RngUniformValidation, RejectsCpuGeneratorOnGpuTensor) {
                        ten.mutableCTensor().data.data, pattern.size(), false),
            "pattern h2d");
 
-  Generator_ cpuGen = makeGenerator(Philox4x32, kDeviceCPU);
+  Generator_ cpuGen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
   Generator_ before = cloneGenerator(cpuGen);
   UniformParams params{
       .ten = &ten.mutableCTensor(),
@@ -312,7 +312,7 @@ TEST(RngUniformMeta, ValidUniformIsNoOpAndBumpsVersionOnce) {
   EXPECT_EQ(tensorVersion(mten), uint32_t{0});
   const UniformDtypeCase &cs = uniformCaseFor(kFloat32);
 
-  Generator_ gen = makeGenerator(Philox4x32, kDeviceCPU);
+  Generator_ gen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
   Generator_ before = cloneGenerator(gen);
   UniformParams params{
       .ten = &mten,
@@ -375,7 +375,7 @@ TEST(RngUniformMeta, InvalidLayoutsRejectedWithoutVersionBump) {
     ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
     ASSERT_TRUE(is_meta(view.get()));
 
-    Generator_ gen = makeGenerator(Philox4x32, kDeviceCPU);
+    Generator_ gen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
     Generator_ before = cloneGenerator(gen);
     const uint32_t versionBefore = tensorVersion(*view.get());
     UniformParams params{
@@ -422,7 +422,7 @@ TEST(RngUniformMeta, UnrepresentableRangeRejectedWithoutVersionBump) {
     novaStatus_t st{};
     TensorCXX meta({2U}, rc.dtype, kDeviceMeta, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
-    Generator_ gen = makeGenerator(Philox4x32, kDeviceCPU);
+    Generator_ gen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
     Generator_ before = cloneGenerator(gen);
     const uint32_t versionBefore = tensorVersion(meta.mutableCTensor());
     UniformParams params{

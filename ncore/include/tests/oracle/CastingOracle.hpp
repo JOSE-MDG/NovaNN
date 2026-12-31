@@ -868,9 +868,9 @@ struct CastPair {
   if (!pair.ok) {
     return pair;
   }
-  ncore::wrappers::GeneratorCXX fillSrc(Philox4x32, kDeviceCPU, seed,
+  ncore::wrappers::GeneratorCXX fillSrc(RngEngine::Philox4x32, kDeviceCPU, seed,
                                         subsequenceBase);
-  ncore::wrappers::GeneratorCXX fillDst(Philox4x32, kDeviceCPU, seed,
+  ncore::wrappers::GeneratorCXX fillDst(RngEngine::Philox4x32, kDeviceCPU, seed,
                                         subsequenceBase + 1U);
   Tensor sv = pair.src.mutableCTensor();
   Tensor dv = pair.dst.mutableCTensor();

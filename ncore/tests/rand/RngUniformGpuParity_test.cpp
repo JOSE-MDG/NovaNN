@@ -70,9 +70,9 @@ void expectGpuUniformMatchesCpu(const UniformDtypeCase &cs, size_t count,
   ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
   const uint32_t gpuVersionBefore = tensorVersion(mirror.devTen());
 
-  Generator_ cpuGen = makeGenerator(Philox4x32, kDeviceCPU);
+  Generator_ cpuGen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
   Generator_ gpuGen =
-      makeGenerator(Philox4x32, mirror.devTen().device);
+      makeGenerator(RngEngine::Philox4x32, mirror.devTen().device);
 
   UniformParams cpuParams{
       .ten = &cpu.mutableCTensor(),
@@ -134,9 +134,9 @@ void checkGpuViewCase(const UniformDtypeCase &cs, size_t backing,
       makeViewOver(&gpuBase.mutableCTensor(), shape, strides, offset, &st);
   ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
 
-  Generator_ cpuGen = makeGenerator(Philox4x32, kDeviceCPU);
+  Generator_ cpuGen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
   Generator_ gpuGen =
-      makeGenerator(Philox4x32, gpuBase.mutableCTensor().device);
+      makeGenerator(RngEngine::Philox4x32, gpuBase.mutableCTensor().device);
   UniformParams cpuParams{
       .ten = cpuView.get(),
       .low = cs.low,
@@ -176,7 +176,7 @@ void checkGpuUniformRejection(DType_ dtype, float low, float high,
                        ten.mutableCTensor().data.data, pattern.size(), false),
            "rejection pattern h2d");
   Generator_ gen =
-      makeGenerator(Philox4x32, ten.mutableCTensor().device);
+      makeGenerator(RngEngine::Philox4x32, ten.mutableCTensor().device);
   Generator_ before = cloneGenerator(gen);
   const uint32_t versionBefore = tensorVersion(ten.mutableCTensor());
   UniformParams params{
@@ -324,9 +324,9 @@ TEST(RngUniformGpuParity, RejectsExpandedAndOverlappingGpuViews) {
     ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
 
     Generator_ gen =
-        makeGenerator(Philox4x32, base.mutableCTensor().device);
+        makeGenerator(RngEngine::Philox4x32, base.mutableCTensor().device);
     Generator_ untouched =
-        makeGenerator(Philox4x32, base.mutableCTensor().device);
+        makeGenerator(RngEngine::Philox4x32, base.mutableCTensor().device);
     const uint32_t versionBefore = tensorVersion(*view.get());
     UniformParams params{
         .ten = view.get(),
@@ -404,7 +404,7 @@ TEST(RngUniformGpuParity, ZeroSizeInvalidRangeRejectedBeforeEmptyReturn) {
     TensorCXX ten({0U}, rc.dtype, kDeviceGPU, false, false, &st);
     ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
     Generator_ gen =
-        makeGenerator(Philox4x32, ten.mutableCTensor().device);
+        makeGenerator(RngEngine::Philox4x32, ten.mutableCTensor().device);
     Generator_ before = cloneGenerator(gen);
     const uint32_t versionBefore = tensorVersion(ten.mutableCTensor());
     UniformParams params{
@@ -437,8 +437,8 @@ TEST(RngUniformGpuParity, RejectsXoshiroEngineOnGpuUniform) {
            "xoshiro pattern h2d");
 
   Generator_ gen =
-      makeGenerator(Philox4x32, ten.mutableCTensor().device);
-  gen.engine = Xoshiro256;
+      makeGenerator(RngEngine::Philox4x32, ten.mutableCTensor().device);
+  gen.engine = RngEngine::Xoshiro256;
   const Generator_ before = gen;
   const uint32_t versionBefore = tensorVersion(ten.mutableCTensor());
   UniformParams params{
@@ -517,9 +517,9 @@ TEST(RngUniformGpuParity, DegenerateRangesMatchCpu) {
     ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
     DeviceMirror mirror(kCount, rc.dtype);
     ASSERT_EQ(mirror.st.err, novaSuccess) << messageOf(mirror.st);
-    Generator_ cpuGen = makeGenerator(Philox4x32, kDeviceCPU);
+    Generator_ cpuGen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
     Generator_ gpuGen =
-        makeGenerator(Philox4x32, mirror.devTen().device);
+        makeGenerator(RngEngine::Philox4x32, mirror.devTen().device);
     UniformParams cpuParams{
         .ten = &cpu.mutableCTensor(),
         .low = rc.low,
@@ -563,7 +563,7 @@ TEST(RngUniformGpuParity, DefaultGeneratorMatchesExplicitReference) {
   EXPECT_EQ(before.subsequence, uint64_t{0});
   EXPECT_EQ(before.offset, uint64_t{0});
 
-  Generator_ refGen = makeGenerator(Philox4x32, kDeviceCPU,
+  Generator_ refGen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU,
                                     kUniformSeed, uint64_t{0});
   TensorCXX refFirst({kCount}, cs.dtype, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
@@ -636,7 +636,7 @@ TEST(RngUniformGpuParity, SnapshotAtBlockBoundaryReproducesNextFill) {
     DeviceMirror boundary(count, cs.dtype);
     ASSERT_EQ(boundary.st.err, novaSuccess) << messageOf(boundary.st);
     Generator_ gen =
-        makeGenerator(Philox4x32, boundary.devTen().device);
+        makeGenerator(RngEngine::Philox4x32, boundary.devTen().device);
     UniformParams boundaryParams{
         .ten = &boundary.devTen(),
         .low = cs.low,
@@ -665,7 +665,7 @@ TEST(RngUniformGpuParity, SnapshotAtBlockBoundaryReproducesNextFill) {
         next.homeTen().data.data, next.homeTen().data.data + (count * item));
 
     Generator_ restored{};
-    expectOk(generator_init(&restored, Philox4x32, gen.device,
+    expectOk(generator_init(&restored, RngEngine::Philox4x32, gen.device,
                             gen.seed, gen.subsequence),
              "restored init");
     expectOk(generator_set_state(&restored, snap.data(), capacity), "restore");
@@ -705,9 +705,9 @@ TEST(RngUniformGpuParity, EngineStreamOrdersFillBeforeFetch) {
   TensorCXX cpuSecond({kSecond}, cs.dtype, kDeviceCPU, false, false, &st);
   ASSERT_EQ(st.err, novaSuccess) << messageOf(st);
 
-  Generator_ cpuGen = makeGenerator(Philox4x32, kDeviceCPU);
+  Generator_ cpuGen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
   Generator_ gpuGen =
-      makeGenerator(Philox4x32, first.devTen().device);
+      makeGenerator(RngEngine::Philox4x32, first.devTen().device);
   UniformParams cpuFirstParams{
       .ten = &cpuFirst.mutableCTensor(),
       .low = cs.low,
@@ -772,7 +772,7 @@ TEST(RngUniformGpuParity, ZeroSizeFillLeavesPatternAndStateUntouched) {
   ASSERT_EQ(zeroView.get()->size, size_t{0});
 
   Generator_ gen =
-      makeGenerator(Philox4x32, base.mutableCTensor().device);
+      makeGenerator(RngEngine::Philox4x32, base.mutableCTensor().device);
   Generator_ before = cloneGenerator(gen);
   const uint32_t viewVersionBefore = tensorVersion(*zeroView.get());
   UniformParams params{

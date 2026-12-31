@@ -136,8 +136,9 @@ void checkGpuParkedViewParity(const UniformDtypeCase &cs, size_t seedRawU32,
   const size_t item = dtype_size(cs.dtype);
   DeviceMirror seedMirror(seedRawU32, kUnSigned32);
   ASSERT_EQ(seedMirror.st.err, novaSuccess) << messageOf(seedMirror.st);
-  Generator_ cpuGen = makeGenerator(Philox4x32, kDeviceCPU);
-  Generator_ gpuGen = makeGenerator(Philox4x32, seedMirror.devTen().device);
+  Generator_ cpuGen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
+  Generator_ gpuGen =
+      makeGenerator(RngEngine::Philox4x32, seedMirror.devTen().device);
   seedParkedHandles(seedRawU32, seededLanes, cpuGen, gpuGen, ctx);
 
   novaStatus_t st{};
@@ -199,7 +200,8 @@ TEST(RngUniformGpuContinuity, SplitFillsMatchWholeFill) {
                                         << cut << "+" << (kTotal - cut));
       DeviceMirror whole(kTotal, cs.dtype);
       ASSERT_EQ(whole.st.err, novaSuccess) << messageOf(whole.st);
-      Generator_ wholeGen = makeGenerator(Philox4x32, whole.devTen().device);
+      Generator_ wholeGen =
+          makeGenerator(RngEngine::Philox4x32, whole.devTen().device);
       UniformParams wholeParams{
           .ten = &whole.devTen(),
           .low = cs.low,
@@ -211,7 +213,8 @@ TEST(RngUniformGpuContinuity, SplitFillsMatchWholeFill) {
 
       DeviceMirror split(kTotal, cs.dtype);
       ASSERT_EQ(split.st.err, novaSuccess) << messageOf(split.st);
-      Generator_ splitGen = makeGenerator(Philox4x32, split.devTen().device);
+      Generator_ splitGen =
+          makeGenerator(RngEngine::Philox4x32, split.devTen().device);
       novaStatus_t st{};
       ScopedTensor firstView =
           makeViewOver(&split.devTen(), {cut}, {item}, 0, &st);
@@ -284,10 +287,11 @@ TEST(RngUniformGpuContinuity, MixedRawAndUniformSequenceMatchesCpu) {
   const UniformDtypeCase &f32 = uniformCaseFor(kFloat32);
   const UniformDtypeCase &f64 = uniformCaseFor(kFloat64);
 
-  Generator_ cpuGen = makeGenerator(Philox4x32, kDeviceCPU);
+  Generator_ cpuGen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
   DeviceMirror seedMirror(1U, kUnSigned32);
   ASSERT_EQ(seedMirror.st.err, novaSuccess) << messageOf(seedMirror.st);
-  Generator_ gpuGen = makeGenerator(Philox4x32, seedMirror.devTen().device);
+  Generator_ gpuGen =
+      makeGenerator(RngEngine::Philox4x32, seedMirror.devTen().device);
 
   checkRawU32(cpuGen, gpuGen, 3U, "step1 raw u32");
   checkUniformParity(cpuGen, gpuGen, f64.dtype, f64.low, f64.high, 1U,
@@ -312,7 +316,7 @@ TEST(RngUniformGpuContinuity, DirectLauncherZeroDemandLeavesPatternUntouched) {
                        mirror.devTen().data.data, pattern.size(), false),
            "zero launcher pattern h2d");
 
-  Generator_ gen = makeGenerator(Philox4x32, mirror.devTen().device);
+  Generator_ gen = makeGenerator(RngEngine::Philox4x32, mirror.devTen().device);
   UniformKernelArgs args{};
   args.key[0] = gen.state.philox.key[0];
   args.key[1] = gen.state.philox.key[1];
@@ -343,7 +347,7 @@ TEST(RngUniformGpuContinuity, DirectLauncherRejectsInvalidGuards) {
                        mirror.devTen().data.data, pattern.size(), false),
            "guard pattern h2d");
 
-  Generator_ gen = makeGenerator(Philox4x32, mirror.devTen().device);
+  Generator_ gen = makeGenerator(RngEngine::Philox4x32, mirror.devTen().device);
   UniformRangeU32 range{};
   ASSERT_TRUE(uniform_range_f32(-2.0F, 2.0F, &range));
   const int32_t deviceId = mirror.devTen().device.id;
@@ -403,7 +407,7 @@ TEST(RngUniformGpuContinuity, DirectLauncherMatchesCpuForFloat32) {
   constexpr float kLow = -2.25F;
   constexpr float kHigh = 7.75F;
 
-  Generator_ cpuGen = makeGenerator(Philox4x32, kDeviceCPU);
+  Generator_ cpuGen = makeGenerator(RngEngine::Philox4x32, kDeviceCPU);
   const std::array<uint32_t, 2> key{
       cpuGen.state.philox.key[0],
       cpuGen.state.philox.key[1],

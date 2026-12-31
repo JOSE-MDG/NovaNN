@@ -36,8 +36,8 @@ constexpr uint64_t kSubsequence = 5;
 /// @brief Builds a host Philox handle for the parity checks.
 Generator_ makePhiloxHost(uint64_t seed, uint64_t subsequence) {
   Generator_ gen{};
-  const novaStatus_t st =
-      generator_init(&gen, Philox4x32, kDeviceCPU, seed, subsequence);
+  const novaStatus_t st = generator_init(&gen, RngEngine::Philox4x32,
+                                         kDeviceCPU, seed, subsequence);
   EXPECT_EQ(st.err, novaSuccess) << messageOf(st);
   return gen;
 }

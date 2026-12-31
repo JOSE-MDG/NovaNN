@@ -134,7 +134,7 @@ void expectCursorEquivalence(const Generator_ &source, bool wide,
 /// @brief Builds a Philox source holding parked lanes for @p demand.
 Generator_ parkedPhiloxSource(size_t demand, bool wide) {
   Generator_ source{};
-  expectOk(generator_init(&source, Philox4x32, kDeviceCPU, kSeed, 0),
+  expectOk(generator_init(&source, RngEngine::Philox4x32, kDeviceCPU, kSeed, 0),
            "source init");
   if (wide) {
     std::vector<uint64_t> scratch(demand);
@@ -150,7 +150,7 @@ Generator_ parkedPhiloxSource(size_t demand, bool wide) {
 /// @brief Builds a Xoshiro source holding one parked half lane.
 Generator_ parkedXoshiroSource(size_t demand) {
   Generator_ source{};
-  expectOk(generator_init(&source, Xoshiro256, kDeviceCPU, kSeed, 0),
+  expectOk(generator_init(&source, RngEngine::Xoshiro256, kDeviceCPU, kSeed, 0),
            "source init");
   std::vector<uint32_t> scratch(demand);
   expectOk(generator_fill_u32(&source, scratch.data(), demand), "park");
@@ -158,19 +158,19 @@ Generator_ parkedXoshiroSource(size_t demand) {
 }
 
 TEST(RngStreamAt, PhiloxU32CursorContinuesTheSerialFill) {
-  expectCursorsContinueTheSerialFill<uint32_t>(Philox4x32);
+  expectCursorsContinueTheSerialFill<uint32_t>(RngEngine::Philox4x32);
 }
 
 TEST(RngStreamAt, PhiloxU64CursorContinuesTheSerialFill) {
-  expectCursorsContinueTheSerialFill<uint64_t>(Philox4x32);
+  expectCursorsContinueTheSerialFill<uint64_t>(RngEngine::Philox4x32);
 }
 
 TEST(RngStreamAt, XoshiroU32CursorContinuesTheSerialFill) {
-  expectCursorsContinueTheSerialFill<uint32_t>(Xoshiro256);
+  expectCursorsContinueTheSerialFill<uint32_t>(RngEngine::Xoshiro256);
 }
 
 TEST(RngStreamAt, XoshiroU64CursorContinuesTheSerialFill) {
-  expectCursorsContinueTheSerialFill<uint64_t>(Xoshiro256);
+  expectCursorsContinueTheSerialFill<uint64_t>(RngEngine::Xoshiro256);
 }
 
 TEST(RngStreamAt, PhiloxU64CursorMatchesTheSourceAfterTheSkipFill) {
@@ -218,7 +218,7 @@ TEST(RngStreamAt, PhiloxLoneLaneSurvivesAU64Cursor) {
 
   Generator_ probe = parkedPhiloxSource(7, false);
   Generator_ mirror{};
-  expectOk(generator_init(&mirror, Philox4x32, kDeviceCPU, kSeed, 0),
+  expectOk(generator_init(&mirror, RngEngine::Philox4x32, kDeviceCPU, kSeed, 0),
            "mirror init");
   std::vector<uint64_t> spent(4);
   expectOk(generator_fill_u64(&mirror, spent.data(), spent.size()),
@@ -255,7 +255,7 @@ TEST(RngStreamAt, XoshiroHalfLaneSurvivesAU64Cursor) {
 
   Generator_ probe = parkedXoshiroSource(5);
   Generator_ mirror{};
-  expectOk(generator_init(&mirror, Xoshiro256, kDeviceCPU, kSeed, 0),
+  expectOk(generator_init(&mirror, RngEngine::Xoshiro256, kDeviceCPU, kSeed, 0),
            "mirror init");
   std::vector<uint64_t> spent(3);
   expectOk(generator_fill_u64(&mirror, spent.data(), spent.size()),
@@ -289,9 +289,11 @@ TEST(RngStreamAt, CursorPositioningsCompose) {
   constexpr size_t kFirst = 5;
   constexpr size_t kSecond = 3;
 
-  for (const RngEngine engine : {Philox4x32, Xoshiro256}) {
+  for (const RngEngine engine :
+       {RngEngine::Philox4x32, RngEngine::Xoshiro256}) {
     SCOPED_TRACE(::testing::Message()
-                 << "engine=" << (engine == Philox4x32 ? "philox" : "xoshiro"));
+                 << "engine="
+                 << (engine == RngEngine::Philox4x32 ? "philox" : "xoshiro"));
     std::vector<uint32_t> reference(kFirst + kSecond + kTail);
     Generator_ serial{};
     expectOk(generator_init(&serial, engine, kDeviceCPU, kSeed, 0),
@@ -317,7 +319,8 @@ TEST(RngStreamAt, CursorPositioningsCompose) {
 
 TEST(RngStreamAt, CursorGuardsRejectNullsDevicesAndOverflow) {
   Generator_ cpu{};
-  expectOk(generator_init(&cpu, Philox4x32, kDeviceCPU, kSeed, 0), "cpu init");
+  expectOk(generator_init(&cpu, RngEngine::Philox4x32, kDeviceCPU, kSeed, 0),
+           "cpu init");
   Generator_ cursor{};
 
   expectError(generator_u32_stream_at(nullptr, 0, &cursor), novaInvalidPointer,
@@ -335,7 +338,7 @@ TEST(RngStreamAt, CursorGuardsRejectNullsDevicesAndOverflow) {
       .repr = nullptr,
   };
   Generator_ gpu{};
-  expectOk(generator_init(&gpu, Philox4x32, gpu0, kSeed, 0),
+  expectOk(generator_init(&gpu, RngEngine::Philox4x32, gpu0, kSeed, 0),
            "explicit ordinal init");
   expectError(generator_u32_stream_at(&gpu, 0, &cursor), novaInvalidDevice,
               "u32 gpu source");
@@ -379,12 +382,13 @@ void expectTwoRngShardsJoinReference(RngEngine engine, size_t boundary) {
 
 TEST(RngStreamAt, ShardOffsetsJoinOneSerialSequence) {
   constexpr std::array<size_t, 2> kBoundaries{31, 128};
-  for (const RngEngine engine : {Philox4x32, Xoshiro256}) {
+  for (const RngEngine engine :
+       {RngEngine::Philox4x32, RngEngine::Xoshiro256}) {
     for (const bool wide : {false, true}) {
       for (const size_t boundary : kBoundaries) {
         SCOPED_TRACE(::testing::Message()
                      << "engine="
-                     << (engine == Philox4x32 ? "philox" : "xoshiro")
+                     << (engine == RngEngine::Philox4x32 ? "philox" : "xoshiro")
                      << " wide=" << wide << " boundary=" << boundary);
         if (wide) {
           expectTwoRngShardsJoinReference<uint64_t>(engine, boundary);

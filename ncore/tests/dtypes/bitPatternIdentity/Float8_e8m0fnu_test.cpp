@@ -203,7 +203,7 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, FromFloatMatchesReferenceEncodeRne) {
 
   // Deterministic random sweep over the full bit space.
   std::vector<uint32_t> draws(4096);
-  ncore::wrappers::GeneratorCXX rng(Philox4x32, kDeviceCPU, 1U);
+  ncore::wrappers::GeneratorCXX rng(RngEngine::Philox4x32, kDeviceCPU, 1U);
   expectOk(rng.fillU32(draws.data(), draws.size()), "random sweep");
   for (size_t i = 0; i < draws.size(); ++i) {
     const float v = f32FromBits(draws[i]);
@@ -282,7 +282,7 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, RoundupMatchesCublasltDerivation) {
     }
   }
   std::vector<uint32_t> draws(4096);
-  ncore::wrappers::GeneratorCXX rng(Philox4x32, kDeviceCPU, 2U);
+  ncore::wrappers::GeneratorCXX rng(RngEngine::Philox4x32, kDeviceCPU, 2U);
   expectOk(rng.fillU32(draws.data(), draws.size()), "roundup sweep");
   for (size_t i = 0; i < draws.size(); ++i) {
     const float v = f32FromBits(draws[i]);
