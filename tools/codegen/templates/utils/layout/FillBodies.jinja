@@ -61,10 +61,6 @@
 {%- macro emit_doxygen(abbr, tier, layout) -%}
 /**
  * @brief Fill a {{ layout }} {{ abbr }} tensor with one value.
-{%- if tier %}
- *
- * Requires: {{ tier.requires }}
-{%- endif %}
  *
  * @param[in,out]  ten    Tensor to fill in place.
  * @param[in]      value  Value to write, interpreted as {{ fill_type(abbr) }}.
@@ -73,97 +69,87 @@
  * @pre @p status must not be @c nullptr.
  */{%- endmacro %}
 
-{%- macro emit_omp_loop(store_expr) -%}
-#ifdef NOVA_OPENMP
-  auto threads = get_num_threads_from(ParallelComputeGroup, status);
-  if (status->err != novaSuccess) {
-    return;
-  }
-  const LayoutWork work = make_layout_work(ten);
-  const ParallelDecision decision = decide_layout(&work, threads);
+{%- macro emit_run_doxygen(abbr, tier) -%}
+/**
+ * @brief Fill a contiguous {{ abbr }} run with one value.
+ *
+ * Requires: {{ tier.requires }}
+ *
+ * @param[in,out]  dst    Start of the contiguous run.
+ * @param[in]      value  Value to write, interpreted as {{ fill_type(abbr) }}.
+ * @param[in]      count  Number of elements to fill.
+ */{%- endmacro %}
 
-#pragma omp parallel for num_threads(decision.num_threads)                     \
-    schedule(static) if (decision.go)
-  for (i = 0; i < n; i += step) {
-    {{ store_expr }}
-  }
-#else
-  for (i = 0; i < n; i += step) {
-    {{ store_expr }}
-  }
-#endif
-{%- endmacro -%}
-
-{%- macro emit_broadcast(kind, abbr, tier, sig) -%}
-{%- set op = ops[kind][tier.bits|string] -%}
-  const size_t step = NOVA_SIMD_{{ step_type(abbr) }}_WITH_{{ tier.step }};
-  const size_t n = ten->size - (ten->size % step);
-  size_t i = 0;
-  {{ fill_type(abbr) }} *d = ten->data.{{ fill_ptr_member(abbr) }} + {{ fill_offset(sig) }};
-{%- if kind == "broadcast_byte" %}
-  char bits;
-  memcpy(&bits, value.{{ fill_ptr_member(abbr) }}, sizeof(bits));
-{% endif -%}
-  {{ op.reg }} r = {{ op.set1 }}({{ "bits" if kind == "broadcast_byte" else "*value." + fill_ptr_member(abbr) }});
-{{ emit_omp_loop(op.store + "(" + op.cast + "&d[i], r);") }}
-  if (ten->size >= step) {
-    {{ op.store }}({{ op.cast }}&d[ten->size - step], r);
-  } else {
-    for (i = n; i < ten->size; ++i) {
-      d[i] = *value.{{ fill_ptr_member(abbr) }};
-    }
-  }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
-{% endmacro -%}
-
-{%- macro emit_bf16_broadcast(abbr, tier, sig) -%}
-#if defined(__clang__) && __clang_major__ >= 23
-  // When clang >= 23 -> _mm512_set1_pbh()/_mm512_storeu_pbh() is available
+{%- macro emit_run_function(kind, abbr, tier_name, tier, sig) -%}
+{%- if kind == "broadcast_bf16" -%}
+{{ emit_run_doxygen(abbr, tier) }}
+[[gnu::target("{{ tier.target }}")]] static void
+fill_{{ abbr }}_run_{{ tier.suffix }}(unsigned char *dst, const data_ptr value, size_t count) {
+  {{ fill_type(abbr) }} *d = ({{ fill_type(abbr) }} *)dst;
   const size_t step = NOVA_SIMD_BF16_WITH_{{ tier.step }};
-  const size_t n = ten->size - (ten->size % step);
-  size_t i = 0;
-  bfloat16 *d = ten->data.bf16 + {{ fill_offset(sig) }};
+  const size_t n = count - (count % step);
+#if defined(__clang__) && __clang_major__ >= 23
   __m512bh r = _mm512_set1_pbh(*value.bf16);
-
-{{ emit_omp_loop("_mm512_storeu_pbh(&d[i], r);") }}
-  if (ten->size >= step) {
-    _mm512_storeu_pbh(&d[ten->size - step], r);
+  for (size_t i = 0; i < n; i += step) {
+    _mm512_storeu_pbh(&d[i], r);
+  }
+  if (count >= step) {
+    _mm512_storeu_pbh(&d[count - step], r);
   } else {
-    for (i = n; i < ten->size; ++i) {
+    for (size_t i = n; i < count; ++i) {
       d[i] = *value.bf16;
     }
   }
 #else
-  const size_t step = NOVA_SIMD_BF16_WITH_{{ tier.step }};
-  const size_t n = ten->size - (ten->size % step);
-  size_t i = 0;
-  bfloat16 *d = ten->data.bf16 + {{ fill_offset(sig) }};
   short bits;
   memcpy(&bits, value.bf16, sizeof(bits));
   __m512i r = _mm512_set1_epi16(bits);
-
-{{ emit_omp_loop("_mm512_storeu_si512(&d[i], r);") }}
-  if (ten->size >= step) {
-    _mm512_storeu_si512(&d[ten->size - step], r);
+  for (size_t i = 0; i < n; i += step) {
+    _mm512_storeu_si512(&d[i], r);
+  }
+  if (count >= step) {
+    _mm512_storeu_si512(&d[count - step], r);
   } else {
-    for (i = n; i < ten->size; ++i) {
+    for (size_t i = n; i < count; ++i) {
       d[i] = *value.bf16;
     }
   }
 #endif
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
-{% endmacro -%}
+}
+{%- elif kind.startswith("broadcast_") -%}
+{%- set op = ops[kind][tier.bits|string] %}
+{{ emit_run_doxygen(abbr, tier) }}
+[[gnu::target("{{ tier.target }}")]] static void
+fill_{{ abbr }}_run_{{ tier.suffix }}(unsigned char *dst, const data_ptr value, size_t count) {
+  {{ fill_type(abbr) }} *d = ({{ fill_type(abbr) }} *)dst;
+  const size_t step = NOVA_SIMD_{{ step_type(abbr) }}_WITH_{{ tier.step }};
+  const size_t n = count - (count % step);
+{%- if kind == "broadcast_byte" %}
+  char bits;
+  memcpy(&bits, value.{{ fill_ptr_member(abbr) }}, sizeof(bits));
+{%- endif %}
+  {{ op.reg }} r = {{ op.set1 }}({{ "bits" if kind == "broadcast_byte" else "*value." + fill_ptr_member(abbr) }});
+  for (size_t i = 0; i < n; i += step) {
+    {{ op.store }}({{ op.cast }}&d[i], r);
+  }
+  if (count >= step) {
+    {{ op.store }}({{ op.cast }}&d[count - step], r);
+  } else {
+    for (size_t i = n; i < count; ++i) {
+      d[i] = *value.{{ fill_ptr_member(abbr) }};
+    }
+  }
+}
+{%- endif -%}
+{%- endmacro %}
 
 {%- macro emit_variant_body(kind, abbr, tier_name, tier, sig) -%}
 {%- if kind == "stub" -%}
 {%- elif kind == "delegate" -%}
-  fill_contiguous_map_{{ sig.delegate_to }}_{{ tier_name }}(ten, value, status);
-{%- elif kind == "broadcast_bf16" -%}
-{{ emit_bf16_broadcast(abbr, tier, sig) }}
+  fill_contiguous_map_{{ sig.delegate_to }}_{{ tier.suffix }}(ten, value, status);
 {%- elif kind.startswith("broadcast_") -%}
-{{ emit_broadcast(kind, abbr, tier, sig) }}
+  {{ fill_type(abbr) }} *d = ten->data.{{ fill_ptr_member(abbr) }} + {{ fill_offset(sig) }};
+  fill_dispatch_runs(fill_{{ abbr }}_run_{{ tier.suffix }}, ten, (unsigned char *)d, value, status);
 {%- endif -%}
 {%- endmacro -%}
 

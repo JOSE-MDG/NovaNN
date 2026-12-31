@@ -1,5 +1,5 @@
-{%- from "utils/layout/FillBodies.jinja" import emit_doxygen, emit_variant_body,
-    emit_scalar_body, emit_strided_helpers, emit_strided_raw -%}
+{%- from "utils/layout/FillBodies.jinja" import emit_doxygen, emit_run_function,
+    emit_variant_body, emit_scalar_body, emit_strided_helpers, emit_strided_raw -%}
 /**
  * @file Fill.c
  * @brief CPU fill dispatch over layout, dtype and ISA tier.
@@ -254,6 +254,62 @@ typedef struct {
 
 
 /* =========================================================================
+ * Contiguous run dispatch
+ * ========================================================================= */
+
+/**
+ * @typedef FillRunFn
+ * @brief Vector body for one contiguous range of a fill.
+ */
+typedef void (*FillRunFn)(unsigned char *dst, const data_ptr value,
+                          size_t count);
+
+/**
+ * @brief Dispatch a contiguous fill body across element ranges.
+ *
+ * @details
+ * Keeps OpenMP in baseline code and calls @p run through a function pointer,
+ * so an outlined parallel loop never contains instructions for a stronger
+ * target than the build baseline.
+ *
+ * @param[in]     run     Target-specific body for one range.
+ * @param[in]     ten     Tensor being filled.
+ * @param[in,out] dst     Start of the tensor's element data.
+ * @param[in]     value   Value copied into every element.
+ * @param[in,out] status  Receives the operation status.
+ */
+static inline void fill_dispatch_runs(FillRunFn run, Tensor *ten,
+                                      unsigned char *dst,
+                                      const data_ptr value,
+                                      novaStatus_t *status) {
+  const size_t count = ten->size;
+#ifdef NOVA_OPENMP
+  auto threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const LayoutWork work = make_layout_work(ten);
+  const ParallelDecision decision = decide_layout(&work, threads);
+  if (decision.go && decision.num_threads > 1 && count > 1) {
+    const size_t chunk =
+        (count + decision.num_threads - 1) / decision.num_threads;
+#pragma omp parallel for num_threads(decision.num_threads) schedule(static)
+    for (size_t begin = 0; begin < count; begin += chunk) {
+      const size_t elements =
+          begin + chunk < count ? chunk : count - begin;
+      run(dst + (begin * ten->item_size), value, elements);
+    }
+    status->err = novaSuccess;
+    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    return;
+  }
+#endif
+  run(dst, value, count);
+  status->err = novaSuccess;
+  status->message = nova_get_error_msg(novaSuccess, nullptr);
+}
+
+/* =========================================================================
  * Contiguous implementations
  * ========================================================================= */
 {%- set floats = rules.funcs.types.floats.signatures %}
@@ -274,8 +330,10 @@ typedef struct {
 {% for sig in floats %}
 {% for tier_name, kind in sig.variants.items() %}
 
+{{ emit_run_function(kind, sig.name, tier_name, tiers[tier_name], sig) }}
+
 {{ emit_doxygen(sig.name, tiers[tier_name], "contiguous") }}
-[[gnu::target("{{ tiers[tier_name].target }}")]] static inline void
+static inline void
 fill_contiguous_map_{{ sig.name }}_{{ tiers[tier_name].suffix }}(Tensor *ten, const data_ptr value, novaStatus_t *status) {
 {{ emit_variant_body(kind, sig.name, tier_name, tiers[tier_name], sig) }}
 }
@@ -285,10 +343,13 @@ fill_contiguous_map_{{ sig.name }}_{{ tiers[tier_name].suffix }}(Tensor *ten, co
 {% for tier_name in int_tiers %}
 {% for sig in integers %}
 
+{% set kind = sig.variants[tier_name] %}
+{{ emit_run_function(kind, sig.name, tier_name, tiers[tier_name], sig) }}
+
 {{ emit_doxygen(sig.name, tiers[tier_name], "contiguous") }}
-[[gnu::target("{{ tiers[tier_name].target }}")]] static inline void
+static inline void
 fill_contiguous_map_{{ sig.name }}_{{ tiers[tier_name].suffix }}(Tensor *ten, const data_ptr value, novaStatus_t *status) {
-{{ emit_variant_body(sig.variants[tier_name], sig.name, tier_name, tiers[tier_name], sig) }}
+{{ emit_variant_body(kind, sig.name, tier_name, tiers[tier_name], sig) }}
 }
 {%- endfor %}
 {%- endfor %}
