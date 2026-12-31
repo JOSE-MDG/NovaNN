@@ -2288,6 +2288,8 @@ const std::unordered_map<uint32_t, Launcher> &castMap() {
  * @param[in,out] dst  Destination tensor.  Must reside in HIP device
  *                     memory, have the target dtype, and match
  *                     @p src in shape.
+ * @param[in]     stream  HIP stream that receives the launch, normally
+ *                        the device engine stream.
  *
  * @return @ref novaSuccess on success, or an error status if device
  *         properties cannot be queried.
@@ -2298,8 +2300,8 @@ const std::unordered_map<uint32_t, Launcher> &castMap() {
  *
  * @see launchDtypeCastingKernel()  Device-agnostic dispatch entry point.
  */
-novaStatus_t launchHipDtypeCastingKernel(const Tensor *restrict src,
-                                         Tensor *restrict dst) {
+novaStatus_t launchHipDtypeCastingKernel(const Tensor *src, Tensor *dst,
+                                         hipStream_t stream) {
   if (src == nullptr || dst == nullptr) {
     return {.err = novaInvalidPointer,
             .message = nova_get_error_msg(novaInvalidPointer, nullptr)};
@@ -2329,12 +2331,6 @@ novaStatus_t launchHipDtypeCastingKernel(const Tensor *restrict src,
   }
   if (src->size == 0U || dst->size == 0U) {
     return OK;
-  }
-  hipStream_t stream = nullptr;
-  const novaStatus_t status =
-      deviceEngineStream(-1, reinterpret_cast<void **>(&stream));
-  if (status.err != novaSuccess) {
-    return status;
   }
   return found->second(src, dst, stream);
 }

@@ -15,6 +15,7 @@
 #pragma once
 
 #include <ncore/core/status.h>
+#include <ncore/headeronly/stream_types.h>
 #include <ncore/tensor.h>
 
 #ifdef __cplusplus
@@ -33,6 +34,8 @@ extern "C" {
  * @param[in,out] dst  Destination tensor.  Must reside in CUDA device
  *                     memory, have the target dtype, and match
  *                     @p src in shape.
+ * @param[in]     stream  CUDA stream that receives the launch, normally
+ *                        the device engine stream.
  *
  * @return @ref novaSuccess on success, or an error status describing
  *         the failure.
@@ -43,8 +46,8 @@ extern "C" {
  *
  * @see launchDtypeCastingKernel()  Device-agnostic dispatch entry point.
  */
-novaStatus_t launchCudaDtypeCastingKernel(const Tensor *restrict src,
-                                          Tensor *restrict dst);
+novaStatus_t launchCudaDtypeCastingKernel(const Tensor *src, Tensor *dst,
+                                          cudaStream_t stream);
 
 #ifdef __cplusplus
 }
