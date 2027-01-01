@@ -55,8 +55,7 @@ inline novaStatus_t callBackendLauncher(const Tensor *restrict src,
 #else
   (void)src;
   (void)dst;
-  return {.err = novaBackendNotCompiled,
-          .message = nova_get_error_msg(novaBackendNotCompiled, nullptr)};
+  return error(novaBackendNotCompiled, nullptr);
 #endif
 }
 

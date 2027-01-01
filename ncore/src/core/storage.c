@@ -46,18 +46,15 @@ static_assert((large_step & (large_step - 1)) == 0,
  */
 static size_t align_up(size_t n, size_t step, novaStatus_t *status) {
   if (n == 0) {
-    status->err = novaInvalidValue;
-    status->message = nova_get_error_msg(status->err, nullptr);
+    *status = error(novaInvalidValue, nullptr);
     return 0;
   }
   const size_t add = step - 1;
   if (n > SIZE_MAX - add) {
-    status->err = novaInvalidValue;
-    status->message = nova_get_error_msg(status->err, nullptr);
+    *status = error(novaInvalidValue, nullptr);
     return 0;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(status->err, nullptr);
+  *status = ok();
   return (n + add) & ~add;
 }
 
@@ -77,8 +74,7 @@ static size_t align_up(size_t n, size_t step, novaStatus_t *status) {
  */
 static size_t geometric_up(size_t n, novaStatus_t *status) {
   if (n == 0) {
-    status->err = novaInvalidValue;
-    status->message = nova_get_error_msg(status->err, nullptr);
+    *status = error(novaInvalidValue, nullptr);
     return 0;
   }
   size_t base = 1;
@@ -88,8 +84,7 @@ static size_t geometric_up(size_t n, novaStatus_t *status) {
       break;
     }
     if (base > SIZE_MAX / 2) {
-      status->err = novaInvalidValue;
-      status->message = nova_get_error_msg(status->err, nullptr);
+      *status = error(novaInvalidValue, nullptr);
       return 0;
     }
     base *= 2;
@@ -106,8 +101,7 @@ static size_t geometric_up(size_t n, novaStatus_t *status) {
   if (n > out) {
     out = base + half + quarter;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(status->err, nullptr);
+  *status = ok();
   return out;
 }
 
@@ -154,13 +148,11 @@ size_t resolve_rounded_bytes(size_t requested, bool is_device, bool is_pinned,
     return 0;
   }
   if (requested == 0) {
-    status->err = novaInvalidValue;
-    status->message = nova_get_error_msg(status->err, nullptr);
+    *status = error(novaInvalidValue, nullptr);
     return 0;
   }
   if ((!is_device && !is_pinned) || !device_active()) {
-    status->err = novaSuccess;
-    status->message = nova_get_error_msg(status->err, nullptr);
+    *status = ok();
     return requested;
   }
   if (is_pinned) {
@@ -180,17 +172,14 @@ size_t gt_bytes(const Tensor *ten, novaStatus_t *status) {
     return 0;
   }
   if (ten == nullptr) {
-    status->err = novaInvalidPointer;
-    status->message = nova_get_error_msg(status->err, nullptr);
+    *status = error(novaInvalidPointer, nullptr);
     return 0;
   }
   if (ten->storage == nullptr ||
       (ten->storage != nullptr && !is_valid_handle(&ten->storage->handle))) {
-    status->err = novaInvalidTensor;
-    status->message = nova_get_error_msg(status->err, nullptr);
+    *status = error(novaInvalidTensor, nullptr);
     return 0;
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(status->err, nullptr);
+  *status = ok();
   return ten->storage->handle.bytes;
 }

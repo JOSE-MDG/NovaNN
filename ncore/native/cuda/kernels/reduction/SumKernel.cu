@@ -450,10 +450,7 @@ novaStatus_t checkLaunch() {
   if (err != cudaSuccess) {
     return mapError2Status(err);
   }
-  return {
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 /// @brief Launch one typed reduction path with workspace handling.
@@ -514,10 +511,7 @@ novaStatus_t launchTyped(const Tensor *input, const ReduceCanonicalForm &form,
     if (usedSplits > 1U) {
       if (outputs > SIZE_MAX / usedSplits ||
           outputs * usedSplits > SIZE_MAX / accBytes) {
-        return {
-            .err = novaOutOfMemory,
-            .message = nova_get_error_msg(novaOutOfMemory, nullptr),
-        };
+        return error(novaOutOfMemory, nullptr);
       }
       const size_t bytes = static_cast<size_t>(outputs) * usedSplits * accBytes;
       status = workspace.reserve(bytes, deviceKind_t::DeviceCUDA,
@@ -564,10 +558,7 @@ novaStatus_t launchTyped(const Tensor *input, const ReduceCanonicalForm &form,
     if (splits > 1U) {
       if (outputs > SIZE_MAX / splits ||
           outputs * splits > SIZE_MAX / accBytes) {
-        return {
-            .err = novaOutOfMemory,
-            .message = nova_get_error_msg(novaOutOfMemory, nullptr),
-        };
+        return error(novaOutOfMemory, nullptr);
       }
       const size_t bytes = static_cast<size_t>(outputs) * splits * accBytes;
       status = workspace.reserve(bytes, deviceKind_t::DeviceCUDA,
@@ -642,16 +633,11 @@ novaStatus_t launchCudaSumKernel(const TraversalSumOpParams *params,
   Tensor *output = params->output;
   const DType_ compute = params->has_dtype ? params->dtype : input->dtype;
   if (!sumDtypeSupported(compute.tag)) {
-    return {
-        .err = novaDtypeNotSupported,
-        .message = "The CUDA sum does not support this compute dtype.\n",
-    };
+    return error(novaDtypeNotSupported,
+                 "The CUDA sum does not support this compute dtype.\n");
   }
   if (output->size == 0U) {
-    return {
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   bool reduced[NOVA_MAX_DIMS] = {};
   reduce_reduced_dims(params->axes, params->naxes, input->ndims, reduced);
@@ -669,10 +655,8 @@ novaStatus_t launchCudaSumKernel(const TraversalSumOpParams *params,
   if (!reduce_canonical_form(&acquired.view, output, reduced, params->keepdim,
                              &form)) {
     reduce_cast_release(&acquired);
-    return {
-        .err = novaInvalidMemoryLayout,
-        .message = "The CUDA sum cannot canonicalize this problem.\n",
-    };
+    return error(novaInvalidMemoryLayout,
+                 "The CUDA sum cannot canonicalize this problem.\n");
   }
   if (form.reduce_size == 1U) {
     status = reduce_copy_canonical(&acquired.view, output, &form);
@@ -725,10 +709,8 @@ novaStatus_t launchCudaSumKernel(const TraversalSumOpParams *params,
     status = launchTyped<UnSigned64>(&acquired.view, form, src, dst, stream);
     break;
   default:
-    status = {
-        .err = novaDtypeNotSupported,
-        .message = "The CUDA sum does not support this compute dtype.\n",
-    };
+    status = error(novaDtypeNotSupported,
+                   "The CUDA sum does not support this compute dtype.\n");
     break;
   }
   reduce_cast_release(&acquired);

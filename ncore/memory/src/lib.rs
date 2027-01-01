@@ -34,7 +34,7 @@
 //! Fallible Rust operations return [`Result`]. Exported FFI functions convert
 //! those results into [`NovaStatus`] values containing a [`NovaError`] code
 //! and a NUL-terminated diagnostic message. A status message remains valid
-//! until the next storage operation on the same thread.
+//! until the thread exits.
 //!
 //! # Synchronization
 //!

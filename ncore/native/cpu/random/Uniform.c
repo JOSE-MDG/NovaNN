@@ -105,18 +105,6 @@
 #define UNIFORM_PARALLEL_FLOOR_FP8 (1U << 17)
 
 /**
- * @brief Status describing a successful call.
- *
- * @return Status with @c err set to @c novaSuccess.
- */
-static inline novaStatus_t uniform_ok() {
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
-}
-
-/**
  * @union UniformScratch
  * @brief Thread-local draw buffer backing every chunked fill.
  *
@@ -200,14 +188,14 @@ static novaStatus_t uniform_generator_acquire(Generator_ *generator,
   if (generator != nullptr) {
     held->gen = generator;
     held->lease.gen = nullptr;
-    return uniform_ok();
+    return ok();
   }
   const novaStatus_t leased = default_generator_lease(kDeviceCPU, &held->lease);
   if (leased.err != novaSuccess) {
     return leased;
   }
   held->gen = held->lease.gen;
-  return uniform_ok();
+  return ok();
 }
 
 /**
@@ -298,7 +286,7 @@ static novaStatus_t uniform_draw_map_u32(Generator_ *gen,
       dst = plan->map(uniform_scratch.u32, dst, take, range);
       done += take;
     }
-    return uniform_ok();
+    return ok();
   }
 #ifdef NOVA_OPENMP
   const Generator_ source = *gen;
@@ -350,9 +338,9 @@ static novaStatus_t uniform_draw_map_u32(Generator_ *gen,
     return failure;
   }
   *gen = tail;
-  return uniform_ok();
+  return ok();
 #else
-  return uniform_ok();
+  return ok();
 #endif
 }
 
@@ -398,7 +386,7 @@ static novaStatus_t uniform_draw_map_u64(Generator_ *gen,
       dst = plan->map(uniform_scratch.u64, dst, take, base, span);
       done += take;
     }
-    return uniform_ok();
+    return ok();
   }
 #ifdef NOVA_OPENMP
   const Generator_ source = *gen;
@@ -449,9 +437,9 @@ static novaStatus_t uniform_draw_map_u64(Generator_ *gen,
     return failure;
   }
   *gen = tail;
-  return uniform_ok();
+  return ok();
 #else
-  return uniform_ok();
+  return ok();
 #endif
 }
 
@@ -824,10 +812,8 @@ uniform_draw_scatter_u32(Generator_ *gen, const UniformPlanU32 *plan,
                          uint32 threads) {
   const UniformStoreU32 store = uniform_pick_store_u32(ten->dtype.tag);
   if (store == nullptr) {
-    return (novaStatus_t){
-        .err = novaDtypeNotSupported,
-        .message = "No uniform operation for this data type.\n",
-    };
+    return error(novaDtypeNotSupported,
+                 "No uniform operation for this data type.\n");
   }
   unsigned char *base = ten->data.data + ten->offset;
   const size_t raw_per_unit = plan->raw_per_unit;
@@ -852,7 +838,7 @@ uniform_draw_scatter_u32(Generator_ *gen, const UniformPlanU32 *plan,
       }
       done += take;
     }
-    return uniform_ok();
+    return ok();
   }
 #ifdef NOVA_OPENMP
   const Generator_ source = *gen;
@@ -906,9 +892,9 @@ uniform_draw_scatter_u32(Generator_ *gen, const UniformPlanU32 *plan,
     return failure;
   }
   *gen = tail;
-  return uniform_ok();
+  return ok();
 #else
-  return uniform_ok();
+  return ok();
 #endif
 }
 
@@ -949,7 +935,7 @@ static novaStatus_t uniform_draw_scatter_u64(Generator_ *gen,
       }
       done += take;
     }
-    return uniform_ok();
+    return ok();
   }
 #ifdef NOVA_OPENMP
   const Generator_ source = *gen;
@@ -1002,9 +988,9 @@ static novaStatus_t uniform_draw_scatter_u64(Generator_ *gen,
     return failure;
   }
   *gen = tail;
-  return uniform_ok();
+  return ok();
 #else
-  return uniform_ok();
+  return ok();
 #endif
 }
 
@@ -2093,10 +2079,8 @@ novaStatus_t uniform_cpu_impl(const UniformCpuExecParams *params) {
   Tensor *ten = params->ten;
   const UniformVariant *variant = uniform_pick_variant(ten->dtype);
   if (variant == nullptr) {
-    return (novaStatus_t){
-        .err = novaDtypeNotSupported,
-        .message = "No uniform operation for this data type.\n",
-    };
+    return error(novaDtypeNotSupported,
+                 "No uniform operation for this data type.\n");
   }
   novaStatus_t result = {0};
   variant->fn(params, &result);

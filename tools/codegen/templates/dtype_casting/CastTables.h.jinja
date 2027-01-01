@@ -62,9 +62,13 @@ static_assert(alignof(CastVariant) == alignof(SimdVariant),
  * @brief Dispatch table for {{ c_type(table.src_type_abbr) }} to {{ c_type(table.dst_type_abbr) }} conversions.
  *
  * Variants:
-{%- for variant in variants %}
- * @li Index {{ loop.index0 }}: {{ variant.name }}() — {%- if variant.is_scalar %} Portable fallback{%- else %} Requires: {{ variant.requires | join(", ") }}{%- endif %}
-{%- endfor %}
+  {%- for variant in variants %}
+    {%- if variant.is_scalar %}
+ * @li Index {{ loop.index0 }}: {{ variant.name }}() — Portable fallback
+    {%- else %}
+ * @li Index {{ loop.index0 }}: {{ variant.name }}() — Requires: {{ variant.requires | join(", ") }}
+    {%- endif %}
+  {%- endfor %}
  */
 {%- endmacro -%}
 

@@ -35,24 +35,21 @@
 
 novaStatus_t probeHipDevice(int32_t *count) {
   if (count == nullptr) {
-    return {.err = novaInvalidPointer,
-            .message = "HIP device probe needs a count output\n"};
+    return error(novaInvalidPointer, "HIP device probe needs a count output\n");
   }
   *count = 0;
 
   int raw_count = 0;
   const hipError_t err = hipGetDeviceCount(&raw_count);
   if (err == hipErrorNoDevice) {
-    return {.err = novaSuccess,
-            .message = nova_get_error_msg(novaSuccess, nullptr)};
+    return ok();
   }
   if (err != hipSuccess) {
     return mapError2Status(err);
   }
 
   *count = raw_count > 0 ? raw_count : 0;
-  return {.err = novaSuccess,
-          .message = nova_get_error_msg(novaSuccess, nullptr)};
+  return ok();
 }
 
 /**
@@ -63,8 +60,7 @@ novaStatus_t probeHipDevice(int32_t *count) {
  */
 novaStatus_t getHipDeviceId(int32_t *device_id) {
   if (device_id == nullptr) {
-    return {.err = novaInvalidPointer,
-            .message = "HIP device id output is null\n"};
+    return error(novaInvalidPointer, "HIP device id output is null\n");
   }
   int raw = 0;
   const hipError_t err = hipGetDevice(&raw);
@@ -73,8 +69,7 @@ novaStatus_t getHipDeviceId(int32_t *device_id) {
     return mapError2Status(err);
   }
   *device_id = raw;
-  return {.err = novaSuccess,
-          .message = nova_get_error_msg(novaSuccess, nullptr)};
+  return ok();
 }
 
 novaStatus_t setHipDeviceId(int32_t device_id) {
@@ -82,8 +77,7 @@ novaStatus_t setHipDeviceId(int32_t device_id) {
   if (err != hipSuccess) {
     return mapError2Status(err);
   }
-  return {.err = novaSuccess,
-          .message = nova_get_error_msg(novaSuccess, nullptr)};
+  return ok();
 }
 
 #else // !__has_include(<hip/hip_runtime_api.h>)
@@ -93,14 +87,12 @@ novaStatus_t getHipDeviceId(int32_t *device_id) {
   if (device_id != nullptr) {
     *device_id = -1;
   }
-  return {.err = novaBackendNotCompiled,
-          .message = nova_get_error_msg(novaBackendNotCompiled, nullptr)};
+  return error(novaBackendNotCompiled, nullptr);
 }
 
 /// @brief Stub: HIP runtime headers not available.
 novaStatus_t setHipDeviceId(int32_t) {
-  return {.err = novaBackendNotCompiled,
-          .message = nova_get_error_msg(novaBackendNotCompiled, nullptr)};
+  return error(novaBackendNotCompiled, nullptr);
 }
 
 /// @brief Stub: HIP runtime headers not available.
@@ -108,8 +100,7 @@ novaStatus_t probeHipDevice(int32_t *count) {
   if (count != nullptr) {
     *count = 0;
   }
-  return {.err = novaBackendNotCompiled,
-          .message = nova_get_error_msg(novaBackendNotCompiled, nullptr)};
+  return error(novaBackendNotCompiled, nullptr);
 }
 
 #endif

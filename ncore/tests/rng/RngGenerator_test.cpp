@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <ncore/core/device.h>
@@ -54,6 +55,40 @@ TEST(RngGenerator, SameInputsProduceSameBits) {
   expectOk(a.fillU32(x.data(), kN), "a fill");
   expectOk(b.fillU32(y.data(), kN), "b fill");
   expectBytesEqual(x.data(), y.data(), sizeof(x), "seeded handles match");
+}
+
+TEST(RngGenerator, MoveTransfersStreamAndInvalidatesSource) {
+  constexpr size_t kPrefix = 4;
+  constexpr size_t kNext = 4;
+  GeneratorCXX source = hostGen(kSeed, kSub);
+  std::array<uint32_t, kPrefix> prefix{};
+  expectOk(source.fillU32(prefix.data(), kPrefix), "source prefix");
+
+  GeneratorCXX reference = hostGen(kSeed, kSub);
+  std::array<uint32_t, kPrefix> discard{};
+  expectOk(reference.fillU32(discard.data(), kPrefix), "reference prefix");
+  std::array<uint32_t, kNext> expected{};
+  expectOk(reference.fillU32(expected.data(), kNext), "reference next");
+
+  GeneratorCXX moved(std::move(source));
+  expectError(source.fillU32(discard.data(), kPrefix), novaInvalidHandle,
+              "moved-from constructor source");
+
+  std::array<uint32_t, kNext> actual{};
+  expectOk(moved.fillU32(actual.data(), kNext), "moved constructor fill");
+  expectBytesEqual(actual.data(), expected.data(), sizeof(actual),
+                   "moved stream continues");
+
+  std::array<uint32_t, kNext> expectedAfter{};
+  expectOk(reference.fillU32(expectedAfter.data(), kNext),
+           "reference after move");
+  GeneratorCXX target = hostGen(kSeed, kSub + 1);
+  target = std::move(moved);
+  expectError(moved.fillU32(actual.data(), kNext), novaInvalidHandle,
+              "moved-from assignment source");
+  expectOk(target.fillU32(actual.data(), kNext), "moved assignment fill");
+  expectBytesEqual(actual.data(), expectedAfter.data(), sizeof(actual),
+                   "move-assigned stream continues");
 }
 
 TEST(RngGenerator, DistinctSubsequencesDrawIndependently) {

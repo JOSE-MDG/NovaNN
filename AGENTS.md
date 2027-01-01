@@ -159,6 +159,8 @@ on NumPy.
   resolves through the calling thread's current device. Meta tensors carry no
   storage and are valid inputs for shape/validation flows.
 - **Status**: every API reports through `novaStatus_t` (`err` + `message`).
+  Build statuses with `ok()`, `error()`, and `errorwf()` from
+  `ncore/core/status.h`; do not assign the fields directly.
   `novaStepDown` is the internal rung-fallback signal; it is not a user-facing
   failure when a lower rung serves the call.
 - **C++ wrappers**: `ncore/include/ncore/headeronly/wrappers/tensor.hh` exposes
@@ -426,8 +428,7 @@ flowchart TB
 - **Storage registry**: `manager` guards live allocations in a mutex-protected
   map; reference counts are atomic; each `RustStorage` keeps the backend used
   for its allocation so resize/release dispatch correctly. API errors return
-  `NovaStatus` with a thread-local message valid until the next storage
-  operation on that thread.
+  `NovaStatus` with a thread-local message retained for the thread lifetime.
 - **Rounding**: device reservations round to 512-byte steps up to 10 MiB and
   2 MiB steps above; pinned host reservations round to 4096-byte steps up to
   16 KiB and geometric classes (1x/1.25x/1.5x/1.75x power-of-two) above; plain
@@ -828,9 +829,10 @@ most work, heavier or lighter as the change demands:
   `ncore/include/ncore/native/cpu/dtype/casting.h`,
   `ncore/src/core/tables/cast_tables.c`,
   `ncore/include/ncore/tables/cast_tables.h`,
-  `ncore/include/ncore/headeronly/cast.h`, and
-  `ncore/native/cpu/layout/Fill.c`. Never edit them directly: edit the Jinja
-  template, JSON rules and Python generator, then regenerate:
+  `ncore/include/ncore/headeronly/cast.h`,
+  `ncore/native/cpu/layout/Fill.c`, and `ncore/native/cpu/reduction/Sum.c`.
+  Never edit them directly: edit the Jinja template, JSON rules and Python
+  generator, then regenerate:
 
       uv run --frozen tools/codegen/generate.py gen --all --keep-going --run-formatters
 
@@ -881,11 +883,7 @@ most work, heavier or lighter as the change demands:
   legacy C null macro.
 - Public operation parameter structs live with the operation in
   `ncore/include/ncore/<domain>/<op>.h`; random operations follow
-  `UniformParams` in `ncore/include/ncore/rand/uniform.h`.
-- The public operation owns parameter, dtype, layout, placement and range
-  validation. Execution leaves receive validated/resolved values, keep only
-  essential dispatch and runtime error checks, and record assumptions as
-  `@pre`. Public entry points accept caller-owned non-null parameters as
+d non-null parameters as
   `@pre`, not as runtime checks repeated in every leaf.
 - Keep public headers declarative: private validation/status helpers belong in
   the source module, not as inline functions in the public header. Shared

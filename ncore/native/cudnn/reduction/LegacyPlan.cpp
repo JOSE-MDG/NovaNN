@@ -82,10 +82,10 @@ bool buildLegacyLayout(const size_t *dims, const size_t *strides, size_t ndims,
 /// @brief Convert a descriptor status, stepping down on capability marks.
 novaStatus_t descriptorStatus(cudnnStatus_t status) noexcept {
   if (status == CUDNN_STATUS_SUCCESS) {
-    return okStatus();
+    return ok();
   }
   if (capabilityError(status)) {
-    return stepDownStatus();
+    return error(novaStepDown, nullptr);
   }
   return mapStatus(status);
 }
@@ -132,7 +132,7 @@ novaStatus_t LegacyPlan::create(cudnnHandle_t handle, const CudnnReduceKey &key,
                          aStrides, &aRank) ||
       !buildLegacyLayout(key.dst_dims, key.dst_strides, key.ndims, cDims,
                          cStrides, &cRank)) {
-    return stepDownStatus();
+    return error(novaStepDown, nullptr);
   }
 
   novaStatus_t status = mapStatus(cudnnCreateTensorDescriptor(&aDesc_));
@@ -208,7 +208,7 @@ novaStatus_t LegacyPlan::create(cudnnHandle_t handle, const CudnnReduceKey &key,
   }
   handle_ = handle;
   computeType_ = dtype;
-  return okStatus();
+  return ok();
 }
 
 novaStatus_t LegacyPlan::execute(const void *src, void *dst) {

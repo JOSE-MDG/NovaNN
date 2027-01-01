@@ -31,18 +31,6 @@ struct VersionCounter {
 };
 
 /**
- * @brief Build a success status with the shared default message.
- *
- * @return A @ref novaSuccess status carrying the runtime's default message.
- */
-static novaStatus_t version_ok() {
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
-}
-
-/**
  * @brief Create an independent version counter initialized to zero.
  *
  * @details
@@ -58,14 +46,13 @@ VersionHandle version_handle_create(novaStatus_t *status) {
   VersionHandle handle = {.cell = nullptr};
   VersionCounter *cell = malloc(sizeof(*cell));
   if (cell == nullptr) {
-    status->err = novaOutOfMemory;
-    status->message = "Failed to allocate version counter.\n";
+    *status = error(novaOutOfMemory, "Failed to allocate version counter.\n");
     return handle;
   }
   atomic_init(&cell->version, 0U);
   atomic_init(&cell->ref_count, (size_t)1);
   handle.cell = cell;
-  *status = version_ok();
+  *status = ok();
   return handle;
 }
 
@@ -85,25 +72,21 @@ VersionHandle version_handle_create(novaStatus_t *status) {
  */
 novaStatus_t version_handle_retain(VersionHandle *handle) {
   if (handle == nullptr || handle->cell == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidHandle,
-        .message = "Cannot retain an invalid version handle.\n",
-    };
+    return error(novaInvalidHandle,
+                 "Cannot retain an invalid version handle.\n");
   }
 
   VersionCounter *cell = handle->cell;
   size_t current = atomic_load_explicit(&cell->ref_count, memory_order_relaxed);
   for (;;) {
     if (current == SIZE_MAX) {
-      return (novaStatus_t){
-          .err = novaOutOfMemory,
-          .message = "Version counter reference count is exhausted.\n",
-      };
+      return error(novaOutOfMemory,
+                   "Version counter reference count is exhausted.\n");
     }
     if (atomic_compare_exchange_weak_explicit(
             &cell->ref_count, &current, current + 1U, memory_order_relaxed,
             memory_order_relaxed)) {
-      return version_ok();
+      return ok();
     }
   }
 }

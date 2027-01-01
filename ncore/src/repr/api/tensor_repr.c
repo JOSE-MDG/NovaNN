@@ -41,14 +41,6 @@
 #include "repr/metadata/metadata_fmt.h"
 #include "repr/string_builder/string_builder.h"
 
-/// @brief Build a status with the library message for a code.
-static inline novaStatus_t repr_status(novaError_t err) {
-  novaStatus_t st;
-  st.err = err;
-  st.message = nova_get_error_msg(err, nullptr);
-  return st;
-}
-
 /**
  * @brief Internal representation engine shared by all public entry
  *        points.
@@ -81,7 +73,7 @@ static inline novaStatus_t render_owned(const Tensor *ten,
   *out = nullptr;
   Tensor rten = {};
   bool swapped = false;
-  novaStatus_t st = repr_status(novaSuccess);
+  novaStatus_t st = ok();
   ReprContext ctx = {};
   StringBuilder sb;
   memcpy(&rten, ten, sizeof(Tensor));
@@ -90,7 +82,7 @@ static inline novaStatus_t render_owned(const Tensor *ten,
 
   if (device_tag_equal(ten->device, kDeviceGPU)) {
     if (!in_device(ten)) {
-      return repr_status(novaInvalidDevice);
+      return error(novaInvalidDevice, nullptr);
     }
     swapped = true;
     rten.storage = nullptr;
@@ -122,7 +114,7 @@ static inline novaStatus_t render_owned(const Tensor *ten,
 
   sb_init(&sb, 256);
   if (sb_get_status(&sb) != SbOk) {
-    st = repr_status(novaOutOfMemory);
+    st = error(novaOutOfMemory, nullptr);
     goto fail_shadow;
   }
 
@@ -168,15 +160,15 @@ static inline novaStatus_t render_owned(const Tensor *ten,
     swapped = false;
   }
   if (sb_get_status(&sb) != SbOk) {
-    st = repr_status(novaOutOfMemory);
+    st = error(novaOutOfMemory, nullptr);
     goto fail_sb;
   }
   *out = sb_build(&sb);
   if (*out == nullptr) {
-    st = repr_status(novaOutOfMemory);
+    st = error(novaOutOfMemory, nullptr);
     goto fail;
   }
-  return repr_status(novaSuccess);
+  return ok();
 
 fail_sb:
   sb_free(&sb);
@@ -201,14 +193,14 @@ fail:
  */
 novaStatus_t tensor_repr(const Tensor *ten, char **out) {
   if (out == nullptr) {
-    return repr_status(novaInvalidPointer);
+    return error(novaInvalidPointer, nullptr);
   }
   *out = nullptr;
   if (ten == nullptr) {
-    return repr_status(novaInvalidPointer);
+    return error(novaInvalidPointer, nullptr);
   }
   if (!device_tag_equal(ten->device, kDeviceMeta) && !is_allocated(ten)) {
-    return repr_status(novaInvalidTensor);
+    return error(novaInvalidTensor, nullptr);
   }
   auto opts = repr_default_options();
   return render_owned(ten, &opts, out);
@@ -224,14 +216,14 @@ novaStatus_t tensor_repr(const Tensor *ten, char **out) {
  */
 novaStatus_t tensor_repr_debug(const Tensor *ten, char **out) {
   if (out == nullptr) {
-    return repr_status(novaInvalidPointer);
+    return error(novaInvalidPointer, nullptr);
   }
   *out = nullptr;
   if (ten == nullptr) {
-    return repr_status(novaInvalidPointer);
+    return error(novaInvalidPointer, nullptr);
   }
   if (!device_tag_equal(ten->device, kDeviceMeta) && !is_allocated(ten)) {
-    return repr_status(novaInvalidTensor);
+    return error(novaInvalidTensor, nullptr);
   }
   auto opts = repr_default_options();
   opts.mode = ReprModeDebug;
@@ -251,14 +243,14 @@ novaStatus_t tensor_repr_debug(const Tensor *ten, char **out) {
 novaStatus_t tensor_repr_with_options(const Tensor *ten,
                                       const ReprOptions *opts, char **out) {
   if (out == nullptr) {
-    return repr_status(novaInvalidPointer);
+    return error(novaInvalidPointer, nullptr);
   }
   *out = nullptr;
   if (ten == nullptr) {
-    return repr_status(novaInvalidPointer);
+    return error(novaInvalidPointer, nullptr);
   }
   if (!device_tag_equal(ten->device, kDeviceMeta) && !is_allocated(ten)) {
-    return repr_status(novaInvalidTensor);
+    return error(novaInvalidTensor, nullptr);
   }
   const ReprOptions eff = (opts != nullptr) ? *opts : repr_default_options();
   return render_owned(ten, &eff, out);
@@ -280,7 +272,7 @@ novaStatus_t tensor_print(const Tensor *ten) {
     return st;
   }
   if (printf("%s\n", s) < 0) {
-    st = repr_status(novaRuntimeError);
+    st = error(novaRuntimeError, nullptr);
   }
   free(s);
   return st;
@@ -301,7 +293,7 @@ novaStatus_t tensor_print_debug(const Tensor *ten) {
     return st;
   }
   if (printf("%s\n", s) < 0) {
-    st = repr_status(novaRuntimeError);
+    st = error(novaRuntimeError, nullptr);
   }
   free(s);
   return st;

@@ -67,7 +67,7 @@ novaStatus_t launchMIOpenSumKernel(const TraversalSumOpParams *params) {
   const Tensor *input = params->input;
   Tensor *output = params->output;
   if (output->size == 0U) {
-    return ncore::miopen::okStatus();
+    return ok();
   }
   bool reduced[NOVA_MAX_DIMS] = {};
   reduce_reduced_dims(params->axes, params->naxes, input->ndims, reduced);
@@ -86,7 +86,7 @@ novaStatus_t launchMIOpenSumKernel(const TraversalSumOpParams *params) {
   if (!reduce_canonical_form(&acquired.view, output, reduced, params->keepdim,
                              &form)) {
     reduce_cast_release(&acquired);
-    return ncore::miopen::stepDownStatus();
+    return error(novaStepDown, nullptr);
   }
   if (form.reduce_size == 1U) {
     status = reduce_copy_canonical(&acquired.view, output, &form);

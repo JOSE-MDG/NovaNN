@@ -717,8 +717,7 @@ static inline void tfp16_to_f32(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tfp16_to_f32, 3, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -737,8 +736,7 @@ static inline void tfp16_to_f64(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tfp16_to_f64, 3, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -757,8 +755,7 @@ static inline void tfp16_to_bf16(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tfp16_to_bf16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -816,8 +813,7 @@ static inline void tf32_to_fp16(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf32_to_fp16, 3, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -836,8 +832,7 @@ static inline void tf32_to_f64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf32_to_f64, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -856,8 +851,7 @@ static inline void tf32_to_bf16(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf32_to_bf16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -918,8 +912,7 @@ static inline void tbf16_to_fp16(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tbf16_to_fp16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -938,8 +931,7 @@ static inline void tbf16_to_f32(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tbf16_to_f32, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -958,8 +950,7 @@ static inline void tbf16_to_f64(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tbf16_to_f64, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1017,8 +1008,7 @@ static inline void tf64_to_fp16(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf64_to_fp16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1037,8 +1027,7 @@ static inline void tf64_to_f32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf64_to_f32, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1057,8 +1046,7 @@ static inline void tf64_to_bf16(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf64_to_bf16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1261,8 +1249,7 @@ static inline void tfp16_to_s8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tfp16_to_s8, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1294,8 +1281,7 @@ static inline void tfp16_to_s32(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tfp16_to_s32, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1314,8 +1300,7 @@ static inline void tfp16_to_s64(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tfp16_to_s64, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1334,8 +1319,7 @@ static inline void tf32_to_s8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf32_to_s8, 3, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1367,8 +1351,7 @@ static inline void tf32_to_s32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf32_to_s32, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1387,8 +1370,7 @@ static inline void tf32_to_s64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf32_to_s64, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1407,8 +1389,7 @@ static inline void tbf16_to_s8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tbf16_to_s8, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1440,8 +1421,7 @@ static inline void tbf16_to_s32(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tbf16_to_s32, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1460,8 +1440,7 @@ static inline void tbf16_to_s64(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tbf16_to_s64, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1480,8 +1459,7 @@ static inline void tf64_to_s8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf64_to_s8, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1513,8 +1491,7 @@ static inline void tf64_to_s32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf64_to_s32, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1533,8 +1510,7 @@ static inline void tf64_to_s64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf64_to_s64, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1711,8 +1687,7 @@ static inline void tfp16_to_u8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tfp16_to_u8, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1744,8 +1719,7 @@ static inline void tfp16_to_u32(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tfp16_to_u32, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1764,8 +1738,7 @@ static inline void tfp16_to_u64(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tfp16_to_u64, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1784,8 +1757,7 @@ static inline void tf32_to_u8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf32_to_u8, 3, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1817,8 +1789,7 @@ static inline void tf32_to_u32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf32_to_u32, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1837,8 +1808,7 @@ static inline void tf32_to_u64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf32_to_u64, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1857,8 +1827,7 @@ static inline void tbf16_to_u8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tbf16_to_u8, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1890,8 +1859,7 @@ static inline void tbf16_to_u32(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tbf16_to_u32, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1910,8 +1878,7 @@ static inline void tbf16_to_u64(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tbf16_to_u64, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1930,8 +1897,7 @@ static inline void tf64_to_u8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf64_to_u8, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1963,8 +1929,7 @@ static inline void tf64_to_u32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf64_to_u32, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -1983,8 +1948,7 @@ static inline void tf64_to_u64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tf64_to_u64, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2044,8 +2008,7 @@ static inline void ts8_to_fp16(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts8_to_fp16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2064,8 +2027,7 @@ static inline void ts8_to_bf16(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts8_to_bf16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2084,8 +2046,7 @@ static inline void ts8_to_f32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts8_to_f32, 3, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2104,8 +2065,7 @@ static inline void ts8_to_f64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts8_to_f64, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2254,8 +2214,7 @@ static inline void ts32_to_fp16(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts32_to_fp16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2274,8 +2233,7 @@ static inline void ts32_to_bf16(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts32_to_bf16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2294,8 +2252,7 @@ static inline void ts32_to_f32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts32_to_f32, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2314,8 +2271,7 @@ static inline void ts32_to_f64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts32_to_f64, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2373,8 +2329,7 @@ static inline void ts64_to_fp16(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts64_to_fp16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2393,8 +2348,7 @@ static inline void ts64_to_bf16(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts64_to_bf16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2413,8 +2367,7 @@ static inline void ts64_to_f32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts64_to_f32, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2433,8 +2386,7 @@ static inline void ts64_to_f64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts64_to_f64, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2468,8 +2420,7 @@ static inline void ts8_to_s32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts8_to_s32, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2488,8 +2439,7 @@ static inline void ts8_to_s64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts8_to_s64, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2547,8 +2497,7 @@ static inline void ts32_to_s8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts32_to_s8, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2580,8 +2529,7 @@ static inline void ts32_to_s64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts32_to_s64, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2600,8 +2548,7 @@ static inline void ts64_to_s8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts64_to_s8, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2633,8 +2580,7 @@ static inline void ts64_to_s32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts64_to_s32, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2655,8 +2601,7 @@ static inline void ts8_to_u8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts8_to_u8, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2688,8 +2633,7 @@ static inline void ts8_to_u32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts8_to_u32, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2708,8 +2652,7 @@ static inline void ts8_to_u64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts8_to_u64, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2780,8 +2723,7 @@ static inline void ts32_to_u8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts32_to_u8, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2813,8 +2755,7 @@ static inline void ts32_to_u32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts32_to_u32, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2833,8 +2774,7 @@ static inline void ts32_to_u64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts32_to_u64, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2853,8 +2793,7 @@ static inline void ts64_to_u8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts64_to_u8, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2886,8 +2825,7 @@ static inline void ts64_to_u32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts64_to_u32, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2906,8 +2844,7 @@ static inline void ts64_to_u64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_ts64_to_u64, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2967,8 +2904,7 @@ static inline void tu8_to_fp16(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu8_to_fp16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -2987,8 +2923,7 @@ static inline void tu8_to_bf16(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu8_to_bf16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3007,8 +2942,7 @@ static inline void tu8_to_f32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu8_to_f32, 3, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3027,8 +2961,7 @@ static inline void tu8_to_f64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu8_to_f64, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3177,8 +3110,7 @@ static inline void tu32_to_fp16(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu32_to_fp16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3197,8 +3129,7 @@ static inline void tu32_to_bf16(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu32_to_bf16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3217,8 +3148,7 @@ static inline void tu32_to_f32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu32_to_f32, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3237,8 +3167,7 @@ static inline void tu32_to_f64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu32_to_f64, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3296,8 +3225,7 @@ static inline void tu64_to_fp16(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu64_to_fp16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3316,8 +3244,7 @@ static inline void tu64_to_bf16(const Tensor *restrict src,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu64_to_bf16, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3336,8 +3263,7 @@ static inline void tu64_to_f32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu64_to_f32, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3356,8 +3282,7 @@ static inline void tu64_to_f64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu64_to_f64, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3378,8 +3303,7 @@ static inline void tu8_to_s8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu8_to_s8, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3411,8 +3335,7 @@ static inline void tu8_to_s32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu8_to_s32, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3431,8 +3354,7 @@ static inline void tu8_to_s64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu8_to_s64, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3503,8 +3425,7 @@ static inline void tu32_to_s8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu32_to_s8, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3536,8 +3457,7 @@ static inline void tu32_to_s32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu32_to_s32, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3556,8 +3476,7 @@ static inline void tu32_to_s64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu32_to_s64, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3576,8 +3495,7 @@ static inline void tu64_to_s8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu64_to_s8, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3609,8 +3527,7 @@ static inline void tu64_to_s32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu64_to_s32, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3629,8 +3546,7 @@ static inline void tu64_to_s64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu64_to_s64, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3664,8 +3580,7 @@ static inline void tu8_to_u32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu8_to_u32, 3, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3684,8 +3599,7 @@ static inline void tu8_to_u64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu8_to_u64, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3743,8 +3657,7 @@ static inline void tu32_to_u8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu32_to_u8, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3776,8 +3689,7 @@ static inline void tu32_to_u64(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu32_to_u64, 4, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3796,8 +3708,7 @@ static inline void tu64_to_u8(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu64_to_u8, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
@@ -3829,8 +3740,7 @@ static inline void tu64_to_u32(const Tensor *restrict src, Tensor *restrict dst,
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT(lookup_tu64_to_u32, 2, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);

@@ -128,10 +128,7 @@ cudaDetectedDeviceAttrs_t queryCudaDeviceAttributes(int32_t device_id,
                              device_id) != cudaSuccess) {
     memClockKHz = 0;
   }
-  *status = {
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  *status = ok();
   return {
       .clockRate = clockKHz,
       .memoryClockRate = memClockKHz,
@@ -184,10 +181,7 @@ cudaDetectedDeviceProps_t queryCudaDeviceProperties(int32_t device_id,
       static_cast<uint32_t>(attrs.memoryClockRate),
       static_cast<uint32_t>(prop.memoryBusWidth));
 
-  *status = {
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  *status = ok();
   return {
       .isAvailable = true,
       .name = prop.name,
@@ -232,10 +226,7 @@ cudaDetectedDeviceAttrs_t
 getCudaDeviceAttributes(int32_t device_id, novaStatus_t *status) noexcept {
   const auto cached = attrsCache.get(device_id);
   if (cached.has_value()) {
-    *status = {
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    *status = ok();
     return *cached;
   }
   novaStatus_t queryStatus{};
@@ -257,10 +248,7 @@ cudaDetectedDeviceProps_t
 getCudaDeviceProperties(int32_t device_id, novaStatus_t *status) noexcept {
   const auto cached = propsCache.get(device_id);
   if (cached.has_value()) {
-    *status = {
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    *status = ok();
     return *cached;
   }
   novaStatus_t queryStatus{};
@@ -320,10 +308,7 @@ novaStatus_t printCudaDeviceInfo(int32_t device_id, bool verbose) {
               << "   Runtime Version:       " << NCORE_LOG_VALUE
               << result.runtimeVersion << "\n"
               << NCORE_LOG_RESET;
-    return {
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
 
   std::cout << NCORE_LOG_PREFIX << " [CUDA] Device " << device_id << " "
@@ -337,25 +322,20 @@ novaStatus_t printCudaDeviceInfo(int32_t device_id, bool verbose) {
             << " | Runtime " << NCORE_LOG_VALUE << "v" << result.runtimeVersion
             << "\n"
             << NCORE_LOG_RESET;
-  return {
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 #else // !__has_include(<cuda_runtime_api.h>)
 
 /// @brief Stub: CUDA runtime headers not available.
 novaStatus_t printCudaDeviceInfo(int32_t, bool) {
-  return {.err = novaBackendNotCompiled,
-          .message = nova_get_error_msg(novaBackendNotCompiled, nullptr)};
+  return error(novaBackendNotCompiled, nullptr);
 }
 
 /// @brief Stub: CUDA runtime headers not available.
 cudaDetectedDeviceProps_t getCudaDeviceProperties(int32_t,
                                                   novaStatus_t *status) {
-  status->err = novaBackendNotCompiled;
-  status->message = nova_get_error_msg(novaBackendNotCompiled, nullptr);
+  *status = error(novaBackendNotCompiled, nullptr);
   return {.isAvailable = false};
 }
 
@@ -367,8 +347,7 @@ cudaDetectedDeviceProps_t getCudaDeviceProperties(novaStatus_t *status) {
 /// @brief Stub: CUDA runtime headers not available.
 cudaDetectedDeviceAttrs_t getCudaDeviceAttributes(int32_t,
                                                   novaStatus_t *status) {
-  status->err = novaBackendNotCompiled;
-  status->message = nova_get_error_msg(novaBackendNotCompiled, nullptr);
+  *status = error(novaBackendNotCompiled, nullptr);
   return {.clockRate = 0, .memoryClockRate = 0};
 }
 

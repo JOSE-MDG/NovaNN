@@ -827,13 +827,11 @@ inline bool wideGroupStore(size_t vecBytes, uint32_t dstAlign) noexcept {
 inline novaStatus_t checkLaunch() {
   if (cudaGetLastError() != cudaSuccess) {
     novaStatus_t s{};
-    s.err = novaKernelLaunchError;
-    s.message = nova_get_error_msg(s.err, nullptr);
+    s = error(novaKernelLaunchError, nullptr);
     return s;
   }
   novaStatus_t s{};
-  s.err = novaSuccess;
-  s.message = nova_get_error_msg(s.err, nullptr);
+  s = ok();
   return s;
 }
 
@@ -883,8 +881,7 @@ novaStatus_t launchCudaStridedCopyKernel(const Tensor *restrict src,
     total *= shape[i];
   }
   if (total == 0) {
-    st.err = novaSuccess;
-    st.message = nova_get_error_msg(st.err, nullptr);
+    st = ok();
     return st;
   }
   const size_t itemSize = src->item_size;
@@ -940,8 +937,7 @@ novaStatus_t launchCudaStridedCopyKernel(const Tensor *restrict src,
     return st;
   }
   if (itemSize == 0) {
-    st.err = novaInternalError;
-    st.message = nova_get_error_msg(st.err, nullptr);
+    st = error(novaInternalError, nullptr);
     return st;
   }
   hk::LayoutTransformParams lp{};
@@ -979,7 +975,7 @@ novaStatus_t launchCudaStridedCopyKernel(const Tensor *restrict src,
   nm::DivMagicSet gMagic{};
   if (!oneDim && countSmall && vecBytes != 0U && rank >= 2U &&
       rank <= kGroupMaxRank) {
-    bool ok = true;
+    bool groupOk = true;
     nm::DivMagic table[nm::MAGIC_MAX_NDIMS];
     for (uint32_t i = 0U; i < rank; ++i) {
       const uint64_t srcStrideVec =
@@ -987,13 +983,13 @@ novaStatus_t launchCudaStridedCopyKernel(const Tensor *restrict src,
       const uint64_t dstStrideVec =
           static_cast<uint64_t>(dst_strides[i]) / vecBytes;
       if (srcStrideVec > 0xFFFFFFFFULL || dstStrideVec > 0xFFFFFFFFULL) {
-        ok = false;
+        groupOk = false;
         break;
       }
       table[i] = nm::make_magic_divisor(static_cast<uint32_t>(shape[i]));
-      ok = ok && (table[i].valid != 0U);
+      groupOk = groupOk && (table[i].valid != 0U);
     }
-    if (ok) {
+    if (groupOk) {
       gParams.count = static_cast<uint32_t>(total);
       for (uint32_t i = 0U; i < rank; ++i) {
         gParams.shape[i] = static_cast<uint32_t>(shape[i]);

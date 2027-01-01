@@ -31,18 +31,6 @@
 #include <ncore/tensor.h>
 
 /**
- * @brief Report the success status.
- *
- * @return Status with @c err set to @ref novaSuccess.
- */
-static inline novaStatus_t traversal_ok() {
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
-}
-
-/**
  * @brief Reset a config and apply the flag defaults.
  *
  * @param[out] cfg  Config to reset.
@@ -68,14 +56,12 @@ void traversal_config_init(TensorTraversalConfig *cfg) {
 novaStatus_t traversal_add_output(TensorTraversalConfig *cfg,
                                   const TensorTraversal *t) {
   if (cfg->num_outputs >= TRAVERSAL_MAX_OPERANDS) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "The output operand array of a traversal is full.\n",
-    };
+    return error(novaInvalidValue,
+                 "The output operand array of a traversal is full.\n");
   }
   cfg->outputs[cfg->num_outputs] = t;
   ++cfg->num_outputs;
-  return traversal_ok();
+  return ok();
 }
 
 /**
@@ -90,14 +76,12 @@ novaStatus_t traversal_add_output(TensorTraversalConfig *cfg,
 novaStatus_t traversal_add_input(TensorTraversalConfig *cfg,
                                  const TensorTraversal *t) {
   if (cfg->num_inputs >= TRAVERSAL_MAX_OPERANDS) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "The input operand array of a traversal is full.\n",
-    };
+    return error(novaInvalidValue,
+                 "The input operand array of a traversal is full.\n");
   }
   cfg->inputs[cfg->num_inputs] = t;
   ++cfg->num_inputs;
-  return traversal_ok();
+  return ok();
 }
 
 /**
@@ -302,7 +286,7 @@ static inline novaStatus_t
 traversal_check_devices(const TensorTraversalConfig *cfg,
                         const TensorTraversal *const group[], size_t count) {
   if (!cfg->check_all_same_device) {
-    return traversal_ok();
+    return ok();
   }
 
   Device_ common_device = group[0]->device;
@@ -323,21 +307,17 @@ traversal_check_devices(const TensorTraversalConfig *cfg,
         device_tag_equal(group[i]->device, kDeviceCPU) && is_scalar(group[i]);
     if (cpu_scalar_exception) {
       if (++cpu_scalars > 1) {
-        return (novaStatus_t){
-            .err = novaInvalidDevice,
-            .message = "Too many CPU scalar inputs for a device "
-                       "traversal.\n",
-        };
+        return error(novaInvalidDevice,
+                     "Too many CPU scalar inputs for a device "
+                     "traversal.\n");
       }
       continue;
     }
-    return (novaStatus_t){
-        .err = novaInvalidDevice,
-        .message = "The operands of a traversal live on different "
-                   "devices.\n",
-    };
+    return error(novaInvalidDevice,
+                 "The operands of a traversal live on different "
+                 "devices.\n");
   }
-  return traversal_ok();
+  return ok();
 }
 
 /**
@@ -353,7 +333,7 @@ static inline novaStatus_t
 traversal_check_overlap(const TensorTraversalConfig *cfg,
                         const TensorTraversal *const group[], size_t count) {
   if (!cfg->check_mem_overlap) {
-    return traversal_ok();
+    return ok();
   }
 
   for (size_t i = 0; i < count; ++i) {
@@ -361,14 +341,12 @@ traversal_check_overlap(const TensorTraversalConfig *cfg,
       if (group[i] != group[j] && group[i]->storage != nullptr &&
           !is_meta(group[i]) && !is_meta(group[j]) &&
           group[i]->storage == group[j]->storage) {
-        return (novaStatus_t){
-            .err = novaInvalidValue,
-            .message = "Two operands of a traversal share one storage.\n",
-        };
+        return error(novaInvalidValue,
+                     "Two operands of a traversal share one storage.\n");
       }
     }
   }
-  return traversal_ok();
+  return ok();
 }
 
 /**
@@ -405,22 +383,18 @@ traversal_resolve_dtypes(TensorTraversalConfig *cfg,
   if (cfg->check_all_same_dtype) {
     for (size_t i = 0; i < count; ++i) {
       if (!dtype_equal(group[i]->dtype, input_dtypes[0])) {
-        return (novaStatus_t){
-            .err = novaInvalidDtype,
-            .message = "The operands of a traversal do not share one "
-                       "dtype.\n",
-        };
+        return error(novaInvalidDtype,
+                     "The operands of a traversal do not share one "
+                     "dtype.\n");
       }
     }
   }
 
   if (cfg->promote_integer_inputs_to_float &&
       !cfg->promote_inputs_to_common_dtype) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "Promoting integer inputs to float requires promoting "
-                   "inputs to a common dtype.\n",
-    };
+    return error(novaInvalidValue,
+                 "Promoting integer inputs to float requires promoting "
+                 "inputs to a common dtype.\n");
   }
 
   bool has_common_dtype = same_input_dtype;
@@ -430,10 +404,8 @@ traversal_resolve_dtypes(TensorTraversalConfig *cfg,
     const novaStatus_t promote =
         dtype_result_type(input_dtypes, (int)cfg->num_inputs, &folded);
     if (promote.err != novaSuccess) {
-      return (novaStatus_t){
-          .err = novaInvalidDtype,
-          .message = "The inputs of a traversal have no common dtype.\n",
-      };
+      return error(novaInvalidDtype,
+                   "The inputs of a traversal have no common dtype.\n");
     }
     common_dtype = folded;
     has_common_dtype = true;
@@ -442,10 +414,8 @@ traversal_resolve_dtypes(TensorTraversalConfig *cfg,
   if ((cfg->cast_common_dtype_to_outputs ||
        cfg->enforce_safe_casting_to_output) &&
       !has_common_dtype) {
-    return (novaStatus_t){
-        .err = novaInvalidDtype,
-        .message = "The inputs of a traversal have no common dtype.\n",
-    };
+    return error(novaInvalidDtype,
+                 "The inputs of a traversal have no common dtype.\n");
   }
 
   if (cfg->promote_integer_inputs_to_float && has_common_dtype) {
@@ -464,18 +434,16 @@ traversal_resolve_dtypes(TensorTraversalConfig *cfg,
   if (cfg->enforce_safe_casting_to_output) {
     for (size_t i = 0; i < cfg->num_outputs; ++i) {
       if (!can_safely_cast_to(common_dtype, group[i]->dtype)) {
-        return (novaStatus_t){
-            .err = novaInvalidDtype,
-            .message = "The common dtype cannot be safely cast to an "
-                       "output dtype.\n",
-        };
+        return error(novaInvalidDtype,
+                     "The common dtype cannot be safely cast to an "
+                     "output dtype.\n");
       }
     }
   }
 
   cfg->common_dtype = common_dtype;
   cfg->has_common_dtype = has_common_dtype;
-  return traversal_ok();
+  return ok();
 }
 
 /**
@@ -534,11 +502,9 @@ traversal_normalize_shapes(TensorTraversalConfig *cfg,
         }
       }
       if (!cfg->resize_outputs || read_write) {
-        return (novaStatus_t){
-            .err = novaInvalidShape,
-            .message = "An output operand does not match the broadcast "
-                       "shape.\n",
-        };
+        return error(novaInvalidShape,
+                     "An output operand does not match the broadcast "
+                     "shape.\n");
       }
       memcpy(cfg->operand_shape[i], cfg->broadcast_shape, sizeof(shape_t));
       compute_strides_(cfg->operand_shape[i], cfg->broadcast_ndims,
@@ -550,7 +516,7 @@ traversal_normalize_shapes(TensorTraversalConfig *cfg,
                    cfg->broadcast_shape, cfg->broadcast_ndims,
                    cfg->operand_shape[i], cfg->operand_strides[i]);
   }
-  return traversal_ok();
+  return ok();
 }
 
 /**
@@ -571,10 +537,8 @@ novaStatus_t traversal_build(TensorTraversalConfig *cfg) {
   cfg->has_common_dtype = false;
   const size_t count = cfg->num_outputs + cfg->num_inputs;
   if (cfg->num_inputs == 0) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "A traversal needs at least one input operand.\n",
-    };
+    return error(novaInvalidValue,
+                 "A traversal needs at least one input operand.\n");
   }
 
   const TensorTraversal *group[2 * TRAVERSAL_MAX_OPERANDS];

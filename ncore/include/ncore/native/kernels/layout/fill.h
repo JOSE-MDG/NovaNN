@@ -60,25 +60,13 @@ static inline novaStatus_t fill_check_layout(const Tensor *ten) {
   size_t span = ten->item_size;
   for (size_t i = 0; i < count; ++i) {
     if (strides[i] < span) {
-#ifdef __cplusplus
-      return {
-#else
-      return (novaStatus_t){
-#endif
-        .err = novaInvalidMemoryLayout,
-        .message = "Fill cannot write a strided tensor with overlapping "
-                   "strides.\n",
-      };
+      return error(novaInvalidMemoryLayout,
+                   "Fill cannot write a strided tensor with overlapping "
+                   "strides.\n");
     }
     span += (shape[i] - 1) * strides[i];
   }
-#ifdef __cplusplus
-  return {
-#else
-  return (novaStatus_t){
-#endif
-    .err = novaSuccess, .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 /**

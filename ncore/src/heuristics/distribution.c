@@ -139,17 +139,13 @@ static bool finite_seconds(long double value, double *out) {
 novaStatus_t resolveDevicesFor(const Tensor *out, const OpFacts *facts,
                                DevicePlan *plan) {
   if (plan == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Device planning needs a live output plan.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Device planning needs a live output plan.\n");
   }
   memset(plan, 0, sizeof(*plan));
   if (out == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Device planning needs an output tensor.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Device planning needs an output tensor.\n");
   }
 
   Device_ output_device = out->device;
@@ -160,40 +156,26 @@ novaStatus_t resolveDevicesFor(const Tensor *out, const OpFacts *facts,
     }
   } else if (!device_tag_equal(output_device, kDeviceCPU) &&
              !device_tag_equal(output_device, kDeviceMeta)) {
-    return (novaStatus_t){
-        .err = novaInvalidDevice,
-        .message = "Device planning requires a CPU, GPU or meta output.\n",
-    };
+    return error(novaInvalidDevice,
+                 "Device planning requires a CPU, GPU or meta output.\n");
   }
   set_single_device_plan(out, output_device, plan, DevicePlanUnknownFacts);
 
   if (!device_tag_equal(output_device, kDeviceGPU)) {
     plan->reason = DevicePlanSingleDevice;
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   if (facts == nullptr || !facts->complete) {
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   if (!facts->inputs_match_output) {
     plan->reason = DevicePlanInputPlacementMismatch;
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   if (facts->residency != DeviceResidencyPartitioned &&
       facts->residency != DeviceResidencyRemoteKnown) {
     plan->reason = DevicePlanUnsupportedResidency;
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
 
   plan->bytes_read = facts->bytes_read;
@@ -202,37 +184,25 @@ novaStatus_t resolveDevicesFor(const Tensor *out, const OpFacts *facts,
   const int32_t detected_count = get_device_count();
   if (detected_count < 2) {
     plan->reason = DevicePlanSingleDevice;
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   if (detected_count > NCORE_COMPILE_TIME_MAX_GPUS ||
       facts->device_cost_count != (uint32_t)detected_count ||
       output_device.id >= detected_count) {
     plan->reason = DevicePlanInvalidCostFacts;
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   if (facts->minimum_grain_units == 0U ||
       out->size / (size_t)detected_count < facts->minimum_grain_units) {
     plan->reason = DevicePlanInsufficientGrain;
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   if (!isfinite(facts->flops) || facts->flops < 0.0 ||
       !isfinite(facts->required_speedup) || facts->required_speedup <= 1.0 ||
       !isfinite(facts->host_combine_seconds) ||
       facts->host_combine_seconds < 0.0) {
     plan->reason = DevicePlanInvalidCostFacts;
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
 
   long double aggregate_bandwidth = 0.0L;
@@ -246,18 +216,12 @@ novaStatus_t resolveDevicesFor(const Tensor *out, const OpFacts *facts,
     const bool require_link = facts->forced_cross_device_bytes > 0U;
     if (!cost_facts_valid(costs, require_link)) {
       plan->reason = DevicePlanInvalidCostFacts;
-      return (novaStatus_t){
-          .err = novaSuccess,
-          .message = nova_get_error_msg(novaSuccess, nullptr),
-      };
+      return ok();
     }
     if (require_link) {
       if (!costs->peer_access_bidirectional) {
         plan->reason = DevicePlanPeerUnavailable;
-        return (novaStatus_t){
-            .err = novaSuccess,
-            .message = nova_get_error_msg(novaSuccess, nullptr),
-        };
+        return ok();
       }
       if (costs->link_bandwidth_bytes_per_second < minimum_link_bandwidth) {
         minimum_link_bandwidth = costs->link_bandwidth_bytes_per_second;
@@ -270,10 +234,7 @@ novaStatus_t resolveDevicesFor(const Tensor *out, const OpFacts *facts,
     if (!isfinite(aggregate_bandwidth) || !isfinite(aggregate_compute) ||
         !isfinite(aggregate_launch)) {
       plan->reason = DevicePlanInvalidCostFacts;
-      return (novaStatus_t){
-          .err = novaSuccess,
-          .message = nova_get_error_msg(novaSuccess, nullptr),
-      };
+      return ok();
     }
   }
 
@@ -295,10 +256,7 @@ novaStatus_t resolveDevicesFor(const Tensor *out, const OpFacts *facts,
   if (!finite_seconds(link_seconds, &plan->estimated_link_seconds) ||
       !finite_seconds(aggregate_launch, &plan->estimated_launch_seconds)) {
     plan->reason = DevicePlanInvalidCostFacts;
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   plan->estimated_combine_seconds = facts->host_combine_seconds;
   if (!finite_seconds(single_work +
@@ -308,17 +266,13 @@ novaStatus_t resolveDevicesFor(const Tensor *out, const OpFacts *facts,
                           (long double)facts->host_combine_seconds,
                       &plan->estimated_sharded_seconds)) {
     plan->reason = DevicePlanInvalidCostFacts;
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   if (plan->estimated_sharded_seconds <= 0.0 ||
       plan->estimated_single_seconds <
           facts->required_speedup * plan->estimated_sharded_seconds) {
     plan->reason = DevicePlanNoPredictedGain;
-    return (novaStatus_t){.err = novaSuccess,
-                          .message = nova_get_error_msg(novaSuccess, nullptr)};
+    return ok();
   }
 
   plan->count = (uint32_t)detected_count;
@@ -339,8 +293,5 @@ novaStatus_t resolveDevicesFor(const Tensor *out, const OpFacts *facts,
     };
     cursor += units;
   }
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }

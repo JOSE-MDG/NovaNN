@@ -32,8 +32,5 @@ pub unsafe extern "C" fn resize(handle: *mut RustHandle, requested: usize) -> No
     if handle.is_null() {
         return NovaStatus::from_error(&StorageError::NullPointer);
     }
-    match resize_op(unsafe { &mut *handle }, requested) {
-        Ok(()) => NovaStatus::success(),
-        Err(error) => NovaStatus::from_error(&error),
-    }
+    NovaStatus::from_result(resize_op(unsafe { &mut *handle }, requested))
 }

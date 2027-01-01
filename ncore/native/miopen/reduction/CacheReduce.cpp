@@ -109,12 +109,12 @@ novaStatus_t convertLayout(const size_t *dims, const size_t *strides,
                            size_t ndims, int *outDims, int *outStrides) {
   for (size_t dim = 0U; dim < ndims; ++dim) {
     if (!fitsInt(dims[dim]) || !fitsInt(strides[dim])) {
-      return stepDownStatus();
+      return error(novaStepDown, nullptr);
     }
     outDims[dim] = static_cast<int>(dims[dim]);
     outStrides[dim] = static_cast<int>(strides[dim]);
   }
-  return okStatus();
+  return ok();
 }
 
 /// @brief Create descriptors, query workspaces, and reserve them.
@@ -193,7 +193,7 @@ novaStatus_t createPlan(MiopenDeviceState &state, const MiopenReduceKey &key,
     return status;
   }
   plan.dataType = dataType;
-  return okStatus();
+  return ok();
 }
 
 } // namespace

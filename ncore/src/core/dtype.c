@@ -272,9 +272,7 @@ novaStatus_t cast(const Tensor *restrict src, Tensor *restrict dst,
   }
   const CastFn func = cast_dispatch[src->dtype.tag][target_dtype.tag];
   if (func == nullptr) {
-    return (novaStatus_t){
-        .err = novaCastNotSupported,
-        .message = nova_get_error_msg(novaCastNotSupported, nullptr)};
+    return error(novaCastNotSupported, nullptr);
   }
   novaStatus_t st;
   func(src, dst, &st);
@@ -300,13 +298,10 @@ novaStatus_t cast(const Tensor *restrict src, Tensor *restrict dst,
 novaStatus_t promote_dtypes(DType_ type1, DType_ type2, DType_ *out) {
   const DTypeTag result = dtype_promote_table[type1.tag][type2.tag];
   if (result == NCORE_PROMOTE_INVALID) {
-    return (novaStatus_t){
-        .err = novaDtypeNotSupported,
-        .message = nova_get_error_msg(novaDtypeNotSupported, nullptr)};
+    return error(novaDtypeNotSupported, nullptr);
   }
   *out = *dtype_table[result];
-  return (novaStatus_t){.err = novaSuccess,
-                        .message = nova_get_error_msg(novaSuccess, nullptr)};
+  return ok();
 }
 
 /**
@@ -346,9 +341,7 @@ novaStatus_t dtype_result_type(const DType_ types[], int n, DType_ *out) {
       } else {
         float_tag = dtype_promote_table[float_tag][tag];
         if (float_tag == NCORE_PROMOTE_INVALID) {
-          return (novaStatus_t){
-              .err = novaDtypeNotSupported,
-              .message = nova_get_error_msg(novaDtypeNotSupported, nullptr)};
+          return error(novaDtypeNotSupported, nullptr);
         }
       }
       continue;
@@ -364,35 +357,26 @@ novaStatus_t dtype_result_type(const DType_ types[], int n, DType_ *out) {
 
   if (!have_float) {
     if (int_invalid || !have_int) {
-      return (novaStatus_t){
-          .err = novaDtypeNotSupported,
-          .message = nova_get_error_msg(novaDtypeNotSupported, nullptr)};
+      return error(novaDtypeNotSupported, nullptr);
     }
     *out = *dtype_table[int_tag];
-    return (novaStatus_t){.err = novaSuccess,
-                          .message = nova_get_error_msg(novaSuccess, nullptr)};
+    return ok();
   }
   if (have_quant) {
-    return (novaStatus_t){
-        .err = novaDtypeNotSupported,
-        .message = nova_get_error_msg(novaDtypeNotSupported, nullptr)};
+    return error(novaDtypeNotSupported, nullptr);
   }
   if (!have_int) {
     *out = *dtype_table[float_tag];
-    return (novaStatus_t){.err = novaSuccess,
-                          .message = nova_get_error_msg(novaSuccess, nullptr)};
+    return ok();
   }
 
   const DTypeTag result =
       dtype_promote_table[float_tag][int_invalid ? Signed8 : int_tag];
   if (result == NCORE_PROMOTE_INVALID) {
-    return (novaStatus_t){
-        .err = novaDtypeNotSupported,
-        .message = nova_get_error_msg(novaDtypeNotSupported, nullptr)};
+    return error(novaDtypeNotSupported, nullptr);
   }
   *out = *dtype_table[result];
-  return (novaStatus_t){.err = novaSuccess,
-                        .message = nova_get_error_msg(novaSuccess, nullptr)};
+  return ok();
 }
 
 /**

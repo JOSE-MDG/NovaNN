@@ -222,9 +222,8 @@ typedef struct {
     const FillVariant *variant = fill_pick_##layout##_variant(ten->dtype.tag); \
                                                                                \
     if (variant == nullptr) {                                                  \
-      return (novaStatus_t){.err = novaDtypeNotSupported,                      \
-                            .message =                                         \
-                                "No fill operation for this data type.\n"};    \
+      return error(novaDtypeNotSupported,                                      \
+                   "No fill operation for this data type.\n");                 \
     }                                                                          \
                                                                                \
     if (dense) {                                                               \
@@ -237,9 +236,7 @@ typedef struct {
         memset(ten->data.data + ten->offset, byte,                             \
                ten->size * ten->item_size);                                    \
         version_handle_bump(&ten->version);                                    \
-        return (novaStatus_t){                                                 \
-            .err = novaSuccess,                                                \
-            .message = nova_get_error_msg(novaSuccess, nullptr)};              \
+        return ok();                                                           \
       }                                                                        \
     }                                                                          \
                                                                                \
@@ -250,8 +247,6 @@ typedef struct {
     version_handle_bump(&ten->version);                                        \
     return result;                                                             \
   }
-
-
 
 /* =========================================================================
  * Contiguous run dispatch
@@ -299,14 +294,12 @@ static inline void fill_dispatch_runs(FillRunFn run, Tensor *ten,
           begin + chunk < count ? chunk : count - begin;
       run(dst + (begin * ten->item_size), value, elements);
     }
-    status->err = novaSuccess;
-    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    *status = ok();
     return;
   }
 #endif
   run(dst, value, count);
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 }
 
 /* =========================================================================
@@ -319,16 +312,15 @@ static inline void fill_dispatch_runs(FillRunFn run, Tensor *ten,
     reaches integer maps too. #}
 {%- set int_tiers = [] %}
 {%- for sig in integers %}
-{%- for tier_name in sig.variants %}
-{%- if tier_name not in int_tiers %}
-{%- set _ = int_tiers.append(tier_name) %}
-{%- endif %}
-{%- endfor %}
+  {%- for tier_name in sig.variants %}
+    {%- if tier_name not in int_tiers %}
+      {%- set _ = int_tiers.append(tier_name) %}
+    {%- endif %}
+  {%- endfor %}
 {%- endfor %}
 
-
-{% for sig in floats %}
-{% for tier_name, kind in sig.variants.items() %}
+{%- for sig in floats %}
+  {%- for tier_name, kind in sig.variants.items() %}
 
 {{ emit_run_function(kind, sig.name, tier_name, tiers[tier_name], sig) }}
 
@@ -337,13 +329,13 @@ static inline void
 fill_contiguous_map_{{ sig.name }}_{{ tiers[tier_name].suffix }}(Tensor *ten, const data_ptr value, novaStatus_t *status) {
 {{ emit_variant_body(kind, sig.name, tier_name, tiers[tier_name], sig) }}
 }
-{%- endfor %}
+  {%- endfor %}
 {%- endfor %}
 
-{% for tier_name in int_tiers %}
-{% for sig in integers %}
+{%- for tier_name in int_tiers %}
+  {%- for sig in integers %}
 
-{% set kind = sig.variants[tier_name] %}
+    {%- set kind = sig.variants[tier_name] %}
 {{ emit_run_function(kind, sig.name, tier_name, tiers[tier_name], sig) }}
 
 {{ emit_doxygen(sig.name, tiers[tier_name], "contiguous") }}
@@ -351,10 +343,10 @@ static inline void
 fill_contiguous_map_{{ sig.name }}_{{ tiers[tier_name].suffix }}(Tensor *ten, const data_ptr value, novaStatus_t *status) {
 {{ emit_variant_body(kind, sig.name, tier_name, tiers[tier_name], sig) }}
 }
-{%- endfor %}
+  {%- endfor %}
 {%- endfor %}
 
-{% for sig in floats %}
+{%- for sig in floats %}
 
 {{ emit_doxygen(sig.name, none, "contiguous") }}
 static inline void fill_contiguous_map_{{ sig.name }}_scalar(Tensor *ten, const data_ptr value, novaStatus_t *status) {
@@ -362,7 +354,7 @@ static inline void fill_contiguous_map_{{ sig.name }}_scalar(Tensor *ten, const 
 }
 {%- endfor %}
 
-{% for sig in integers %}
+{%- for sig in integers %}
 
 {{ emit_doxygen(sig.name, none, "contiguous") }}
 static inline void fill_contiguous_map_{{ sig.name }}_scalar(Tensor *ten, const data_ptr value, novaStatus_t *status) {
@@ -388,7 +380,7 @@ static inline void fill_strided_map_raw(Tensor *ten, const data_ptr value, novaS
 {{ emit_strided_raw() }}
 }
 
-{% for sig in floats %}
+{%- for sig in floats %}
 
 {{ emit_doxygen(sig.name, none, "strided") }}
 static inline void fill_strided_map_{{ sig.name }}(Tensor *ten, const data_ptr value, novaStatus_t *status) {
@@ -396,7 +388,7 @@ fill_strided_map_{{ sig.delegate_to if sig.delegate_to is defined else "raw" }}(
 }
 {%- endfor %}
 
-{% for sig in integers %}
+{%- for sig in integers %}
 
 {{ emit_doxygen(sig.name, none, "strided") }}
 static inline void fill_strided_map_{{ sig.name }}(Tensor *ten, const data_ptr value, novaStatus_t *status) {
@@ -417,7 +409,6 @@ FILL_VARIANTS_WIDE(contiguous, fp8e5m2)
 FILL_VARIANTS_WIDE(contiguous, fp8e8m0)
 FILL_VARIANTS_WIDE(contiguous, fp4e2m1)
 
-
 FILL_VARIANTS_WIDE(contiguous, s8)
 FILL_VARIANTS_WIDE(contiguous, u8)
 FILL_VARIANTS_WIDE(contiguous, s16)
@@ -426,7 +417,6 @@ FILL_VARIANTS_WIDE(contiguous, s32)
 FILL_VARIANTS_WIDE(contiguous, u32)
 FILL_VARIANTS_WIDE(contiguous, s64)
 FILL_VARIANTS_WIDE(contiguous, u64)
-
 
 FILL_VARIANT_SINGLE(strided, f64)
 FILL_VARIANT_SINGLE(strided, f32)
@@ -437,7 +427,6 @@ FILL_VARIANT_SINGLE(strided, fp8e5m2)
 FILL_VARIANT_SINGLE(strided, fp8e8m0)
 FILL_VARIANT_SINGLE(strided, fp4e2m1)
 
-
 FILL_VARIANT_SINGLE(strided, s8)
 FILL_VARIANT_SINGLE(strided, u8)
 FILL_VARIANT_SINGLE(strided, s16)
@@ -447,10 +436,8 @@ FILL_VARIANT_SINGLE(strided, u32)
 FILL_VARIANT_SINGLE(strided, s64)
 FILL_VARIANT_SINGLE(strided, u64)
 
-
 FILL_VARIANT_TABLES(contiguous)
 FILL_VARIANT_TABLES(strided)
-
 
 FILL_PICK_VARIANT(contiguous)
 FILL_PICK_VARIANT(strided)

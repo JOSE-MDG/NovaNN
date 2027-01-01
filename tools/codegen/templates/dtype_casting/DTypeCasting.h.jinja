@@ -1,4 +1,5 @@
-{%- from "utils/dtype_casting/FileHeaderDocBlock.jinja" import file_header_info -%}
+{%- from "utils/dtype_casting/FileHeaderDocBlock.jinja"
+    import file_header_info -%}
 /**
  * @file casting.h
  *
@@ -42,13 +43,13 @@ extern "C" {
 {%- from "utils/DTypes.jinja" import c_type %}
 
 {%- for category in rules.funcs.types.values() %}
-{%- for sig in category.signatures %}
-{%- set name = sig.name %}
-{%- set parts = name[1:] | replace("_scalar", "") | split("_to_") %}
-{%- set src_abbr = parts[0] %}
-{%- set dst_abbr = parts[1] %}
-{%- set src_c = c_type(src_abbr) %}
-{%- set dst_c = c_type(dst_abbr) %}
+  {%- for sig in category.signatures %}
+    {%- set name = sig.name %}
+    {%- set parts = name[1:] | replace("_scalar", "") | split("_to_") %}
+    {%- set src_abbr = parts[0] %}
+    {%- set dst_abbr = parts[1] %}
+    {%- set src_c = c_type(src_abbr) %}
+    {%- set dst_c = c_type(dst_abbr) %}
 
 /**
  * @brief Convert every element from {{ src_c }} to {{ dst_c }}
@@ -60,9 +61,8 @@ extern "C" {
  * @pre @p status must not be @c nullptr.
  */
 {{ rules.funcs.return }} {{ name }}({{ rules.funcs.arguments }});
+  {%- endfor %}
 {%- endfor %}
-{%- endfor %}
-
 
 /* SIMD kernels */
 /**

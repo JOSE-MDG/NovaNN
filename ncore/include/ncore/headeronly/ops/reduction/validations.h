@@ -41,24 +41,18 @@ extern "C" {
 static inline novaStatus_t sum_validate_params(const SumOpParams *params) {
   if (params == nullptr || params->input == nullptr ||
       params->output == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Summing needs parameters with an input and an "
-                   "output. Got null.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Summing needs parameters with an input and an "
+                 "output. Got null.\n");
   }
   const Tensor *input = params->input;
   if (input->ndims > NOVA_MAX_DIMS) {
-    return (novaStatus_t){
-        .err = novaInvalidNdims,
-        .message = "The input of a sum exceeds the dimension capacity.\n",
-    };
+    return error(novaInvalidNdims,
+                 "The input of a sum exceeds the dimension capacity.\n");
   }
   if (params->naxes > input->ndims) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "A sum lists more axes than the input has dimensions.\n",
-    };
+    return error(novaInvalidValue,
+                 "A sum lists more axes than the input has dimensions.\n");
   }
 
   bool reduced[NOVA_MAX_DIMS] = {};
@@ -70,16 +64,11 @@ static inline novaStatus_t sum_validate_params(const SumOpParams *params) {
     for (size_t i = 0; i < params->naxes; ++i) {
       const size_t axis = params->axes[i];
       if (axis >= input->ndims) {
-        return (novaStatus_t){
-            .err = novaInvalidValue,
-            .message = "A sum axis is out of range for the input.\n",
-        };
+        return error(novaInvalidValue,
+                     "A sum axis is out of range for the input.\n");
       }
       if (reduced[axis]) {
-        return (novaStatus_t){
-            .err = novaInvalidValue,
-            .message = "A sum axis appears more than once.\n",
-        };
+        return error(novaInvalidValue, "A sum axis appears more than once.\n");
       }
       reduced[axis] = true;
     }
@@ -98,33 +87,24 @@ static inline novaStatus_t sum_validate_params(const SumOpParams *params) {
   }
   Tensor *output = params->output;
   if (output->ndims != expected_ndims) {
-    return (novaStatus_t){
-        .err = novaInvalidShape,
-        .message = "The output of a sum does not match the reduced "
-                   "shape.\n",
-    };
+    return error(novaInvalidShape,
+                 "The output of a sum does not match the reduced "
+                 "shape.\n");
   }
   for (size_t dim = 0; dim < expected_ndims; ++dim) {
     if (output->shape[dim] != expected_shape[dim]) {
-      return (novaStatus_t){
-          .err = novaInvalidShape,
-          .message = "The output of a sum does not match the reduced "
-                     "shape.\n",
-      };
+      return error(novaInvalidShape,
+                   "The output of a sum does not match the reduced "
+                   "shape.\n");
     }
   }
   const DType_ compute = params->has_dtype ? params->dtype : input->dtype;
   if (!dtype_equal(output->dtype, compute)) {
-    return (novaStatus_t){
-        .err = novaInvalidDtype,
-        .message = "The output of a sum does not carry the compute "
-                   "dtype.\n",
-    };
+    return error(novaInvalidDtype,
+                 "The output of a sum does not carry the compute "
+                 "dtype.\n");
   }
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 #ifdef __cplusplus

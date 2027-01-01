@@ -114,8 +114,7 @@ Tensor create_tensor(const shape_t shape, DType_ dtype, Device_ device,
     tensor.storage = nullptr;
     tensor.data.data = nullptr;
     tensor.is_allocated_ = false;
-    status->err = novaSuccess;
-    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    *status = ok();
     if (requires_grad) {
       tensor.grad = create_unallocated_grad_tensor(shape, dtype, device,
                                                    pin_memory, ndims, status);
@@ -207,8 +206,7 @@ Tensor create_scalar_tensor(DType_ dtype, Device_ device, bool requires_grad,
     tensor.storage = nullptr;
     tensor.data.data = nullptr;
     tensor.is_allocated_ = false;
-    status->err = novaSuccess;
-    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    *status = ok();
     if (requires_grad) {
       tensor.grad = create_unallocated_scalar_grad_tensor(dtype, device,
                                                           pin_memory, status);
@@ -326,9 +324,9 @@ Tensor create_view(const Tensor *restrict src, const shape_t new_shape,
                    size_t new_ndims, novaStatus_t *status) {
 
   if (!is_contiguous(src)) {
-    status->err = novaInvalidMemoryLayout;
-    status->message =
-        "Source tensor is not contiguous, please call contiguous() first.\n";
+    *status = error(
+        novaInvalidMemoryLayout,
+        "Source tensor is not contiguous, please call contiguous() first.\n");
     goto fail;
   }
 
@@ -337,9 +335,9 @@ Tensor create_view(const Tensor *restrict src, const shape_t new_shape,
   if (dst.storage == nullptr && src->device.tag != DeviceMeta) {
     // A META tensor carries metadata only, so the view shares the
     // source's layout and there is no storage reference to retain.
-    status->err = novaInvalidTensor;
-    status->message = "A view shares the source's storage.\n"
-                      "Only a META tensor may have no storage.\n";
+    *status =
+        error(novaInvalidTensor, "A view shares the source's storage.\n"
+                                 "Only a META tensor may have no storage.\n");
     goto fail;
   }
 
@@ -382,8 +380,7 @@ Tensor create_view(const Tensor *restrict src, const shape_t new_shape,
     }
   }
 
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(status->err, nullptr);
+  *status = ok();
 
   return dst;
 
@@ -505,10 +502,7 @@ fail:
 novaStatus_t fill(Tensor *ten, data_ptr value) {
   if (is_meta(ten)) {
     version_handle_bump(&ten->version);
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   if (in_device(ten)) {
     return launchFillKernel(ten, value);
@@ -520,11 +514,8 @@ novaStatus_t fill(Tensor *ten, data_ptr value) {
     };
     return fill_cpu_impl(&params);
   }
-  return (novaStatus_t){
-      .err = novaInvalidTensor,
-      .message = "Fill needs an allocated host or device "
-                 "tensor.\n",
-  };
+  return error(novaInvalidTensor, "Fill needs an allocated host or device "
+                                  "tensor.\n");
 }
 
 /**
@@ -532,7 +523,7 @@ novaStatus_t fill(Tensor *ten, data_ptr value) {
  * @brief Scratch space for formatted error messages.
  *
  * @details Thread-local so concurrent failures never clobber each
- * other, mirroring the Rust side (@c STATUS_MESSAGE in
+ * other, mirroring the Rust side (@c STATUS_MESSAGES in
  * @c status.rs). Valid until the next formatted error on the same
  * thread; callers consume it immediately through @c status.message.
  */
@@ -581,11 +572,10 @@ Tensor transpose(const Tensor *ten, novaStatus_t *st, int dim0, int dim1) {
   const int d1 = dim1 < 0 ? ndims + dim1 : dim1;
 
   if ((d0 < 0 || d0 >= ndims) || (d1 < 0 || d1 >= ndims)) {
-    st->err = novaInvalidValue;
     snprintf(err_msg_buf, sizeof(err_msg_buf),
              "transpose(): dims (%d, %d) out of range for tensor with %d dims",
              dim0, dim1, ndims);
-    st->message = err_msg_buf;
+    *st = error(novaInvalidValue, err_msg_buf);
     goto fail;
   }
 
@@ -597,7 +587,6 @@ Tensor transpose(const Tensor *ten, novaStatus_t *st, int dim0, int dim1) {
     const size_t packing = dtype_packing_factor(ten->dtype);
     const int last = ndims - 1;
     if ((d0 == last) != (d1 == last)) {
-      st->err = novaInvalidMemoryLayout;
       snprintf(err_msg_buf, sizeof(err_msg_buf),
                "transpose(): cannot move the packed last dim\n(packing "
                "factor %zu, several logical values share one storage "
@@ -605,7 +594,7 @@ Tensor transpose(const Tensor *ten, novaStatus_t *st, int dim0, int dim1) {
                "rows,\nwhich byte strides cannot express.\nTranspose dims "
                "that exclude the last one.\n",
                packing, dim0, dim1);
-      st->message = err_msg_buf;
+      *st = error(novaInvalidMemoryLayout, err_msg_buf);
       goto fail;
     }
   }
@@ -622,8 +611,7 @@ Tensor transpose(const Tensor *ten, novaStatus_t *st, int dim0, int dim1) {
   * ...
   */
 
-  st->err = novaSuccess;
-  st->message = nova_get_error_msg(st->err, nullptr);
+  *st = ok();
   return dst;
 
 fail:
@@ -684,18 +672,16 @@ Tensor permute(const Tensor *ten, novaStatus_t *st,
   for (int i = 0; i < ndims; ++i) {
     const int dim = dims[i] < 0 ? ndims + dims[i] : dims[i];
     if (dim < 0 || dim >= ndims) {
-      st->err = novaInvalidValue;
       snprintf(err_msg_buf, sizeof(err_msg_buf),
                "permute(): dims[%d] = %d out of range for tensor with %d dims",
                i, dims[i], ndims);
-      st->message = err_msg_buf;
+      *st = error(novaInvalidValue, err_msg_buf);
       goto fail;
     }
     if (seen[dim]) {
-      st->err = novaInvalidValue;
       snprintf(err_msg_buf, sizeof(err_msg_buf),
                "permute(): duplicate dimension %d in permutation", dim);
-      st->message = err_msg_buf;
+      *st = error(novaInvalidValue, err_msg_buf);
       goto fail;
     }
     seen[dim] = true;
@@ -711,7 +697,6 @@ Tensor permute(const Tensor *ten, novaStatus_t *st,
     const int last = ndims - 1;
     const int inner = dims[last] < 0 ? ndims + dims[last] : dims[last];
     if (inner != last) {
-      st->err = novaInvalidMemoryLayout;
       snprintf(err_msg_buf, sizeof(err_msg_buf),
                "permute(): cannot move the packed last dim\n(packing factor "
                "%zu, several logical values share one storage byte):\nthe "
@@ -719,7 +704,7 @@ Tensor permute(const Tensor *ten, novaStatus_t *st,
                "byte strides cannot express.\nKeep the last dim "
                "innermost.\n",
                packing);
-      st->message = err_msg_buf;
+      *st = error(novaInvalidMemoryLayout, err_msg_buf);
       goto fail;
     }
   }
@@ -729,8 +714,7 @@ Tensor permute(const Tensor *ten, novaStatus_t *st,
   * ...
   */
 
-  st->err = novaSuccess;
-  st->message = nova_get_error_msg(st->err, nullptr);
+  *st = ok();
   return dst;
 
 fail:
@@ -762,16 +746,10 @@ fail:
  */
 novaStatus_t move_tensor(Tensor *restrict dst, Tensor *restrict src) {
   if (dst == nullptr || src == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = nova_get_error_msg(novaInvalidPointer, nullptr),
-    };
+    return error(novaInvalidPointer, nullptr);
   }
   if (dst == src) {
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   novaStatus_t st = collect(dst);
   if (st.err != novaSuccess) {
@@ -785,10 +763,7 @@ novaStatus_t move_tensor(Tensor *restrict dst, Tensor *restrict src) {
   src->grad_fn_ = nullptr;
   src->is_allocated_ = false;
   src->version = (VersionHandle){.cell = nullptr};
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 /**
@@ -811,10 +786,7 @@ novaStatus_t move_tensor(Tensor *restrict dst, Tensor *restrict src) {
  * @see is_collected()  Query predicate after collection.
  */
 novaStatus_t collect(Tensor *ten) {
-  novaStatus_t st = {
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  novaStatus_t st = ok();
   if (ten == nullptr) {
     return st;
   }
@@ -1106,10 +1078,7 @@ static inline novaStatus_t transf_tensor_common(const Tensor *restrict src,
                                                 bool condition,
                                                 bool non_blocking) {
   if (condition) {
-    return (novaStatus_t){
-        .err = novaTransferError,
-        .message = nova_get_error_msg(novaTransferError, nullptr),
-    };
+    return error(novaTransferError, nullptr);
   }
 
   return transfer_to(src->device, dst->device, src->data.data + src->offset,
@@ -1136,10 +1105,7 @@ novaStatus_t transf_tensor_from_device(const Tensor *restrict src,
 
   if ((src->storage != nullptr && !is_valid_handle(&src->storage->handle)) ||
       (dst->storage != nullptr && !is_valid_handle(&dst->storage->handle))) {
-    return (novaStatus_t){
-        .err = novaInvalidHandle,
-        .message = nova_get_error_msg(novaInvalidHandle, nullptr),
-    };
+    return error(novaInvalidHandle, nullptr);
   }
 
   bool condition = !in_device(src) || !in_host(dst);
@@ -1165,10 +1131,7 @@ novaStatus_t transf_tensor_from_host(const Tensor *restrict src,
 
   if ((src->storage != nullptr && !is_valid_handle(&src->storage->handle)) ||
       (dst->storage != nullptr && !is_valid_handle(&dst->storage->handle))) {
-    return (novaStatus_t){
-        .err = novaInvalidHandle,
-        .message = nova_get_error_msg(novaInvalidHandle, nullptr),
-    };
+    return error(novaInvalidHandle, nullptr);
   }
 
   bool condition = !in_host(src) || !in_device(dst);
@@ -1221,16 +1184,10 @@ novaStatus_t transf_tensor_from_host(const Tensor *restrict src,
 novaStatus_t broadcast(const Tensor *const inputs[], Tensor *const outputs[],
                        size_t count) {
   if (count == 0) {
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   if (inputs == nullptr || outputs == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = nova_get_error_msg(novaInvalidPointer, nullptr),
-    };
+    return error(novaInvalidPointer, nullptr);
   }
 
   shape_t broadcast_shape = {};
@@ -1249,22 +1206,18 @@ novaStatus_t broadcast(const Tensor *const inputs[], Tensor *const outputs[],
         outputs[i]->version.cell != nullptr) {
       // Overwriting a destination that owns resources would drop them
       // without releasing them.
-      st = (novaStatus_t){
-          .err = novaInvalidTensor,
-          .message = "Broadcasting needs an empty destination per tensor.\n"
-                     "The destination already holds storage, a gradient, "
-                     "or a version handle.\n",
-      };
+      st = error(novaInvalidTensor,
+                 "Broadcasting needs an empty destination per tensor.\n"
+                 "The destination already holds storage, a gradient, "
+                 "or a version handle.\n");
       goto fail;
     }
     if (!device_tag_equal(inputs[i]->device, kDeviceMeta) &&
         !is_allocated(inputs[i])) {
-      st = (novaStatus_t){
-          .err = novaInvalidTensor,
-          .message = "Broadcasting builds a view over the input's "
-                     "storage.\nOnly a META tensor may have no "
-                     "storage.\n",
-      };
+      st = error(novaInvalidTensor,
+                 "Broadcasting builds a view over the input's "
+                 "storage.\nOnly a META tensor may have no "
+                 "storage.\n");
       goto fail;
     }
 
@@ -1281,8 +1234,7 @@ novaStatus_t broadcast(const Tensor *const inputs[], Tensor *const outputs[],
     compute_tensor_size_(outputs[i], outputs[i]->shape);
   }
 
-  st.err = novaSuccess;
-  st.message = nova_get_error_msg(st.err, nullptr);
+  st = ok();
   return st;
 
 fail:

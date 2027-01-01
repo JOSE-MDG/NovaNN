@@ -41,12 +41,12 @@ struct CudnnDeviceState {
    */
   novaStatus_t init(int32_t device) {
     if (cudnnGetVersion() < 9000U) {
-      return stepDownStatus();
+      return error(novaStepDown, nullptr);
     }
     int runtimeVersion = 0;
     if (cudaRuntimeGetVersion(&runtimeVersion) != cudaSuccess ||
         cudnnGetCudartVersion() != static_cast<size_t>(runtimeVersion)) {
-      return stepDownStatus();
+      return error(novaStepDown, nullptr);
     }
     void *streamRaw = nullptr;
     const novaStatus_t streamStatus = deviceEngineStream(device, &streamRaw);
@@ -55,17 +55,17 @@ struct CudnnDeviceState {
     }
     cudnnHandle_t created = nullptr;
     if (cudnnCreate(&created) != CUDNN_STATUS_SUCCESS) {
-      return stepDownStatus();
+      return error(novaStepDown, nullptr);
     }
     if (cudnnSetStream(created, static_cast<cudaStream_t>(streamRaw)) !=
         CUDNN_STATUS_SUCCESS) {
       (void)cudnnDestroy(created);
-      return stepDownStatus();
+      return error(novaStepDown, nullptr);
     }
     handle = created;
     stream = static_cast<cudaStream_t>(streamRaw);
     deviceId = device;
-    return okStatus();
+    return ok();
   }
 
   /// @brief Destroy the handle and clear the device binding.

@@ -307,19 +307,6 @@ void generator_gpu_commit_u64(Generator_ *gen,
 }
 
 /**
- * @brief Build the module standard success status.
- *
- * @return Status with @c err set to @c novaSuccess and the shared
- *         success message.
- */
-static inline novaStatus_t ok() {
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
-}
-
-/**
  * @brief Shared fill preflight: handle, destination, demand, placement.
  *
  * @details
@@ -343,17 +330,11 @@ static inline novaStatus_t ok() {
 static inline bool fill_demand_ok(Generator_ *gen, const void *out, size_t n,
                                   const char *no_room, novaStatus_t *st) {
   if (gen == nullptr) {
-    *st = (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Fills need a live generator. Got null.\n",
-    };
+    *st = error(novaInvalidPointer, "Fills need a live generator. Got null.\n");
     return false;
   }
   if (out == nullptr && n > 0) {
-    *st = (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = no_room,
-    };
+    *st = error(novaInvalidPointer, no_room);
     return false;
   }
   if (n == 0) {
@@ -362,20 +343,16 @@ static inline bool fill_demand_ok(Generator_ *gen, const void *out, size_t n,
   }
   if (!device_tag_equal(gen->device, kDeviceCPU) &&
       !device_tag_equal(gen->device, kDeviceGPU)) {
-    *st = (novaStatus_t){
-        .err = novaInvalidDevice,
-        .message = "Unknown placement for a fill. Fills use cpu or gpu "
-                   "memory.\n",
-    };
+    *st = error(novaInvalidDevice,
+                "Unknown placement for a fill. Fills use cpu or gpu "
+                "memory.\n");
     return false;
   }
   if (device_tag_equal(gen->device, kDeviceGPU) &&
       (gen->device.id < 0 || gen->device.id >= NCORE_COMPILE_TIME_MAX_GPUS)) {
-    *st = (novaStatus_t){
-        .err = novaInvalidDeviceId,
-        .message = "A GPU generator must name a concrete ordinal within the "
-                   "executable limit.\n",
-    };
+    *st = error(novaInvalidDeviceId,
+                "A GPU generator must name a concrete ordinal within the "
+                "executable limit.\n");
     return false;
   }
   return true;
@@ -399,42 +376,32 @@ static inline bool fill_demand_ok(Generator_ *gen, const void *out, size_t n,
  */
 static inline novaStatus_t resolve_generator_device(Device_ *device) {
   if (device == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Resolving a generator placement needs a live value.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Resolving a generator placement needs a live value.\n");
   }
   if (device_tag_equal(*device, kDeviceCPU)) {
     device->id = 0;
     return ok();
   }
   if (!device_tag_equal(*device, kDeviceGPU)) {
-    return (novaStatus_t){
-        .err = novaInvalidDevice,
-        .message = "Unknown placement for a generator handle. Use cpu or "
-                   "gpu.\n",
-    };
+    return error(novaInvalidDevice,
+                 "Unknown placement for a generator handle. Use cpu or "
+                 "gpu.\n");
   }
   if (device->id < -1) {
-    return (novaStatus_t){
-        .err = novaInvalidDeviceId,
-        .message = "Only -1 is a valid GPU device sentinel.\n",
-    };
+    return error(novaInvalidDeviceId,
+                 "Only -1 is a valid GPU device sentinel.\n");
   }
   if (device->id == -1) {
     device->id = get_device_id();
     if (device->id < 0) {
-      return (novaStatus_t){
-          .err = novaDeviceNotAvailable,
-          .message = "The current GPU ordinal could not be resolved.\n",
-      };
+      return error(novaDeviceNotAvailable,
+                   "The current GPU ordinal could not be resolved.\n");
     }
   }
   if (device->id >= NCORE_COMPILE_TIME_MAX_GPUS) {
-    return (novaStatus_t){
-        .err = novaInvalidDeviceId,
-        .message = "The generator ordinal exceeds the executable limit.\n",
-    };
+    return error(novaInvalidDeviceId,
+                 "The generator ordinal exceeds the executable limit.\n");
   }
   return ok();
 }
@@ -462,31 +429,23 @@ static inline novaStatus_t resolve_generator_device(Device_ *device) {
 novaStatus_t generator_init(Generator_ *gen, RngEngine engine, Device_ device,
                             uint64_t seed, uint64_t subsequence) {
   if (gen == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Initialization needs a live Generator_. Got null.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Initialization needs a live Generator_. Got null.\n");
   }
   if (engine != Philox4x32 && engine != Xoshiro256) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "Unknown engine. Use Philox4x32 or Xoshiro256.\n",
-    };
+    return error(novaInvalidValue,
+                 "Unknown engine. Use Philox4x32 or Xoshiro256.\n");
   }
   if (engine == Xoshiro256 && device_tag_equal(device, kDeviceGPU)) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "Xoshiro owns no device fill path. Philox4x32 backs "
-                   "GPU streams.\n",
-    };
+    return error(novaInvalidValue,
+                 "Xoshiro owns no device fill path. Philox4x32 backs "
+                 "GPU streams.\n");
   }
   if (!device_tag_equal(device, kDeviceCPU) &&
       !device_tag_equal(device, kDeviceGPU)) {
-    return (novaStatus_t){
-        .err = novaInvalidDevice,
-        .message = "Unknown placement for a generator handle. Use "
-                   "cpu or gpu.\n",
-    };
+    return error(novaInvalidDevice,
+                 "Unknown placement for a generator handle. Use "
+                 "cpu or gpu.\n");
   }
 
   auto resolved = resolve_generator_device(&device);
@@ -548,11 +507,9 @@ novaStatus_t generator_fill_u64(Generator_ *gen, uint64_t *out, size_t n) {
   }
   if (device_tag_equal(gen->device, kDeviceGPU)) {
     if (gen->engine != Philox4x32) {
-      return (novaStatus_t){
-          .err = novaInvalidValue,
-          .message = "Xoshiro cannot run on device. Use Philox4x32 for GPU "
-                     "streams.\n",
-      };
+      return error(novaInvalidValue,
+                   "Xoshiro cannot run on device. Use Philox4x32 for GPU "
+                   "streams.\n");
     }
     GeneratorGpuFillPlan plan = {};
     generator_gpu_plan_u64(gen, n, &plan);
@@ -674,11 +631,9 @@ novaStatus_t generator_fill_u32(Generator_ *gen, uint32_t *out, size_t n) {
   }
   if (device_tag_equal(gen->device, kDeviceGPU)) {
     if (gen->engine != Philox4x32) {
-      return (novaStatus_t){
-          .err = novaInvalidValue,
-          .message = "Xoshiro cannot run on device. Use Philox4x32 for GPU "
-                     "streams.\n",
-      };
+      return error(novaInvalidValue,
+                   "Xoshiro cannot run on device. Use Philox4x32 for GPU "
+                   "streams.\n");
     }
     GeneratorGpuFillPlan plan = {};
     generator_gpu_plan_u32(gen, n, &plan);
@@ -795,24 +750,18 @@ static inline novaStatus_t stream_at_prepare(const Generator_ *gen,
                                              const Generator_ *cursor,
                                              size_t offset, uint64_t *end) {
   if (gen == nullptr || cursor == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Stream positioning needs a live source and a cursor. Got "
-                   "null.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Stream positioning needs a live source and a cursor. Got "
+                 "null.\n");
   }
   if (!device_tag_equal(gen->device, kDeviceCPU)) {
-    return (novaStatus_t){
-        .err = novaInvalidDevice,
-        .message = "Stream positioning only splits CPU fills.\n",
-    };
+    return error(novaInvalidDevice,
+                 "Stream positioning only splits CPU fills.\n");
   }
   const uint64_t skip = offset;
   if (skip > UINT64_MAX - gen->offset) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "The offset overflows the emitted-value counter.\n",
-    };
+    return error(novaInvalidValue,
+                 "The offset overflows the emitted-value counter.\n");
   }
   *end = gen->offset + skip;
   return ok();
@@ -985,21 +934,17 @@ novaStatus_t generator_u64_stream_at(const Generator_ *gen, size_t offset,
 novaStatus_t generator_get_state(const Generator_ *gen, uint64_t *snapshot,
                                  size_t *n_snapshot) {
   if (gen == nullptr || snapshot == nullptr || n_snapshot == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Snapshotting needs a live handle, snapshot storage and a "
-                   "count slot. Got null.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Snapshotting needs a live handle, snapshot storage and a "
+                 "count slot. Got null.\n");
   }
   const size_t need = gen->engine == Xoshiro256 ? RAND_XOSHIRO256_SNAPSHOT
                                                 : RAND_PHILOX_SNAPSHOT;
   if (*n_snapshot < need) {
     *n_snapshot = need;
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "Snapshot storage too small for this engine. Pass a "
-                   "buffer of the reported count.\n",
-    };
+    return error(novaInvalidValue,
+                 "Snapshot storage too small for this engine. Pass a "
+                 "buffer of the reported count.\n");
   }
   if (gen->engine == Xoshiro256) {
     auto copy = xoshiro256_get_state(&gen->state.xoshiro, snapshot);
@@ -1049,19 +994,15 @@ novaStatus_t generator_get_state(const Generator_ *gen, uint64_t *snapshot,
 novaStatus_t generator_set_state(Generator_ *gen, const uint64_t *snapshot,
                                  size_t n_snapshot) {
   if (gen == nullptr || snapshot == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Restoring needs a live handle with a serialized state. "
-                   "Got null.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Restoring needs a live handle with a serialized state. "
+                 "Got null.\n");
   }
   if (gen->engine == Xoshiro256) {
     if (n_snapshot != RAND_XOSHIRO256_SNAPSHOT) {
-      return (novaStatus_t){
-          .err = novaInvalidValue,
-          .message = "Wrong snapshot size for Xoshiro256. Pass the 5 entries "
-                     "holding state then offset.\n",
-      };
+      return error(novaInvalidValue,
+                   "Wrong snapshot size for Xoshiro256. Pass the 5 entries "
+                   "holding state then offset.\n");
     }
     auto restored = xoshiro256_set_state(&gen->state.xoshiro, snapshot);
     if (restored.err != novaSuccess) {
@@ -1072,19 +1013,15 @@ novaStatus_t generator_set_state(Generator_ *gen, const uint64_t *snapshot,
     return ok();
   }
   if (n_snapshot != RAND_PHILOX_SNAPSHOT) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "Wrong snapshot size for Philox4x32. Pass the 7 entries "
-                   "holding counter, key, then offset.\n",
-    };
+    return error(novaInvalidValue,
+                 "Wrong snapshot size for Philox4x32. Pass the 7 entries "
+                 "holding counter, key, then offset.\n");
   }
   for (size_t entry = 0; entry < 6U; ++entry) {
     if (snapshot[entry] > 0xFFFFFFFFULL) {
-      return (novaStatus_t){
-          .err = novaInvalidValue,
-          .message = "A counter or key entry lies outside the 32-bit range "
-                     "Philox carries. Use values up to 0xFFFFFFFF.\n",
-      };
+      return error(novaInvalidValue,
+                   "A counter or key entry lies outside the 32-bit range "
+                   "Philox carries. Use values up to 0xFFFFFFFF.\n");
     }
   }
   const uint32_t ctr[4] = {
@@ -1119,11 +1056,9 @@ novaStatus_t generator_set_state(Generator_ *gen, const uint64_t *snapshot,
  */
 novaStatus_t generator_clone(const Generator_ *src, Generator_ *dst) {
   if (src == nullptr || dst == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Cloning needs two live handles; got null, pass valid "
-                   "source and destination.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Cloning needs two live handles; got null, pass valid "
+                 "source and destination.\n");
   }
   dst->seed = src->seed;
   dst->subsequence = src->subsequence;
@@ -1160,10 +1095,8 @@ novaStatus_t generator_clone(const Generator_ *src, Generator_ *dst) {
  */
 novaStatus_t default_generator(Device_ device, Generator_ *gen) {
   if (gen == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Copying the default needs a live handle. Got null.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Copying the default needs a live handle. Got null.\n");
   }
   auto resolved = resolve_generator_device(&device);
   if (resolved.err != novaSuccess) {
@@ -1203,10 +1136,8 @@ novaStatus_t default_generator(Device_ device, Generator_ *gen) {
 novaStatus_t default_generator_lease(Device_ device,
                                      DefaultGeneratorLease *lease) {
   if (lease == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Leasing a default needs a live lease slot. Got null.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Leasing a default needs a live lease slot. Got null.\n");
   }
   auto resolved = resolve_generator_device(&device);
   if (resolved.err != novaSuccess) {
@@ -1241,10 +1172,8 @@ novaStatus_t default_generator_lease(Device_ device,
  */
 novaStatus_t default_generator_return(DefaultGeneratorLease *lease) {
   if (lease == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Returning a default needs a live lease. Got null.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Returning a default needs a live lease. Got null.\n");
   }
   if (lease->gen == nullptr) {
     return ok();
@@ -1257,10 +1186,7 @@ novaStatus_t default_generator_return(DefaultGeneratorLease *lease) {
     MTX_UNLOCK(&gpu_default_mtx[lease->device.id]);
   } else {
     lease->gen = nullptr;
-    return (novaStatus_t){
-        .err = novaInvalidDevice,
-        .message = "A lease can only cover cpu or gpu.\n",
-    };
+    return error(novaInvalidDevice, "A lease can only cover cpu or gpu.\n");
   }
   lease->gen = nullptr;
   return ok();
@@ -1337,19 +1263,15 @@ static inline novaStatus_t default_fill_check(Device_ device, const void *out,
                                               size_t n,
                                               Device_ *resolved_device) {
   if (out == nullptr && n > 0) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Default draws need somewhere to land. Provide storage "
-                   "for n values.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Default draws need somewhere to land. Provide storage "
+                 "for n values.\n");
   }
   if (!device_tag_equal(device, kDeviceCPU) &&
       !device_tag_equal(device, kDeviceGPU)) {
-    return (novaStatus_t){
-        .err = novaInvalidDevice,
-        .message = "No default generator exists for this placement. Use "
-                   "cpu or gpu.\n",
-    };
+    return error(novaInvalidDevice,
+                 "No default generator exists for this placement. Use "
+                 "cpu or gpu.\n");
   }
   if (n == 0) {
     *resolved_device = device;
@@ -1361,10 +1283,8 @@ static inline novaStatus_t default_fill_check(Device_ device, const void *out,
   }
   *resolved_device = device;
   if (device_tag_equal(device, kDeviceGPU) && device.id >= get_device_count()) {
-    return (novaStatus_t){
-        .err = novaInvalidDeviceId,
-        .message = "The default generator ordinal is not available.\n",
-    };
+    return error(novaInvalidDeviceId,
+                 "The default generator ordinal is not available.\n");
   }
   return ok();
 }

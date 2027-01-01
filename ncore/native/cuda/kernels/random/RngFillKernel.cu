@@ -81,11 +81,9 @@ template <typename Kernel> hk::KernelAttrs kernelAttrs(Kernel *func) {
 /// Map the pending launch error into status (also resets the sticky error).
 inline novaStatus_t checkLaunch() {
   if (cudaGetLastError() != cudaSuccess) {
-    return {.err = novaKernelLaunchError,
-            .message = nova_get_error_msg(novaKernelLaunchError, nullptr)};
+    return error(novaKernelLaunchError, nullptr);
   }
-  return novaStatus_t{.err = novaSuccess,
-                      .message = nova_get_error_msg(novaSuccess, nullptr)};
+  return ok();
 }
 
 /// Shared launch geometry for a fill of @p blocks Philox blocks.
@@ -303,23 +301,22 @@ novaStatus_t launchCudaRngFillU32Kernel(const uint32_t key[2],
                                         cudaStream_t caller_stream) {
   if (key == nullptr || base_ctr == nullptr || (dst == nullptr && n > 0)) {
     novaStatus_t s{};
-    s.err = novaInvalidPointer;
-    s.message = "Launcher got null key, counter, or output. Pass valid "
-                "buffers.\n";
+    s = error(novaInvalidPointer,
+              "Launcher got null key, counter, or output. Pass valid "
+              "buffers.\n");
     return s;
   }
   if (n == 0U) {
     novaStatus_t s{};
-    s.err = novaSuccess;
-    s.message = nova_get_error_msg(s.err, nullptr);
+    s = ok();
     return s;
   }
   const uint64_t blocks =
       (static_cast<uint64_t>(n) + (kU32PerBlock - 1U)) / kU32PerBlock;
   if (blocks == 0U) {
     novaStatus_t s{};
-    s.err = novaInvalidValue;
-    s.message = "Request too large to cover. Split it into smaller fills.\n";
+    s = error(novaInvalidValue,
+              "Request too large to cover. Split it into smaller fills.\n");
     return s;
   }
   dim3 threads{};
@@ -342,23 +339,22 @@ novaStatus_t launchCudaRngFillU64Kernel(const uint32_t key[2],
                                         cudaStream_t caller_stream) {
   if (key == nullptr || base_ctr == nullptr || (dst == nullptr && n > 0)) {
     novaStatus_t s{};
-    s.err = novaInvalidPointer;
-    s.message = "Launcher got null key, counter, or output. Pass valid "
-                "buffers.\n";
+    s = error(novaInvalidPointer,
+              "Launcher got null key, counter, or output. Pass valid "
+              "buffers.\n");
     return s;
   }
   if (n == 0U) {
     novaStatus_t s{};
-    s.err = novaSuccess;
-    s.message = nova_get_error_msg(s.err, nullptr);
+    s = ok();
     return s;
   }
   const uint64_t blocks =
       (static_cast<uint64_t>(n) + (kU64PerBlock - 1U)) / kU64PerBlock;
   if (blocks == 0U) {
     novaStatus_t s{};
-    s.err = novaInvalidValue;
-    s.message = "Request too large to cover. Split it into smaller fills.\n";
+    s = error(novaInvalidValue,
+              "Request too large to cover. Split it into smaller fills.\n");
     return s;
   }
   dim3 threads{};

@@ -121,6 +121,61 @@ extern "C" {
  */
 NCORE_HOST_DEVICE const char *nova_get_error_msg(novaError_t err,
                                                  const char *fallback);
+
+/**
+ * @brief Build a success status with the shared success message.
+ *
+ * @return Status with @c err set to @c novaSuccess and the table message
+ *         resolved by @ref nova_get_error_msg.
+ */
+static inline novaStatus_t ok() {
+  const novaStatus_t status = {
+      .err = novaSuccess,
+      .message = nova_get_error_msg(novaSuccess, nullptr),
+  };
+  return status;
+}
+
+/**
+ * @brief Build an error status with a custom or table message.
+ *
+ * @param[in] err  Error code to report.
+ * @param[in] msg  Custom message. When nullptr, the message is resolved
+ *                 from @p err with no fallback.
+ *
+ * @return Status with the requested code and resolved message.
+ */
+static inline novaStatus_t error(novaError_t err, const char *msg) {
+  const novaStatus_t status = {
+      .err = err,
+      .message = msg ? msg : nova_get_error_msg(err, nullptr),
+  };
+  return status;
+}
+
+/**
+ * @brief Build an error status with a fallback for unknown codes.
+ *
+ * @param[in] err      Error code to report.
+ * @param[in] msg      Custom message. When nullptr, the message is
+ *                     resolved from @p err using @p fallback.
+ * @param[in] fallback Message used when @p msg is nullptr and @p err has
+ *                     no table entry. May be nullptr.
+ *
+ * @return Status with the requested code and resolved message.
+ */
+static inline novaStatus_t errorwf(novaError_t err, const char *msg,
+                                   const char *fallback) {
+  const novaStatus_t status = {
+      .err = err,
+      .message = msg ? msg : nova_get_error_msg(err, fallback),
+  };
+  return status;
+}
+
+static_assert(novaStepDown + 1 == NUM_ERRORS,
+              "NUM_ERRORS must match the novaError_t enumerator count");
+
 #ifdef __cplusplus
 }
 #endif

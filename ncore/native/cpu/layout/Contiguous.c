@@ -165,8 +165,7 @@ static inline novaStatus_t contiguous_1d_tensor(const Tensor *restrict src,
   if (stride == item_size) {
     memcpy(dbase, sbase, src->size * item_size);
     compute_tensor_strides_(dst, src->ndims, src->shape, src->item_size);
-    st.err = novaSuccess;
-    st.message = nova_get_error_msg(st.err, nullptr);
+    st = ok();
     return st;
   }
 
@@ -192,8 +191,7 @@ static inline novaStatus_t contiguous_1d_tensor(const Tensor *restrict src,
   }
 #endif
   compute_tensor_strides_(dst, src->ndims, src->shape, src->item_size);
-  st.err = novaSuccess;
-  st.message = nova_get_error_msg(st.err, nullptr);
+  st = ok();
   return st;
 }
 
@@ -252,13 +250,11 @@ static inline novaStatus_t contiguous_1d_cv(size_t stride,
                         item_size);
     }
 #endif
-    st.err = novaSuccess;
-    st.message = nova_get_error_msg(st.err, nullptr);
+    st = ok();
     return st;
   }
   memcpy(dbase, sbase, src->size * item_size);
-  st.err = novaSuccess;
-  st.message = nova_get_error_msg(st.err, nullptr);
+  st = ok();
   return st;
 }
 
@@ -285,8 +281,7 @@ novaStatus_t contiguous_cpu_impl(const Tensor *restrict src,
   novaStatus_t st;
 
   if (src->size == 0) {
-    st.err = novaSuccess;
-    st.message = nova_get_error_msg(st.err, nullptr);
+    st = ok();
     return st;
   }
   if (src->ndims == 1) {
@@ -422,8 +417,7 @@ novaStatus_t contiguous_cpu_impl(const Tensor *restrict src,
   }
 #endif
 
-  st.err = novaSuccess;
-  st.message = nova_get_error_msg(st.err, nullptr);
+  st = ok();
 
   return st;
 }

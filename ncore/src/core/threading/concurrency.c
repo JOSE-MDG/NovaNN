@@ -91,14 +91,13 @@ uint32 get_num_logical_threads_impl(novaStatus_t *status) {
   auto num_threads = get_num_threads_gnu_impl();
 
   if (num_threads == 0) {
-    status->err = novaInvalidNumThreads;
-    status->message = "Error obtaining the number of logical threads; "
-                      "sched_getaffinity() failed";
+    *status = error(novaInvalidNumThreads,
+                    "Error obtaining the number of logical threads; "
+                    "sched_getaffinity() failed");
     return 0;
   }
 
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(status->err, nullptr);
+  *status = ok();
   return num_threads;
 }
 
@@ -299,14 +298,13 @@ uint32 get_num_logical_threads_impl(novaStatus_t *status) {
   auto num_threads = get_num_threads_windows_impl();
 
   if (num_threads == 0) {
-    status->err = novaInvalidNumThreads;
-    status->message = "Error obtaining the number of logical threads; "
-                      "Windows affinity query failed";
+    *status = error(novaInvalidNumThreads,
+                    "Error obtaining the number of logical threads; "
+                    "Windows affinity query failed");
     return 0;
   }
 
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(status->err, nullptr);
+  *status = ok();
   return num_threads;
 }
 
@@ -329,8 +327,7 @@ uint32 get_num_logical_threads_impl(novaStatus_t *status) {
   if (status == nullptr) {
     return 0;
   }
-  status->err = novaOsPlatformNotSupported;
-  status->message = nova_get_error_msg(status->err, nullptr);
+  *status = error(novaOsPlatformNotSupported, nullptr);
   return 0;
 }
 #endif

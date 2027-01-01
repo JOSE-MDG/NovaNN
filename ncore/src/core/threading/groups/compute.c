@@ -24,14 +24,8 @@ uint32 get_compute_threads() {
 
 novaStatus_t set_compute_threads(uint32 threads) {
   if (threads < MIN_THREADS_PER_GROUP) {
-    return (novaStatus_t){
-        .err = novaInvalidNumThreads,
-        .message = nova_get_error_msg(novaInvalidNumThreads, nullptr),
-    };
+    return error(novaInvalidNumThreads, nullptr);
   }
   atomic_store_explicit(&atomic_thread_counter, threads, memory_order_relaxed);
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }

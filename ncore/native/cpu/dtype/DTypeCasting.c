@@ -441,8 +441,7 @@ void tfp4e2m1_to_fp8e4m3_scalar(const Tensor *restrict src,
     d[(i * 2) + 1] = fp8e4m3fn_from_float(hi);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -476,8 +475,7 @@ void tfp4e2m1_to_fp8e5m2_scalar(const Tensor *restrict src,
     d[(i * 2) + 1] = fp8e5m2_from_float(hi);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -511,8 +509,7 @@ void tfp4e2m1_to_fp16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[(i * 2) + 1] = fp16_from_float(hi);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -546,8 +543,7 @@ void tfp4e2m1_to_bf16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[(i * 2) + 1] = bf16_from_float(hi);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -581,8 +577,7 @@ void tfp4e2m1_to_f32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[(i * 2) + 1] = hi;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -616,8 +611,7 @@ void tfp4e2m1_to_f64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[(i * 2) + 1] = (double)hi;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -649,8 +643,7 @@ void tfp8e4m3_to_fp4e2m1_scalar(const Tensor *restrict src,
                                  fp8e4m3fn_to_float(s[(2 * i) + 1]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -681,8 +674,7 @@ void tfp8e4m3_to_fp8e5m2_scalar(const Tensor *restrict src,
     d[i] = fp8e5m2_from_float(fp8e4m3fn_to_float(s[i]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -713,8 +705,7 @@ void tfp8e4m3_to_fp16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp16_from_float(fp8e4m3fn_to_float(s[i]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -745,8 +736,7 @@ void tfp8e4m3_to_bf16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = bf16_from_float(fp8e4m3fn_to_float(s[i]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -777,8 +767,7 @@ void tfp8e4m3_to_f32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e4m3fn_to_float(s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -809,8 +798,7 @@ void tfp8e4m3_to_f64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (double)fp8e4m3fn_to_float(s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -842,8 +830,7 @@ void tfp8e5m2_to_fp4e2m1_scalar(const Tensor *restrict src,
                                  fp8e5m2_to_float(s[(2 * i) + 1]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -874,8 +861,7 @@ void tfp8e5m2_to_fp8e4m3_scalar(const Tensor *restrict src,
     d[i] = fp8e4m3fn_from_float(fp8e5m2_to_float(s[i]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -906,8 +892,7 @@ void tfp8e5m2_to_fp16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp16_from_float(fp8e5m2_to_float(s[i]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -938,8 +923,7 @@ void tfp8e5m2_to_bf16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = bf16_from_float(fp8e5m2_to_float(s[i]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -970,8 +954,7 @@ void tfp8e5m2_to_f32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e5m2_to_float(s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1002,8 +985,7 @@ void tfp8e5m2_to_f64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (double)fp8e5m2_to_float(s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1035,8 +1017,7 @@ void tfp16_to_fp4e2m1_scalar(const Tensor *restrict src, Tensor *restrict dst,
                                  fp16_to_float(s[(2 * i) + 1]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1067,8 +1048,7 @@ void tfp16_to_fp8e4m3_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e4m3fn_from_float(fp16_to_float(s[i]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1099,8 +1079,7 @@ void tfp16_to_fp8e5m2_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e5m2_from_float(fp16_to_float(s[i]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1131,8 +1110,7 @@ void tfp16_to_f32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp16_to_float(s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1163,8 +1141,7 @@ void tfp16_to_f64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (double)fp16_to_float(s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1195,8 +1172,7 @@ void tfp16_to_bf16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = bf16_from_float(fp16_to_float(s[i]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1227,8 +1203,7 @@ void tf32_to_fp4e2m1_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp4e2m1x2_from_floats(s[(2 * i)], s[(2 * i) + 1]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1259,8 +1234,7 @@ void tf32_to_fp8e4m3_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e4m3fn_from_float(s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1291,8 +1265,7 @@ void tf32_to_fp8e5m2_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e5m2_from_float(s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1323,8 +1296,7 @@ void tf32_to_fp16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp16_from_float(s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1355,8 +1327,7 @@ void tf32_to_f64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (double)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1387,8 +1358,7 @@ void tf32_to_bf16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = bf16_from_float(s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1420,8 +1390,7 @@ void tbf16_to_fp4e2m1_scalar(const Tensor *restrict src, Tensor *restrict dst,
                                  bf16_to_float(s[(2 * i) + 1]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1452,8 +1421,7 @@ void tbf16_to_fp8e4m3_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e4m3fn_from_float(bf16_to_float(s[i]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1484,8 +1452,7 @@ void tbf16_to_fp8e5m2_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e5m2_from_float(bf16_to_float(s[i]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1516,8 +1483,7 @@ void tbf16_to_fp16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp16_from_float(bf16_to_float(s[i]));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1548,8 +1514,7 @@ void tbf16_to_f32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = bf16_to_float(s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1580,8 +1545,7 @@ void tbf16_to_f64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (double)bf16_to_float(s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1612,8 +1576,7 @@ void tf64_to_fp4e2m1_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp4e2m1x2_from_floats((float)s[(2 * i)], (float)s[(2 * i) + 1]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1644,8 +1607,7 @@ void tf64_to_fp8e4m3_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e4m3fn_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1676,8 +1638,7 @@ void tf64_to_fp8e5m2_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e5m2_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1708,8 +1669,7 @@ void tf64_to_fp16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1740,8 +1700,7 @@ void tf64_to_f32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (float)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1772,8 +1731,7 @@ void tf64_to_bf16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = bf16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1804,8 +1762,7 @@ void tf32_to_fp8e8m0_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e8m0fnu_from_float(s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1836,8 +1793,7 @@ void tfp8e8m0_to_f32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e8m0fnu_to_float(s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1871,8 +1827,7 @@ void tfp4e2m1_to_s8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[(i * 2) + 1] = (int8)hi;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1906,8 +1861,7 @@ void tfp4e2m1_to_s16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[(i * 2) + 1] = (int16)hi;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1941,8 +1895,7 @@ void tfp4e2m1_to_s32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[(i * 2) + 1] = (int32)hi;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -1976,8 +1929,7 @@ void tfp4e2m1_to_s64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[(i * 2) + 1] = (int64)hi;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2010,8 +1962,7 @@ void tfp8e4m3_to_s8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int8)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2045,8 +1996,7 @@ void tfp8e4m3_to_s16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int16)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2082,8 +2032,7 @@ void tfp8e4m3_to_s32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int32)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2120,8 +2069,7 @@ void tfp8e4m3_to_s64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int64)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2154,8 +2102,7 @@ void tfp8e5m2_to_s8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int8)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2189,8 +2136,7 @@ void tfp8e5m2_to_s16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int16)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2226,8 +2172,7 @@ void tfp8e5m2_to_s32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int32)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2264,8 +2209,7 @@ void tfp8e5m2_to_s64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int64)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2298,8 +2242,7 @@ void tfp16_to_s8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int8)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2333,8 +2276,7 @@ void tfp16_to_s16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int16)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2370,8 +2312,7 @@ void tfp16_to_s32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int32)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2408,8 +2349,7 @@ void tfp16_to_s64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int64)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2442,8 +2382,7 @@ void tf32_to_s8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int8)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2477,8 +2416,7 @@ void tf32_to_s16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int16)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2514,8 +2452,7 @@ void tf32_to_s32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int32)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2552,8 +2489,7 @@ void tf32_to_s64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int64)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2586,8 +2522,7 @@ void tbf16_to_s8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int8)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2621,8 +2556,7 @@ void tbf16_to_s16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int16)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2658,8 +2592,7 @@ void tbf16_to_s32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int32)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2696,8 +2629,7 @@ void tbf16_to_s64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int64)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2730,8 +2662,7 @@ void tf64_to_s8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int8)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2764,8 +2695,7 @@ void tf64_to_s16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int16)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2800,8 +2730,7 @@ void tf64_to_s32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int32)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2838,8 +2767,7 @@ void tf64_to_s64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int64)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2875,8 +2803,7 @@ void tfp4e2m1_to_u8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[(i * 2) + 1] = (uint8)hi;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2912,8 +2839,7 @@ void tfp4e2m1_to_u16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[(i * 2) + 1] = (uint16)hi;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2949,8 +2875,7 @@ void tfp4e2m1_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[(i * 2) + 1] = (uint32)hi;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -2990,8 +2915,7 @@ void tfp4e2m1_to_u64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[(i * 2) + 1] = (uint64)hi;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3024,8 +2948,7 @@ void tfp8e4m3_to_u8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint8)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3058,8 +2981,7 @@ void tfp8e4m3_to_u16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint16)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3092,8 +3014,7 @@ void tfp8e4m3_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint32)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3130,8 +3051,7 @@ void tfp8e4m3_to_u64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint64)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3164,8 +3084,7 @@ void tfp8e5m2_to_u8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint8)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3198,8 +3117,7 @@ void tfp8e5m2_to_u16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint16)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3232,8 +3150,7 @@ void tfp8e5m2_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint32)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3270,8 +3187,7 @@ void tfp8e5m2_to_u64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint64)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3304,8 +3220,7 @@ void tfp16_to_u8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint8)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3338,8 +3253,7 @@ void tfp16_to_u16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint16)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3372,8 +3286,7 @@ void tfp16_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint32)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3410,8 +3323,7 @@ void tfp16_to_u64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint64)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3444,8 +3356,7 @@ void tf32_to_u8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint8)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3478,8 +3389,7 @@ void tf32_to_u16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint16)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3512,8 +3422,7 @@ void tf32_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint32)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3550,8 +3459,7 @@ void tf32_to_u64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint64)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3584,8 +3492,7 @@ void tbf16_to_u8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint8)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3618,8 +3525,7 @@ void tbf16_to_u16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint16)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3652,8 +3558,7 @@ void tbf16_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint32)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3690,8 +3595,7 @@ void tbf16_to_u64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint64)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3724,8 +3628,7 @@ void tf64_to_u8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint8)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3758,8 +3661,7 @@ void tf64_to_u16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint16)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3792,8 +3694,7 @@ void tf64_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint32)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3830,8 +3731,7 @@ void tf64_to_u64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint64)v;
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3862,8 +3762,7 @@ void ts8_to_fp4e2m1_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp4e2m1x2_from_floats((float)s[(2 * i)], (float)s[(2 * i) + 1]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3894,8 +3793,7 @@ void ts8_to_fp8e4m3_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e4m3fn_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3926,8 +3824,7 @@ void ts8_to_fp8e5m2_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e5m2_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3958,8 +3855,7 @@ void ts8_to_fp16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -3990,8 +3886,7 @@ void ts8_to_bf16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = bf16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4022,8 +3917,7 @@ void ts8_to_f32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (float)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4054,8 +3948,7 @@ void ts8_to_f64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (double)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4086,8 +3979,7 @@ void ts16_to_fp4e2m1_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp4e2m1x2_from_floats((float)s[(2 * i)], (float)s[(2 * i) + 1]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4118,8 +4010,7 @@ void ts16_to_fp8e4m3_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e4m3fn_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4150,8 +4041,7 @@ void ts16_to_fp8e5m2_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e5m2_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4182,8 +4072,7 @@ void ts16_to_fp16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4214,8 +4103,7 @@ void ts16_to_bf16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = bf16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4246,8 +4134,7 @@ void ts16_to_f32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (float)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4278,8 +4165,7 @@ void ts16_to_f64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (double)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4310,8 +4196,7 @@ void ts32_to_fp4e2m1_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp4e2m1x2_from_floats((float)s[(2 * i)], (float)s[(2 * i) + 1]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4342,8 +4227,7 @@ void ts32_to_fp8e4m3_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e4m3fn_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4374,8 +4258,7 @@ void ts32_to_fp8e5m2_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e5m2_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4406,8 +4289,7 @@ void ts32_to_fp16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4438,8 +4320,7 @@ void ts32_to_bf16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = bf16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4470,8 +4351,7 @@ void ts32_to_f32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (float)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4502,8 +4382,7 @@ void ts32_to_f64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (double)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4534,8 +4413,7 @@ void ts64_to_fp4e2m1_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp4e2m1x2_from_floats((float)s[(2 * i)], (float)s[(2 * i) + 1]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4566,8 +4444,7 @@ void ts64_to_fp8e4m3_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e4m3fn_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4598,8 +4475,7 @@ void ts64_to_fp8e5m2_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e5m2_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4630,8 +4506,7 @@ void ts64_to_fp16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4662,8 +4537,7 @@ void ts64_to_bf16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = bf16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4694,8 +4568,7 @@ void ts64_to_f32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (float)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4726,8 +4599,7 @@ void ts64_to_f64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (double)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4758,8 +4630,7 @@ void ts8_to_s16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int16)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4790,8 +4661,7 @@ void ts8_to_s32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int32)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4822,8 +4692,7 @@ void ts8_to_s64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int64)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4855,8 +4724,7 @@ void ts16_to_s8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int8)(val < -128 ? -128 : (val > 127 ? 127 : val));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4887,8 +4755,7 @@ void ts16_to_s32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int32)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4919,8 +4786,7 @@ void ts16_to_s64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int64)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4952,8 +4818,7 @@ void ts32_to_s8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int8)(val < -128 ? -128 : (val > 127 ? 127 : val));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -4984,8 +4849,7 @@ void ts32_to_s16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int16)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5016,8 +4880,7 @@ void ts32_to_s64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int64)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5049,8 +4912,7 @@ void ts64_to_s8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int8)(val < -128 ? -128 : (val > 127 ? 127 : val));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5081,8 +4943,7 @@ void ts64_to_s16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int16)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5113,8 +4974,7 @@ void ts64_to_s32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int32)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5145,8 +5005,7 @@ void ts8_to_u8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint8)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5177,8 +5036,7 @@ void ts8_to_u16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint16)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5209,8 +5067,7 @@ void ts8_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint32)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5241,8 +5098,7 @@ void ts8_to_u64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint64)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5274,8 +5130,7 @@ void ts16_to_u8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint8)(val <= 0 ? 0 : (val > 255 ? 255 : val));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5306,8 +5161,7 @@ void ts16_to_u16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint16)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5338,8 +5192,7 @@ void ts16_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint32)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5370,8 +5223,7 @@ void ts16_to_u64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint64)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5403,8 +5255,7 @@ void ts32_to_u8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint8)(val <= 0 ? 0 : (val > 255 ? 255 : val));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5435,8 +5286,7 @@ void ts32_to_u16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint16)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5467,8 +5317,7 @@ void ts32_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint32)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5499,8 +5348,7 @@ void ts32_to_u64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint64)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5532,8 +5380,7 @@ void ts64_to_u8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint8)(val <= 0 ? 0 : (val > 255 ? 255 : val));
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5564,8 +5411,7 @@ void ts64_to_u16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint16)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5596,8 +5442,7 @@ void ts64_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint32)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5628,8 +5473,7 @@ void ts64_to_u64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint64)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5660,8 +5504,7 @@ void tu8_to_fp4e2m1_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp4e2m1x2_from_floats((float)s[(2 * i)], (float)s[(2 * i) + 1]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5692,8 +5535,7 @@ void tu8_to_fp8e4m3_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e4m3fn_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5724,8 +5566,7 @@ void tu8_to_fp8e5m2_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e5m2_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5756,8 +5597,7 @@ void tu8_to_fp16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5788,8 +5628,7 @@ void tu8_to_bf16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = bf16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5820,8 +5659,7 @@ void tu8_to_f32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (float)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5852,8 +5690,7 @@ void tu8_to_f64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (double)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5884,8 +5721,7 @@ void tu16_to_fp4e2m1_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp4e2m1x2_from_floats((float)s[(2 * i)], (float)s[(2 * i) + 1]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5916,8 +5752,7 @@ void tu16_to_fp8e4m3_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e4m3fn_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5948,8 +5783,7 @@ void tu16_to_fp8e5m2_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e5m2_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -5980,8 +5814,7 @@ void tu16_to_fp16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6012,8 +5845,7 @@ void tu16_to_bf16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = bf16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6044,8 +5876,7 @@ void tu16_to_f32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (float)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6076,8 +5907,7 @@ void tu16_to_f64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (double)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6108,8 +5938,7 @@ void tu32_to_fp4e2m1_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp4e2m1x2_from_floats((float)s[(2 * i)], (float)s[(2 * i) + 1]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6140,8 +5969,7 @@ void tu32_to_fp8e4m3_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e4m3fn_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6172,8 +6000,7 @@ void tu32_to_fp8e5m2_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e5m2_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6204,8 +6031,7 @@ void tu32_to_fp16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6236,8 +6062,7 @@ void tu32_to_bf16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = bf16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6268,8 +6093,7 @@ void tu32_to_f32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (float)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6300,8 +6124,7 @@ void tu32_to_f64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (double)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6332,8 +6155,7 @@ void tu64_to_fp4e2m1_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp4e2m1x2_from_floats((float)s[(2 * i)], (float)s[(2 * i) + 1]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6364,8 +6186,7 @@ void tu64_to_fp8e4m3_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e4m3fn_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6396,8 +6217,7 @@ void tu64_to_fp8e5m2_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp8e5m2_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6428,8 +6248,7 @@ void tu64_to_fp16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = fp16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6460,8 +6279,7 @@ void tu64_to_bf16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = bf16_from_float((float)s[i]);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6492,8 +6310,7 @@ void tu64_to_f32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (float)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6524,8 +6341,7 @@ void tu64_to_f64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (double)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6557,8 +6373,7 @@ void tu8_to_s8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int8)(val > 127 ? 127 : val);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6589,8 +6404,7 @@ void tu8_to_s16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int16)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6621,8 +6435,7 @@ void tu8_to_s32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int32)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6653,8 +6466,7 @@ void tu8_to_s64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int64)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6686,8 +6498,7 @@ void tu16_to_s8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int8)(val > 127 ? 127 : val);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6718,8 +6529,7 @@ void tu16_to_s16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int16)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6750,8 +6560,7 @@ void tu16_to_s32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int32)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6782,8 +6591,7 @@ void tu16_to_s64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int64)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6815,8 +6623,7 @@ void tu32_to_s8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int8)(val > 127 ? 127 : val);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6847,8 +6654,7 @@ void tu32_to_s16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int16)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6879,8 +6685,7 @@ void tu32_to_s32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int32)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6911,8 +6716,7 @@ void tu32_to_s64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int64)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6944,8 +6748,7 @@ void tu64_to_s8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int8)(val > 127 ? 127 : val);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -6976,8 +6779,7 @@ void tu64_to_s16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int16)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7008,8 +6810,7 @@ void tu64_to_s32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int32)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7040,8 +6841,7 @@ void tu64_to_s64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (int64)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7072,8 +6872,7 @@ void tu8_to_u16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint16)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7104,8 +6903,7 @@ void tu8_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint32)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7136,8 +6934,7 @@ void tu8_to_u64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint64)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7169,8 +6966,7 @@ void tu16_to_u8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint8)(val > 255 ? 255 : val);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7201,8 +6997,7 @@ void tu16_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint32)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7233,8 +7028,7 @@ void tu16_to_u64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint64)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7266,8 +7060,7 @@ void tu32_to_u8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint8)(val > 255 ? 255 : val);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7298,8 +7091,7 @@ void tu32_to_u16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint16)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7330,8 +7122,7 @@ void tu32_to_u64_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint64)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7363,8 +7154,7 @@ void tu64_to_u8_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint8)(val > 255 ? 255 : val);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7395,8 +7185,7 @@ void tu64_to_u16_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint16)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7427,8 +7216,7 @@ void tu64_to_u32_scalar(const Tensor *restrict src, Tensor *restrict dst,
     d[i] = (uint32)s[i];
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /* =========================================================================
@@ -7506,8 +7294,7 @@ void tfp16_to_f32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tfp16_to_f32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7581,8 +7368,7 @@ void tfp16_to_f32_avx_f16c(const Tensor *restrict src, Tensor *restrict dst,
     tfp16_to_f32_avx_f16c_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7657,8 +7443,7 @@ void tfp16_to_f64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tfp16_to_f64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7733,8 +7518,7 @@ void tfp16_to_f64_avx_f16c(const Tensor *restrict src, Tensor *restrict dst,
     tfp16_to_f64_avx_f16c_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7811,8 +7595,7 @@ void tfp16_to_bf16_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     tfp16_to_bf16_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7896,8 +7679,7 @@ void tf32_to_fp16_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_fp16_avx512fp16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -7976,8 +7758,7 @@ void tf32_to_fp16_avx_f16c(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_fp16_avx_f16c_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -8051,8 +7832,7 @@ void tf32_to_f64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_f64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from float to double using AVX/AVX2.
@@ -8125,8 +7905,7 @@ void tf32_to_f64_avx_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_f64_avx_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from float to double using SSE4.2.
@@ -8199,8 +7978,7 @@ void tf32_to_f64_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_f64_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -8279,8 +8057,7 @@ void tf32_to_bf16_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_bf16_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -8368,8 +8145,7 @@ void tbf16_to_fp16_avx512bf16_fp16(const Tensor *restrict src,
     tbf16_to_fp16_avx512bf16_fp16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -8446,8 +8222,7 @@ void tbf16_to_f32_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     tbf16_to_f32_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -8525,8 +8300,7 @@ void tbf16_to_f64_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     tbf16_to_f64_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -8602,8 +8376,7 @@ void tf64_to_fp16_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
     tf64_to_fp16_avx512fp16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -8677,8 +8450,7 @@ void tf64_to_f32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tf64_to_f32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from double to float using AVX/AVX2.
@@ -8751,8 +8523,7 @@ void tf64_to_f32_avx_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tf64_to_f32_avx_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from double to float using SSE4.2.
@@ -8825,8 +8596,7 @@ void tf64_to_f32_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     tf64_to_f32_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -8903,8 +8673,7 @@ void tf64_to_bf16_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     tf64_to_bf16_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -9011,8 +8780,7 @@ void tfp16_to_s8_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
     tfp16_to_s8_avx512fp16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -9098,8 +8866,7 @@ void tfp16_to_s32_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
     tfp16_to_s32_avx512fp16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -9186,8 +8953,7 @@ void tfp16_to_s64_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
     tfp16_to_s64_avx512fp16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -9294,8 +9060,7 @@ void tfp16_to_u8_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
     tfp16_to_u8_avx512fp16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -9381,8 +9146,7 @@ void tfp16_to_u32_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
     tfp16_to_u32_avx512fp16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -9468,8 +9232,7 @@ void tfp16_to_u64_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
     tfp16_to_u64_avx512fp16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -9575,8 +9338,7 @@ void tbf16_to_s8_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     tbf16_to_s8_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -9663,8 +9425,7 @@ void tbf16_to_s32_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     tbf16_to_s32_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -9751,8 +9512,7 @@ void tbf16_to_s64_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     tbf16_to_s64_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -9858,8 +9618,7 @@ void tbf16_to_u8_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     tbf16_to_u8_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -9946,8 +9705,7 @@ void tbf16_to_u32_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     tbf16_to_u32_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -10033,8 +9791,7 @@ void tbf16_to_u64_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     tbf16_to_u64_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -10133,8 +9890,7 @@ void tf32_to_s8_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_s8_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -10235,8 +9991,7 @@ void tf32_to_s8_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_s8_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -10318,8 +10073,7 @@ void tf32_to_s32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_s32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -10401,8 +10155,7 @@ void tf32_to_s32_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_s32_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from float to int32 using SSE4.2.
@@ -10483,8 +10236,7 @@ void tf32_to_s32_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_s32_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -10567,8 +10319,7 @@ void tf32_to_s64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_s64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -10668,8 +10419,7 @@ void tf32_to_u8_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_u8_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -10770,8 +10520,7 @@ void tf32_to_u8_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_u8_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -10853,8 +10602,7 @@ void tf32_to_u32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_u32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -10936,8 +10684,7 @@ void tf32_to_u64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tf32_to_u64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -11022,8 +10769,7 @@ void tf64_to_s8_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tf64_to_s8_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -11106,8 +10852,7 @@ void tf64_to_s32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tf64_to_s32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -11190,8 +10935,7 @@ void tf64_to_s32_avx_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tf64_to_s32_avx_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -11274,8 +11018,7 @@ void tf64_to_s32_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     tf64_to_s32_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -11358,8 +11101,7 @@ void tf64_to_s64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tf64_to_s64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -11445,8 +11187,7 @@ void tf64_to_u8_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tf64_to_u8_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -11528,8 +11269,7 @@ void tf64_to_u32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tf64_to_u32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -11611,8 +11351,7 @@ void tf64_to_u64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tf64_to_u64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -11700,8 +11439,7 @@ void ts8_to_fp16_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_fp16_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -11780,8 +11518,7 @@ void ts32_to_fp16_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_fp16_avx512fp16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -11857,8 +11594,7 @@ void ts64_to_fp16_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
     ts64_to_fp16_avx512fp16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -11946,8 +11682,7 @@ void tu8_to_fp16_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_fp16_avx512fp16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -12026,8 +11761,7 @@ void tu32_to_fp16_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
     tu32_to_fp16_avx512fp16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -12103,8 +11837,7 @@ void tu64_to_fp16_avx512fp16(const Tensor *restrict src, Tensor *restrict dst,
     tu64_to_fp16_avx512fp16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -12192,8 +11925,7 @@ void ts8_to_bf16_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_bf16_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -12272,8 +12004,7 @@ void ts32_to_bf16_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_bf16_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -12350,8 +12081,7 @@ void ts64_to_bf16_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     ts64_to_bf16_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -12439,8 +12169,7 @@ void tu8_to_bf16_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_bf16_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -12519,8 +12248,7 @@ void tu32_to_bf16_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     tu32_to_bf16_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -12597,8 +12325,7 @@ void tu64_to_bf16_avx512bf16(const Tensor *restrict src, Tensor *restrict dst,
     tu64_to_bf16_avx512bf16_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to float using AVX-512F.
@@ -12676,8 +12403,7 @@ void ts8_to_f32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_f32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to float using AVX2.
@@ -12759,8 +12485,7 @@ void ts8_to_f32_avx2(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_f32_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to float using AVX-512F.
@@ -12833,8 +12558,7 @@ void ts32_to_f32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_f32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to float using AVX/AVX2.
@@ -12907,8 +12631,7 @@ void ts32_to_f32_avx_avx2(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_f32_avx_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to float using SSE4.2.
@@ -12981,8 +12704,7 @@ void ts32_to_f32_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_f32_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int64 to float using AVX-512F.
@@ -13055,8 +12777,7 @@ void ts64_to_f32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts64_to_f32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to float using AVX-512F.
@@ -13134,8 +12855,7 @@ void tu8_to_f32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_f32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to float using AVX2.
@@ -13217,8 +12937,7 @@ void tu8_to_f32_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_f32_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint32 to float using AVX-512F.
@@ -13291,8 +13010,7 @@ void tu32_to_f32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu32_to_f32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint64 to float using AVX-512F.
@@ -13365,8 +13083,7 @@ void tu64_to_f32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu64_to_f32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to double using AVX-512.
@@ -13440,8 +13157,7 @@ void ts8_to_f64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_f64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to double using AVX-512.
@@ -13514,8 +13230,7 @@ void ts32_to_f64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_f64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to double using AVX/AVX2.
@@ -13588,8 +13303,7 @@ void ts32_to_f64_avx_avx2(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_f64_avx_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to double using SSE4.2.
@@ -13662,8 +13376,7 @@ void ts32_to_f64_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_f64_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int64 to double using AVX-512.
@@ -13736,8 +13449,7 @@ void ts64_to_f64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts64_to_f64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to double using AVX-512.
@@ -13811,8 +13523,7 @@ void tu8_to_f64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_f64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint32 to double using AVX-512.
@@ -13885,8 +13596,7 @@ void tu32_to_f64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu32_to_f64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint64 to double using AVX-512.
@@ -13959,8 +13669,7 @@ void tu64_to_f64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu64_to_f64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to int32 using AVX-512F.
@@ -14038,8 +13747,7 @@ void ts8_to_s32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_s32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to int32 using AVX2.
@@ -14121,8 +13829,7 @@ void ts8_to_s32_avx2(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_s32_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to int32 using SSE4.2.
@@ -14200,8 +13907,7 @@ void ts8_to_s32_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_s32_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to int64 using AVX-512F.
@@ -14274,8 +13980,7 @@ void ts8_to_s64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_s64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to int64 using AVX2.
@@ -14348,8 +14053,7 @@ void ts8_to_s64_avx2(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_s64_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to int64 using SSE4.2.
@@ -14422,8 +14126,7 @@ void ts8_to_s64_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_s64_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to int8 using AVX-512F and
@@ -14507,8 +14210,7 @@ void ts32_to_s8_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_s8_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to int64 using AVX-512F.
@@ -14581,8 +14283,7 @@ void ts32_to_s64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_s64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to int64 using AVX2.
@@ -14655,8 +14356,7 @@ void ts32_to_s64_avx2(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_s64_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to int64 using SSE4.2.
@@ -14730,8 +14430,7 @@ void ts32_to_s64_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_s64_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int64 to int8 using AVX-512.
@@ -14804,8 +14503,7 @@ void ts64_to_s8_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts64_to_s8_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int64 to int32 using AVX-512.
@@ -14878,8 +14576,7 @@ void ts64_to_s32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts64_to_s32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to uint32 using AVX-512.
@@ -14957,8 +14654,7 @@ void tu8_to_u32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_u32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to uint32 using AVX2.
@@ -15040,8 +14736,7 @@ void tu8_to_u32_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_u32_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to uint64 using AVX-512.
@@ -15114,8 +14809,7 @@ void tu8_to_u64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_u64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to uint64 using AVX2.
@@ -15188,8 +14882,7 @@ void tu8_to_u64_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_u64_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to uint64 using SSE4.2.
@@ -15262,8 +14955,7 @@ void tu8_to_u64_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_u64_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint32 to uint8 using AVX-512.
@@ -15341,8 +15033,7 @@ void tu32_to_u8_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu32_to_u8_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint32 to uint64 using AVX-512.
@@ -15415,8 +15106,7 @@ void tu32_to_u64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu32_to_u64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint32 to uint64 using AVX2.
@@ -15489,8 +15179,7 @@ void tu32_to_u64_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tu32_to_u64_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint32 to uint64 using SSE4.2.
@@ -15564,8 +15253,7 @@ void tu32_to_u64_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     tu32_to_u64_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint64 to uint8 using AVX-512.
@@ -15638,8 +15326,7 @@ void tu64_to_u8_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu64_to_u8_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint64 to uint32 using AVX-512.
@@ -15712,8 +15399,7 @@ void tu64_to_u32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu64_to_u32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to uint8 using AVX-512.
@@ -15785,8 +15471,7 @@ void ts8_to_u8_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_u8_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to uint8 using AVX/AVX2.
@@ -15858,8 +15543,7 @@ void ts8_to_u8_avx_avx2(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_u8_avx_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to uint8 using SSE4.2.
@@ -15931,8 +15615,7 @@ void ts8_to_u8_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_u8_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to int8 using AVX-512.
@@ -16005,8 +15688,7 @@ void tu8_to_s8_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_s8_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to int8 using AVX/AVX2.
@@ -16080,8 +15762,7 @@ void tu8_to_s8_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_s8_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to int8 using SSE4.2.
@@ -16154,8 +15835,7 @@ void tu8_to_s8_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_s8_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to uint32 using AVX-512.
@@ -16233,8 +15913,7 @@ void ts8_to_u32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_u32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to uint32 using AVX2.
@@ -16316,8 +15995,7 @@ void ts8_to_u32_avx2(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_u32_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to uint32 using SSE4.2.
@@ -16395,8 +16073,7 @@ void ts8_to_u32_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_u32_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int8 to uint64 using AVX512F.
@@ -16469,8 +16146,7 @@ void ts8_to_u64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts8_to_u64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to uint8 using AVX512BW.
@@ -16548,8 +16224,7 @@ void ts32_to_u8_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_u8_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to uint8 using AVX2.
@@ -16629,8 +16304,7 @@ void ts32_to_u8_avx2(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_u8_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to uint8 using SSE4.2.
@@ -16708,8 +16382,7 @@ void ts32_to_u8_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_u8_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to uint32 using AVX512F.
@@ -16781,8 +16454,7 @@ void ts32_to_u32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_u32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to uint32 using AVX/AVX2.
@@ -16854,8 +16526,7 @@ void ts32_to_u32_avx_avx2(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_u32_avx_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to uint32 using SSE4.2.
@@ -16927,8 +16598,7 @@ void ts32_to_u32_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_u32_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to uint64 using AVX-512.
@@ -17001,8 +16671,7 @@ void ts32_to_u64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_u64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to uint64 using AVX2.
@@ -17075,8 +16744,7 @@ void ts32_to_u64_avx2(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_u64_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int32 to uint64 using SSE4.2.
@@ -17149,8 +16817,7 @@ void ts32_to_u64_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     ts32_to_u64_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int64 to uint8 using AVX-512.
@@ -17226,8 +16893,7 @@ void ts64_to_u8_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts64_to_u8_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int64 to uint32 using AVX-512.
@@ -17300,8 +16966,7 @@ void ts64_to_u32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts64_to_u32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int64 to uint64 using AVX512F.
@@ -17373,8 +17038,7 @@ void ts64_to_u64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     ts64_to_u64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int64 to uint64 using AVX/AVX2.
@@ -17446,8 +17110,7 @@ void ts64_to_u64_avx_avx2(const Tensor *restrict src, Tensor *restrict dst,
     ts64_to_u64_avx_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from int64 to uint64 using SSE4.2.
@@ -17519,8 +17182,7 @@ void ts64_to_u64_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     ts64_to_u64_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to int32 using AVX512F.
@@ -17598,8 +17260,7 @@ void tu8_to_s32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_s32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to int32 using AVX2.
@@ -17681,8 +17342,7 @@ void tu8_to_s32_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_s32_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to int32 using SSE4.2.
@@ -17760,8 +17420,7 @@ void tu8_to_s32_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_s32_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to int64 using AVX512F.
@@ -17834,8 +17493,7 @@ void tu8_to_s64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_s64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to int64 using AVX2.
@@ -17908,8 +17566,7 @@ void tu8_to_s64_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_s64_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint8 to int64 using SSE4.2.
@@ -17982,8 +17639,7 @@ void tu8_to_s64_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     tu8_to_s64_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint32 to int8 using AVX512F/AVX512BW.
@@ -18066,8 +17722,7 @@ void tu32_to_s8_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu32_to_s8_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint32 to int32 using AVX512F.
@@ -18139,8 +17794,7 @@ void tu32_to_s32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu32_to_s32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint32 to int32 using AVX/AVX2.
@@ -18212,8 +17866,7 @@ void tu32_to_s32_avx_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tu32_to_s32_avx_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint32 to int32 using SSE4.2.
@@ -18285,8 +17938,7 @@ void tu32_to_s32_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     tu32_to_s32_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint32 to int64 using AVX512F.
@@ -18359,8 +18011,7 @@ void tu32_to_s64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu32_to_s64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint32 to int64 using AVX2.
@@ -18433,8 +18084,7 @@ void tu32_to_s64_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tu32_to_s64_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint32 to int64 using SSE4.2.
@@ -18508,8 +18158,7 @@ void tu32_to_s64_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     tu32_to_s64_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint64 to int8 using AVX512F.
@@ -18583,8 +18232,7 @@ void tu64_to_s8_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu64_to_s8_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint64 to int32 using AVX512F.
@@ -18657,8 +18305,7 @@ void tu64_to_s32_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu64_to_s32_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint64 to int64 using AVX512F.
@@ -18730,8 +18377,7 @@ void tu64_to_s64_avx512(const Tensor *restrict src, Tensor *restrict dst,
     tu64_to_s64_avx512_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 /**
  * @brief Cast every element from uint64 to int64 using AVX/AVX2.
@@ -18803,8 +18449,7 @@ void tu64_to_s64_avx_avx2(const Tensor *restrict src, Tensor *restrict dst,
     tu64_to_s64_avx_avx2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }
 
 /**
@@ -18877,6 +18522,5 @@ void tu64_to_s64_sse4_2(const Tensor *restrict src, Tensor *restrict dst,
     tu64_to_s64_sse4_2_tail(src, dst, n, size);
   }
 
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 }

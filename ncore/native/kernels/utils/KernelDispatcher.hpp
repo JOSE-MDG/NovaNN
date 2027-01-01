@@ -72,15 +72,15 @@ novaStatus_t launch(int32_t device_id,
 
   auto run = [&](DeviceKind kind) -> novaStatus_t {
     if (kind != CUDA_DEVICE && kind != HIP_DEVICE && kind != NULL_DEVICE) {
-      status.err = novaInvalidDevice;
-      status.message = "Invalid device kind specified for kernel dispatch\n";
+      status = error(novaInvalidDevice,
+                     "Invalid device kind specified for kernel dispatch\n");
       return status;
     }
     const KernelFn kernel = table.at(kind);
     if (kernel == nullptr || kind == NULL_DEVICE) {
-      status.err = novaDeviceNotInitialized;
-      status.message = "No kernel available for the detected device; device "
-                       "may not be initialized\n";
+      status = error(novaDeviceNotInitialized,
+                     "No kernel available for the detected device; device "
+                     "may not be initialized\n");
       return status;
     }
     return kernel(std::forward<Args>(args)...);
@@ -90,9 +90,9 @@ novaStatus_t launch(int32_t device_id,
   if (device_id >= 0) {
     const int32_t previous = get_device_id();
     if (previous < 0) {
-      return {.err = novaDeviceNotAvailable,
-              .message = "The calling thread's current GPU could not be "
-                         "read; the kernel was not launched.\n"};
+      return error(novaDeviceNotAvailable,
+                   "The calling thread's current GPU could not be "
+                   "read; the kernel was not launched.\n");
     }
     const novaStatus_t selected = set_device(device_id);
     if (selected.err != novaSuccess) {
@@ -121,8 +121,8 @@ novaStatus_t launch(int32_t device_id,
     return run(get_detected_device_kind());
   }
 
-  status.err = novaDeviceNotAvailable;
-  status.message = "No compute device available; cannot launch kernel\n";
+  status = error(novaDeviceNotAvailable,
+                 "No compute device available; cannot launch kernel\n");
   return status;
 }
 

@@ -78,16 +78,10 @@ public:
   novaStatus_t withEntry(int32_t deviceId, const void *key, size_t keySize,
                          Create &&create, Use &&use) {
     if (deviceId < 0 || static_cast<size_t>(deviceId) >= slots_.size()) {
-      return {
-          .err = novaInvalidDeviceId,
-          .message = nova_get_error_msg(novaInvalidDeviceId, nullptr),
-      };
+      return error(novaInvalidDeviceId, nullptr);
     }
     if (key == nullptr || keySize == 0U) {
-      return {
-          .err = novaInvalidValue,
-          .message = nova_get_error_msg(novaInvalidValue, nullptr),
-      };
+      return error(novaInvalidValue, nullptr);
     }
     Slot &slot = slots_[static_cast<size_t>(deviceId)];
     std::scoped_lock lock(slot.mutex);
@@ -138,10 +132,7 @@ public:
    */
   novaStatus_t drain(int32_t deviceId) {
     if (deviceId < 0 || static_cast<size_t>(deviceId) >= slots_.size()) {
-      return {
-          .err = novaInvalidDeviceId,
-          .message = nova_get_error_msg(novaInvalidDeviceId, nullptr),
-      };
+      return error(novaInvalidDeviceId, nullptr);
     }
     Slot &slot = slots_[static_cast<size_t>(deviceId)];
     std::scoped_lock lock(slot.mutex);
@@ -154,10 +145,7 @@ public:
       slot.device.fini();
       slot.ready = false;
     }
-    return {
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
 
 private:
@@ -179,12 +167,7 @@ private:
     uint64_t tick = 0U;
   };
 
-  static novaStatus_t outOfMemory() {
-    return {
-        .err = novaOutOfMemory,
-        .message = nova_get_error_msg(novaOutOfMemory, nullptr),
-    };
-  }
+  static novaStatus_t outOfMemory() { return error(novaOutOfMemory, nullptr); }
 
   static uint64_t hashKey(const unsigned char *bytes, size_t size) {
     uint64_t hash = 14695981039346656037ULL;

@@ -2,59 +2,184 @@
   Body emitters for the fill maps. One macro per body kind, so the JSON
   rules only name the kind and the ISA tier.
 -#}
-{%- from "utils/layout/FillTypes.jinja" import fill_type, fill_ptr_member, fill_offset -%}
+{%- from "utils/layout/FillTypes.jinja" import fill_type,
+    fill_ptr_member, fill_offset -%}
 
 {%- set ops = {
   "broadcast_f64": {
-    "128": {"reg": "__m128d", "set1": "_mm_set1_pd", "store": "_mm_storeu_pd", "cast": ""},
-    "256": {"reg": "__m256d", "set1": "_mm256_set1_pd", "store": "_mm256_storeu_pd", "cast": ""},
-    "512": {"reg": "__m512d", "set1": "_mm512_set1_pd", "store": "_mm512_storeu_pd", "cast": ""}
+    "128": {
+      "reg": "__m128d",
+      "set1": "_mm_set1_pd",
+      "store": "_mm_storeu_pd",
+      "cast": ""
+    },
+    "256": {
+      "reg": "__m256d",
+      "set1": "_mm256_set1_pd",
+      "store": "_mm256_storeu_pd",
+      "cast": ""
+    },
+    "512": {
+      "reg": "__m512d",
+      "set1": "_mm512_set1_pd",
+      "store": "_mm512_storeu_pd",
+      "cast": ""
+    }
   },
   "broadcast_f32": {
-    "128": {"reg": "__m128", "set1": "_mm_set1_ps", "store": "_mm_storeu_ps", "cast": ""},
-    "256": {"reg": "__m256", "set1": "_mm256_set1_ps", "store": "_mm256_storeu_ps", "cast": ""},
-    "512": {"reg": "__m512", "set1": "_mm512_set1_ps", "store": "_mm512_storeu_ps", "cast": ""}
+    "128": {
+      "reg": "__m128",
+      "set1": "_mm_set1_ps",
+      "store": "_mm_storeu_ps",
+      "cast": ""
+    },
+    "256": {
+      "reg": "__m256",
+      "set1": "_mm256_set1_ps",
+      "store": "_mm256_storeu_ps",
+      "cast": ""
+    },
+    "512": {
+      "reg": "__m512",
+      "set1": "_mm512_set1_ps",
+      "store": "_mm512_storeu_ps",
+      "cast": ""
+    }
   },
   "broadcast_fp16": {
-    "512": {"reg": "__m512h", "set1": "_mm512_set1_ph", "store": "_mm512_storeu_ph", "cast": ""}
+    "512": {
+      "reg": "__m512h",
+      "set1": "_mm512_set1_ph",
+      "store": "_mm512_storeu_ph",
+      "cast": ""
+    }
   },
   "broadcast_byte": {
-    "128": {"reg": "__m128i", "set1": "_mm_set1_epi8", "store": "_mm_storeu_si128", "cast": "(__m128i_u *)"},
-    "256": {"reg": "__m256i", "set1": "_mm256_set1_epi8", "store": "_mm256_storeu_si256", "cast": "(__m256i_u *)"},
-    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi8", "store": "_mm512_storeu_si512", "cast": ""}
+    "128": {
+      "reg": "__m128i",
+      "set1": "_mm_set1_epi8",
+      "store": "_mm_storeu_si128",
+      "cast": "(__m128i_u *)"
+    },
+    "256": {
+      "reg": "__m256i",
+      "set1": "_mm256_set1_epi8",
+      "store": "_mm256_storeu_si256",
+      "cast": "(__m256i_u *)"
+    },
+    "512": {
+      "reg": "__m512i",
+      "set1": "_mm512_set1_epi8",
+      "store": "_mm512_storeu_si512",
+      "cast": ""
+    }
   },
   "broadcast_s8": {
-    "128": {"reg": "__m128i", "set1": "_mm_set1_epi8", "store": "_mm_storeu_si128", "cast": "(__m128i_u *)"},
-    "256": {"reg": "__m256i", "set1": "_mm256_set1_epi8", "store": "_mm256_storeu_si256", "cast": "(__m256i_u *)"},
-    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi8", "store": "_mm512_storeu_si512", "cast": ""}
+    "128": {
+      "reg": "__m128i",
+      "set1": "_mm_set1_epi8",
+      "store": "_mm_storeu_si128",
+      "cast": "(__m128i_u *)"
+    },
+    "256": {
+      "reg": "__m256i",
+      "set1": "_mm256_set1_epi8",
+      "store": "_mm256_storeu_si256",
+      "cast": "(__m256i_u *)"
+    },
+    "512": {
+      "reg": "__m512i",
+      "set1": "_mm512_set1_epi8",
+      "store": "_mm512_storeu_si512",
+      "cast": ""
+    }
   },
   "broadcast_s16": {
-    "128": {"reg": "__m128i", "set1": "_mm_set1_epi16", "store": "_mm_storeu_si128", "cast": "(__m128i_u *)"},
-    "256": {"reg": "__m256i", "set1": "_mm256_set1_epi16", "store": "_mm256_storeu_si256", "cast": "(__m256i_u *)"},
-    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi16", "store": "_mm512_storeu_si512", "cast": ""}
+    "128": {
+      "reg": "__m128i",
+      "set1": "_mm_set1_epi16",
+      "store": "_mm_storeu_si128",
+      "cast": "(__m128i_u *)"
+    },
+    "256": {
+      "reg": "__m256i",
+      "set1": "_mm256_set1_epi16",
+      "store": "_mm256_storeu_si256",
+      "cast": "(__m256i_u *)"
+    },
+    "512": {
+      "reg": "__m512i",
+      "set1": "_mm512_set1_epi16",
+      "store": "_mm512_storeu_si512",
+      "cast": ""
+    }
   },
   "broadcast_s32": {
-    "128": {"reg": "__m128i", "set1": "_mm_set1_epi32", "store": "_mm_storeu_si128", "cast": "(__m128i_u *)"},
-    "256": {"reg": "__m256i", "set1": "_mm256_set1_epi32", "store": "_mm256_storeu_si256", "cast": "(__m256i_u *)"},
-    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi32", "store": "_mm512_storeu_si512", "cast": ""}
+    "128": {
+      "reg": "__m128i",
+      "set1": "_mm_set1_epi32",
+      "store": "_mm_storeu_si128",
+      "cast": "(__m128i_u *)"
+    },
+    "256": {
+      "reg": "__m256i",
+      "set1": "_mm256_set1_epi32",
+      "store": "_mm256_storeu_si256",
+      "cast": "(__m256i_u *)"
+    },
+    "512": {
+      "reg": "__m512i",
+      "set1": "_mm512_set1_epi32",
+      "store": "_mm512_storeu_si512",
+      "cast": ""
+    }
   },
   "broadcast_s64": {
-    "128": {"reg": "__m128i", "set1": "_mm_set1_epi64x", "store": "_mm_storeu_si128", "cast": "(__m128i_u *)"},
-    "256": {"reg": "__m256i", "set1": "_mm256_set1_epi64x", "store": "_mm256_storeu_si256", "cast": "(__m256i_u *)"},
-    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi64", "store": "_mm512_storeu_si512", "cast": ""}
+    "128": {
+      "reg": "__m128i",
+      "set1": "_mm_set1_epi64x",
+      "store": "_mm_storeu_si128",
+      "cast": "(__m128i_u *)"
+    },
+    "256": {
+      "reg": "__m256i",
+      "set1": "_mm256_set1_epi64x",
+      "store": "_mm256_storeu_si256",
+      "cast": "(__m256i_u *)"
+    },
+    "512": {
+      "reg": "__m512i",
+      "set1": "_mm512_set1_epi64",
+      "store": "_mm512_storeu_si512",
+      "cast": ""
+    }
   },
   "broadcast_bf16": {
-    "512": {"reg": "__m512i", "set1": "_mm512_set1_epi16", "store": "_mm512_storeu_si512", "cast": ""}
+    "512": {
+      "reg": "__m512i",
+      "set1": "_mm512_set1_epi16",
+      "store": "_mm512_storeu_si512",
+      "cast": ""
+    }
   }
 } -%}
 
 {%- macro step_type(abbr) -%}
-  {%- if abbr == "f64" %}F64
-  {%- elif abbr == "f32" %}F32
-  {%- elif abbr == "fp16" %}FP16
-  {%- elif abbr == "bf16" %}BF16
-  {%- elif abbr == "fp8e4m3" or abbr == "fp8e5m2" or abbr == "fp8e8m0" or abbr == "fp4e2m1" %}S8
-  {%- else %}{{ abbr | upper }}
+  {%- if abbr == "f64" -%}
+    F64
+  {%- elif abbr == "f32" -%}
+    F32
+  {%- elif abbr == "fp16" -%}
+    FP16
+  {%- elif abbr == "bf16" -%}
+    BF16
+  {%- elif abbr == "fp8e4m3"
+      or abbr == "fp8e5m2"
+      or abbr == "fp8e8m0"
+      or abbr == "fp4e2m1" -%}
+    S8
+  {%- else -%}
+    {{ abbr | upper }}
   {%- endif -%}
 {%- endmacro -%}
 
@@ -67,7 +192,8 @@
  * @param[in,out]  status Receives the operation status.
  *
  * @pre @p status must not be @c nullptr.
- */{%- endmacro %}
+ */
+{%- endmacro %}
 
 {%- macro emit_run_doxygen(abbr, tier) -%}
 /**
@@ -78,10 +204,11 @@
  * @param[in,out]  dst    Start of the contiguous run.
  * @param[in]      value  Value to write, interpreted as {{ fill_type(abbr) }}.
  * @param[in]      count  Number of elements to fill.
- */{%- endmacro %}
+ */
+{%- endmacro %}
 
 {%- macro emit_run_function(kind, abbr, tier_name, tier, sig) -%}
-{%- if kind == "broadcast_bf16" -%}
+  {%- if kind == "broadcast_bf16" -%}
 {{ emit_run_doxygen(abbr, tier) }}
 [[gnu::target("{{ tier.target }}")]] static void
 fill_{{ abbr }}_run_{{ tier.suffix }}(unsigned char *dst, const data_ptr value, size_t count) {
@@ -116,18 +243,18 @@ fill_{{ abbr }}_run_{{ tier.suffix }}(unsigned char *dst, const data_ptr value, 
   }
 #endif
 }
-{%- elif kind.startswith("broadcast_") -%}
-{%- set op = ops[kind][tier.bits|string] %}
+  {%- elif kind.startswith("broadcast_") -%}
+    {%- set op = ops[kind][tier.bits | string] %}
 {{ emit_run_doxygen(abbr, tier) }}
 [[gnu::target("{{ tier.target }}")]] static void
 fill_{{ abbr }}_run_{{ tier.suffix }}(unsigned char *dst, const data_ptr value, size_t count) {
   {{ fill_type(abbr) }} *d = ({{ fill_type(abbr) }} *)dst;
   const size_t step = NOVA_SIMD_{{ step_type(abbr) }}_WITH_{{ tier.step }};
   const size_t n = count - (count % step);
-{%- if kind == "broadcast_byte" %}
+    {%- if kind == "broadcast_byte" %}
   char bits;
   memcpy(&bits, value.{{ fill_ptr_member(abbr) }}, sizeof(bits));
-{%- endif %}
+    {%- endif %}
   {{ op.reg }} r = {{ op.set1 }}({{ "bits" if kind == "broadcast_byte" else "*value." + fill_ptr_member(abbr) }});
   for (size_t i = 0; i < n; i += step) {
     {{ op.store }}({{ op.cast }}&d[i], r);
@@ -140,24 +267,31 @@ fill_{{ abbr }}_run_{{ tier.suffix }}(unsigned char *dst, const data_ptr value, 
     }
   }
 }
-{%- endif -%}
+  {%- endif -%}
 {%- endmacro %}
 
 {%- macro emit_variant_body(kind, abbr, tier_name, tier, sig) -%}
-{%- if kind == "stub" -%}
-{%- elif kind == "delegate" -%}
+  {%- if kind == "stub" -%}
+  *status = error(novaDtypeNotSupported,
+                  "No fill operation for this data type.\n");
+  {%- elif kind == "delegate" -%}
   fill_contiguous_map_{{ sig.delegate_to }}_{{ tier.suffix }}(ten, value, status);
-{%- elif kind.startswith("broadcast_") -%}
+  {%- elif kind.startswith("broadcast_") -%}
   {{ fill_type(abbr) }} *d = ten->data.{{ fill_ptr_member(abbr) }} + {{ fill_offset(sig) }};
   fill_dispatch_runs(fill_{{ abbr }}_run_{{ tier.suffix }}, ten, (unsigned char *)d, value, status);
-{%- endif -%}
+  {%- else -%}
+  *status = error(novaDtypeNotSupported,
+                  "No fill operation for this data type.\n");
+  {%- endif -%}
 {%- endmacro -%}
 
 {%- macro emit_scalar_body(kind, abbr, sig) -%}
-{%- if kind == "stub" -%}
-{%- elif kind == "delegate" -%}
+  {%- if kind == "stub" -%}
+  *status = error(novaDtypeNotSupported,
+                  "No fill operation for this data type.\n");
+  {%- elif kind == "delegate" -%}
   fill_contiguous_map_{{ sig.delegate_to }}_scalar(ten, value, status);
-{%- elif kind.startswith("broadcast_") -%}
+  {%- elif kind.startswith("broadcast_") -%}
   const size_t n = ten->size;
   const {{ fill_type(abbr) }} val = *value.{{ fill_ptr_member(abbr) }};
   {{ fill_type(abbr) }} *d = ten->data.{{ fill_ptr_member(abbr) }} + {{ fill_offset(sig) }};
@@ -178,9 +312,11 @@ fill_{{ abbr }}_run_{{ tier.suffix }}(unsigned char *dst, const data_ptr value, 
     d[i] = val;
   }
 #endif
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
-{%- endif -%}
+  *status = ok();
+  {%- else -%}
+  *status = error(novaDtypeNotSupported,
+                  "No fill operation for this data type.\n");
+  {%- endif -%}
 {%- endmacro -%}
 
 {%- macro emit_strided_helpers() -%}
@@ -284,21 +420,19 @@ static inline void fill_strided_run(unsigned char *restrict dst,
   unsigned char *dst = ten->data.data + ten->offset;
   unsigned char pat[8];
   if (item_size > sizeof(pat)) {
-    status->err = novaDtypeNotSupported;
-    status->message = "Fill pattern wider than the staging buffer.\n";
+    *status = error(novaDtypeNotSupported,
+                    "Fill pattern wider than the staging buffer.\n");
     return;
   }
   memcpy(pat, value.data, item_size);
 
   if (ten->size == 0) {
-    status->err = novaSuccess;
-    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    *status = ok();
     return;
   }
   if (cv.ndims == 0) {
     memcpy(dst, pat, item_size);
-    status->err = novaSuccess;
-    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    *status = ok();
     return;
   }
 
@@ -349,8 +483,7 @@ static inline void fill_strided_run(unsigned char *restrict dst,
       fill_strided_run(dst + (begin * stride), pat, ubyte, uniform, count,
                        stride, item_size);
     }
-    status->err = novaSuccess;
-    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    *status = ok();
     return;
   }
 
@@ -405,8 +538,7 @@ static inline void fill_strided_run(unsigned char *restrict dst,
         }
       }
     }
-    status->err = novaSuccess;
-    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    *status = ok();
     return;
   }
 
@@ -443,7 +575,5 @@ static inline void fill_strided_run(unsigned char *restrict dst,
       }
     }
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 {% endmacro -%}
-

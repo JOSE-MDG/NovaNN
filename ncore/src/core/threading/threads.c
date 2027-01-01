@@ -95,8 +95,7 @@ uint32 get_configured_num_logical_threads(novaStatus_t *status) {
   auto value =
       atomic_load_explicit(&atomic_global_thread_counter, memory_order_relaxed);
   if (status != nullptr) {
-    status->err = novaSuccess;
-    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    *status = ok();
   }
   return value;
 }
@@ -125,28 +124,19 @@ uint32 get_configured_num_logical_threads(novaStatus_t *status) {
  */
 novaStatus_t set_num_logical_threads(uint32 threads) {
   if (threads < MIN_THREADS_PER_GROUP) {
-    return (novaStatus_t){
-        .err = novaInvalidNumThreads,
-        .message = nova_get_error_msg(novaInvalidNumThreads, nullptr),
-    };
+    return error(novaInvalidNumThreads, nullptr);
   }
   if (atomic_exchange_explicit(&atomic_global_budget_set_once, true,
                                memory_order_acq_rel)) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message =
-            "Global thread budget is already configured; "
-            "set_num_logical_threads() succeeds only once per execution.",
-    };
+    return error(novaInvalidValue,
+                 "Global thread budget is already configured; "
+                 "set_num_logical_threads() succeeds only once per execution.");
   }
   atomic_store_explicit(&atomic_global_thread_counter, threads,
                         memory_order_relaxed);
   atomic_store_explicit(&atomic_global_thread_counter_initialized, true,
                         memory_order_release);
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 /// @brief Provenance flags mirroring the per-group counters.
@@ -256,10 +246,7 @@ static const get_threads_func_t get_threads_funcs[NUM_PARALLEL_GROUPS] = {
 static inline novaStatus_t
 assign_group_threads(ParallelGroups group, uint32 threads, GroupOrigin origin) {
   if (group >= NUM_PARALLEL_GROUPS) {
-    return (novaStatus_t){
-        .err = novaInvalidParallelGroup,
-        .message = nova_get_error_msg(novaInvalidParallelGroup, nullptr),
-    };
+    return error(novaInvalidParallelGroup, nullptr);
   }
   novaStatus_t st = set_threads_funcs[group](threads);
   if (st.err == novaSuccess) {
@@ -287,17 +274,11 @@ uint32 get_num_threads_from(ParallelGroups group, novaStatus_t *status) {
     return 0;
   }
   if (group >= NUM_PARALLEL_GROUPS) {
-    *status = (novaStatus_t){
-        .err = novaInvalidParallelGroup,
-        .message = nova_get_error_msg(novaInvalidParallelGroup, nullptr),
-    };
+    *status = error(novaInvalidParallelGroup, nullptr);
     return 0;
   }
   const uint32 count = get_threads_funcs[group]();
-  *status = (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  *status = ok();
   return count;
 }
 
@@ -314,17 +295,12 @@ uint32 get_num_threads_from(ParallelGroups group, novaStatus_t *status) {
  */
 novaStatus_t set_num_threads_to(ParallelGroups group, uint32 threads) {
   if (group >= NUM_PARALLEL_GROUPS) {
-    return (novaStatus_t){
-        .err = novaInvalidParallelGroup,
-        .message = nova_get_error_msg(novaInvalidParallelGroup, nullptr),
-    };
+    return error(novaInvalidParallelGroup, nullptr);
   }
   if (current_distribution_kind() == DistributionAuto) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "Thread groups already stratified automatically; manual "
-                   "assignment is rejected to keep a single distribution mode.",
-    };
+    return error(novaInvalidValue,
+                 "Thread groups already stratified automatically; manual "
+                 "assignment is rejected to keep a single distribution mode.");
   }
   return assign_group_threads(group, threads, ThreadsOriginManual);
 }
@@ -477,26 +453,19 @@ StratifiedThreads get_stratified_threads(novaStatus_t *status) {
  */
 novaStatus_t distribute_stratified_threads(const StratifiedThreads *strat) {
   if (strat == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Null stratification pointer.",
-    };
+    return error(novaInvalidPointer, "Null stratification pointer.");
   }
 
   if (!is_valid_stratification_result(strat)) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "Invalid stratification result: zero threads in a group.",
-    };
+    return error(novaInvalidValue,
+                 "Invalid stratification result: zero threads in a group.");
   }
 
   if (current_distribution_kind() == DistributionManual) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "Thread groups already assigned manually; "
-                   "distribute_stratified_threads() is rejected to keep a "
-                   "single distribution mode.",
-    };
+    return error(novaInvalidValue,
+                 "Thread groups already assigned manually; "
+                 "distribute_stratified_threads() is rejected to keep a "
+                 "single distribution mode.");
   }
   atomic_store_explicit(&atomic_global_thread_counter_initialized, true,
                         memory_order_release);
@@ -681,13 +650,7 @@ novaStatus_t print_thread_config(bool verbose) {
   }
 
   if (initialized) {
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
-  return (novaStatus_t){
-      .err = novaThreadNotInitialized,
-      .message = nova_get_error_msg(novaThreadNotInitialized, nullptr),
-  };
+  return error(novaThreadNotInitialized, nullptr);
 }
