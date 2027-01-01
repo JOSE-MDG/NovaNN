@@ -14,8 +14,7 @@
  *
  * The Rust storage registry is thread-safe; the handle structs are
  * caller-owned values and need external synchronization for concurrent
- * mutation. Detailed status messages stay valid until the next storage
- * operation on the same thread.
+ * mutation. Detailed status messages stay valid until the thread exits.
  */
 
 #pragma once

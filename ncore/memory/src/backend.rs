@@ -117,13 +117,6 @@ fn stream_arg(stream: *mut c_void) -> Option<usize> {
     }
 }
 
-fn status_of(result: Result<(), StorageError>) -> NovaStatus {
-    match result {
-        Ok(()) => NovaStatus::success(),
-        Err(error) => NovaStatus::from_error(&error),
-    }
-}
-
 /// Allocates a device or pinned-host buffer on the backend behind `kind`.
 ///
 /// Returns the selected device ordinal. On failure the output descriptor
@@ -439,7 +432,7 @@ pub extern "C" fn deviceReserve(
         unsafe { *device_id = selected };
         Ok(())
     })();
-    status_of(result)
+    NovaStatus::from_result(result)
 }
 
 /// Frees a GPU or pinned-host memory buffer. See `ffi.hpp`.
@@ -457,7 +450,7 @@ pub extern "C" fn deviceRelease(
         let buf = unsafe { &mut *buf };
         release_op(buf, device_id, stream_arg(stream))
     })();
-    status_of(result)
+    NovaStatus::from_result(result)
 }
 
 /// Resizes a GPU or pinned-host memory buffer. See `ffi.hpp`.
@@ -476,7 +469,7 @@ pub extern "C" fn deviceResize(
         let buf = unsafe { &mut *buf };
         resize_op(buf, new_bytes, device_id, stream_arg(stream))
     })();
-    status_of(result)
+    NovaStatus::from_result(result)
 }
 
 /// Copies memory between host and device (or device to device). See `ffi.hpp`.
@@ -507,7 +500,7 @@ pub extern "C" fn deviceTransfer(
             device_id,
         )
     })();
-    status_of(result)
+    NovaStatus::from_result(result)
 }
 
 /// Copies between GPU ordinals after peer setup. See `ffi.hpp`.
@@ -519,7 +512,7 @@ pub extern "C" fn devicePeerTransfer(
     src_id: i32,
     dst_id: i32,
 ) -> NovaStatus {
-    status_of(peer_transfer_op(src, dst, bytes, src_id, dst_id))
+    NovaStatus::from_result(peer_transfer_op(src, dst, bytes, src_id, dst_id))
 }
 
 /// Records completion of one GPU's engine stream. See `device.h`.
@@ -532,13 +525,13 @@ pub extern "C" fn device_event_record(device_id: i32, event: *mut *mut c_void) -
         // SAFETY: event was just validated non-null.
         event_record_op(device_id, unsafe { &mut *event })
     })();
-    status_of(result)
+    NovaStatus::from_result(result)
 }
 
 /// Makes one GPU's engine stream wait for an event. See `device.h`.
 #[unsafe(no_mangle)]
 pub extern "C" fn device_event_wait(device_id: i32, event: *mut c_void) -> NovaStatus {
-    status_of(event_wait_op(device_id, event))
+    NovaStatus::from_result(event_wait_op(device_id, event))
 }
 
 /// Destroys one event and clears its owning slot on success. See `device.h`.
@@ -554,7 +547,7 @@ pub extern "C" fn device_event_destroy(
         // SAFETY: event was just validated non-null.
         event_destroy_op(owner_device_id, unsafe { &mut *event })
     })();
-    status_of(result)
+    NovaStatus::from_result(result)
 }
 
 /// Trims reclaimable backing from one backend device pool. See `ffi.hpp`.
@@ -564,7 +557,7 @@ pub extern "C" fn deviceEmptyCache(
     device_id: i32,
     min_bytes_to_keep: usize,
 ) -> NovaStatus {
-    status_of((|| -> Result<(), StorageError> {
+    NovaStatus::from_result((|| -> Result<(), StorageError> {
         let kind = device_kind_from_raw(kind)?;
         ensure_detected_backend(kind)?;
         empty_cache_op(kind, device_id, min_bytes_to_keep)
@@ -587,7 +580,7 @@ pub extern "C" fn devicePoolStats(
         // SAFETY: out was just validated non-null.
         pool_stats_op(kind, device_id, unsafe { &mut *out })
     })();
-    status_of(result)
+    NovaStatus::from_result(result)
 }
 
 /// Sets the release threshold of one backend device pool. See `ffi.hpp`.
@@ -597,7 +590,7 @@ pub extern "C" fn devicePoolSetReleaseThreshold(
     device_id: i32,
     bytes: u64,
 ) -> NovaStatus {
-    status_of((|| -> Result<(), StorageError> {
+    NovaStatus::from_result((|| -> Result<(), StorageError> {
         let kind = device_kind_from_raw(kind)?;
         ensure_detected_backend(kind)?;
         pool_set_release_threshold_op(kind, device_id, bytes)
@@ -607,7 +600,7 @@ pub extern "C" fn devicePoolSetReleaseThreshold(
 /// Destroys one idle backend device pool. See `ffi.hpp`.
 #[unsafe(no_mangle)]
 pub extern "C" fn devicePoolDestroy(kind: i8, device_id: i32) -> NovaStatus {
-    status_of((|| -> Result<(), StorageError> {
+    NovaStatus::from_result((|| -> Result<(), StorageError> {
         let kind = device_kind_from_raw(kind)?;
         ensure_detected_backend(kind)?;
         pool_destroy_op(kind, device_id)
@@ -635,7 +628,7 @@ pub extern "C" fn deviceEngineStream(device_id: i32, out: *mut *mut c_void) -> N
         unsafe { *out = stream as *mut c_void };
         Ok(())
     })();
-    status_of(result)
+    NovaStatus::from_result(result)
 }
 
 /// Drains the engine stream of `device_id` on the detected backend.
@@ -647,7 +640,7 @@ pub extern "C" fn deviceEngineStreamDrain(device_id: i32) -> NovaStatus {
     let result = (|| -> Result<(), StorageError> {
         engine::EngineStreams::drain(get_device_backend(), device_id)
     })();
-    status_of(result)
+    NovaStatus::from_result(result)
 }
 
 /// Queries the active GPU compute backend. See `admin.hpp`.

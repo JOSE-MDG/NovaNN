@@ -29,10 +29,7 @@ pub unsafe extern "C" fn retain(handle: *mut RustHandle) -> NovaStatus {
     if handle.is_null() {
         return NovaStatus::from_error(&StorageError::NullPointer);
     }
-    match retain_op(unsafe { &*handle }) {
-        Ok(()) => NovaStatus::success(),
-        Err(error) => NovaStatus::from_error(&error),
-    }
+    NovaStatus::from_result(retain_op(unsafe { &*handle }))
 }
 
 /// Decrements the reference count and frees storage if it reaches zero.
