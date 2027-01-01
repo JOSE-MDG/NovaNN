@@ -1,0 +1,267 @@
+{
+  "funcs": {
+    "tiers": {
+      "sse": {
+        "target": "sse4.2",
+        "step": "SSE",
+        "requires": "SSE4.2",
+        "suffix": "sse",
+        "bits": 128
+      },
+      "avx_avx2": {
+        "target": "avx,avx2",
+        "step": "AVX_AVX2",
+        "requires": "AVX/AVX2",
+        "suffix": "avx_avx2",
+        "bits": 256
+      },
+      "avx2": {
+        "target": "avx2",
+        "step": "AVX_AVX2",
+        "requires": "AVX2",
+        "suffix": "avx2",
+        "bits": 256
+      },
+      "avx512_f": {
+        "target": "avx512f",
+        "step": "AVX512F",
+        "requires": "AVX512F",
+        "suffix": "avx512",
+        "bits": 512
+      },
+      "avx512_bw": {
+        "target": "avx512f,avx512bw",
+        "step": "AVX512F",
+        "requires": "AVX512F, AVX512BW",
+        "suffix": "avx512",
+        "bits": 512
+      },
+      "avx512_dq": {
+        "target": "avx512f,avx512dq",
+        "step": "AVX512F",
+        "requires": "AVX512F,  AVX512DQ",
+        "suffix": "avx512",
+        "bits": 512
+      },
+      "avx10_2": {
+        "target": "avx10.2,avx512f,avx512dq,avx512bf16",
+        "step": "AVX512F",
+        "requires": "AVX10.2, AVX512F, AVX512DQ, AVX512BF16",
+        "suffix": "avx10_2",
+        "bits": 512
+      }
+    },
+    "types": {
+      "floats": {
+        "signatures": [
+          {
+            "name": "f64",
+            "dtype": "Float64",
+            "acc": "float64",
+            "load": "v",
+            "store": "v",
+            "scalar_zero": "0.0",
+            "scalar_accumulate": "total += row[i];",
+            "scalar_store": "total",
+            "variants": {
+              "sse": "float",
+              "avx_avx2": "float",
+              "avx512_f": "float"
+            }
+          },
+          {
+            "name": "f32",
+            "dtype": "Float32",
+            "acc": "float32",
+            "load": "v",
+            "store": "v",
+            "scalar_zero": "0.0f",
+            "scalar_accumulate": "total += row[i];",
+            "scalar_store": "total",
+            "variants": {
+              "sse": "float",
+              "avx_avx2": "float",
+              "avx512_f": "float"
+            }
+          },
+          {
+            "name": "fp16",
+            "dtype": "Float16",
+            "acc": "float32",
+            "load": "fp16_to_float(v)",
+            "store": "fp16_from_float(v)",
+            "scalar_zero": "0.0f",
+            "scalar_accumulate": "total += fp16_to_float(row[i]);",
+            "scalar_store": "fp16_from_float(total)",
+            "variants": {
+              "avx512_dq": "fp16"
+            }
+          },
+          {
+            "name": "bf16",
+            "dtype": "BFloat16",
+            "acc": "float32",
+            "load": "bf16_to_float(v)",
+            "store": "bf16_from_float(v)",
+            "scalar_zero": "0.0f",
+            "scalar_accumulate": "total += bf16_to_float(row[i]);",
+            "scalar_store": "bf16_from_float(total)",
+            "variants": {
+              "avx10_2": "bf16"
+            }
+          },
+          {
+            "name": "fp8e4m3",
+            "dtype": "Float8E4M3fn",
+            "acc": "float32",
+            "load": "fp8e4m3fn_to_float(v)",
+            "store": "fp8e4m3fn_from_float(v)",
+            "scalar_zero": "0.0f",
+            "scalar_accumulate": "total += fp8e4m3fn_to_float(row[i]);",
+            "scalar_store": "fp8e4m3fn_from_float(total)",
+            "variants": {
+              "avx512_f": "fp8"
+            }
+          },
+          {
+            "name": "fp8e5m2",
+            "dtype": "Float8E5M2",
+            "acc": "float32",
+            "load": "fp8e5m2_to_float(v)",
+            "store": "fp8e5m2_from_float(v)",
+            "scalar_zero": "0.0f",
+            "scalar_accumulate": "total += fp8e5m2_to_float(row[i]);",
+            "scalar_store": "fp8e5m2_from_float(total)",
+            "variants": {
+              "avx512_f": "fp8"
+            }
+          }
+        ]
+      },
+      "integers": {
+        "signatures": [
+          {
+            "name": "s8",
+            "dtype": "Signed8",
+            "acc": "int64",
+            "load": "v",
+            "store": "(v < -128 ? -128 : (v > 127 ? 127 : v))",
+            "scalar_zero": "0",
+            "scalar_accumulate": "total = (int64)((uint64)total + (uint64)row[i]);",
+            "scalar_store": "total > INT8_MAX ? INT8_MAX : total < INT8_MIN ? INT8_MIN : (int8)total",
+            "variants": {
+              "sse": "byte",
+              "avx2": "byte",
+              "avx512_bw": "byte"
+            }
+          },
+          {
+            "name": "u8",
+            "dtype": "UnSigned8",
+            "acc": "uint64",
+            "load": "v",
+            "store": "(v > 255 ? 255 : v)",
+            "scalar_zero": "0",
+            "scalar_accumulate": "total += (uint64)row[i];",
+            "scalar_store": "total > UINT8_MAX ? UINT8_MAX : (uint8)total",
+            "variants": {
+              "sse": "byte",
+              "avx2": "byte",
+              "avx512_bw": "byte"
+            }
+          },
+          {
+            "name": "s16",
+            "dtype": "Signed16",
+            "acc": "int64",
+            "load": "v",
+            "store": "v",
+            "scalar_zero": "0",
+            "scalar_accumulate": "total = (int64)((uint64)total + (uint64)row[i]);",
+            "scalar_store": "(int16)total",
+            "variants": {
+              "sse": "word",
+              "avx2": "word",
+              "avx512_bw": "word"
+            }
+          },
+          {
+            "name": "u16",
+            "dtype": "UnSigned16",
+            "acc": "uint64",
+            "load": "v",
+            "store": "v",
+            "scalar_zero": "0",
+            "scalar_accumulate": "total += (uint64)row[i];",
+            "scalar_store": "(uint16)total",
+            "variants": {
+              "sse": "word",
+              "avx2": "word",
+              "avx512_bw": "word"
+            }
+          },
+          {
+            "name": "s32",
+            "dtype": "Signed32",
+            "acc": "int64",
+            "load": "v",
+            "store": "v",
+            "scalar_zero": "0",
+            "scalar_accumulate": "total = (int64)((uint64)total + (uint64)row[i]);",
+            "scalar_store": "(int32)total",
+            "variants": {
+              "sse": "dword",
+              "avx2": "dword",
+              "avx512_f": "dword"
+            }
+          },
+          {
+            "name": "u32",
+            "dtype": "UnSigned32",
+            "acc": "uint64",
+            "load": "v",
+            "store": "v",
+            "scalar_zero": "0",
+            "scalar_accumulate": "total += (uint64)row[i];",
+            "scalar_store": "(uint32)total",
+            "variants": {
+              "sse": "dword",
+              "avx2": "dword",
+              "avx512_f": "dword"
+            }
+          },
+          {
+            "name": "s64",
+            "dtype": "Signed64",
+            "acc": "int64",
+            "load": "v",
+            "store": "v",
+            "scalar_zero": "0",
+            "scalar_accumulate": "total = (int64)((uint64)total + (uint64)row[i]);",
+            "scalar_store": "total",
+            "variants": {
+              "sse": "qword",
+              "avx2": "qword",
+              "avx512_f": "qword"
+            }
+          },
+          {
+            "name": "u64",
+            "dtype": "UnSigned64",
+            "acc": "uint64",
+            "load": "v",
+            "store": "v",
+            "scalar_zero": "0",
+            "scalar_accumulate": "total += row[i];",
+            "scalar_store": "total",
+            "variants": {
+              "sse": "qword",
+              "avx2": "qword",
+              "avx512_f": "qword"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
