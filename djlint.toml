@@ -1,0 +1,8 @@
+profile = "jinja"
+extension = "jinja"
+indent = 2
+max_line_length = 80
+preserve_leading_space = true
+preserve_blank_lines = true
+# H025 treats C #include paths inside literal text as orphan HTML tags.
+ignore = "H025"
