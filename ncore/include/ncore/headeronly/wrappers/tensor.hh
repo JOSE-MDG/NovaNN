@@ -799,8 +799,7 @@ inline TensorCXX TensorCXX::to(Device_ device, bool non_blocking,
     st = transf_tensor_from_host(&c_tensor, &out.c_tensor, non_blocking);
     return out;
   } else {
-    st.err = novaInvalidTransfDirection;
-    st.message = nova_get_error_msg(st.err, nullptr);
+    st = error(novaInvalidTransfDirection, nullptr);
   }
 
   return ten;
@@ -823,8 +822,7 @@ inline TensorCXX TensorCXX::to(DType_ dtype, novaStatus_t &st) const noexcept {
 inline TensorCXX TensorCXX::cuda(novaStatus_t &st) noexcept {
   const auto device = getDevice();
   if (device != kDeviceCPU) {
-    st.err = novaInvalidTransfDirection;
-    st.message = nova_get_error_msg(st.err, nullptr);
+    st = error(novaInvalidTransfDirection, nullptr);
     return {};
   }
   TensorCXX out(shape, getDType(), kDeviceGPU, c_tensor.requires_grad_, false,

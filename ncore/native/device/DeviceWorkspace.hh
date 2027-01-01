@@ -49,10 +49,7 @@ public:
       }
     }
     if (bytes == 0U) {
-      return {
-          .err = novaSuccess,
-          .message = nova_get_error_msg(novaSuccess, nullptr),
-      };
+      return ok();
     }
     deviceBuffer_t buffer{};
     int32_t actualId = -1;
@@ -65,10 +62,7 @@ public:
     deviceId_ = actualId;
     stream_ = stream;
     owns_ = true;
-    return {
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
 
   /**
@@ -78,10 +72,7 @@ public:
    */
   novaStatus_t release() {
     if (!owns_) {
-      return {
-          .err = novaSuccess,
-          .message = nova_get_error_msg(novaSuccess, nullptr),
-      };
+      return ok();
     }
     const novaStatus_t status = deviceRelease(&buffer_, deviceId_, stream_);
     if (status.err != novaSuccess) {
@@ -91,10 +82,7 @@ public:
     deviceId_ = -1;
     stream_ = nullptr;
     owns_ = false;
-    return {
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
 
   /// @brief Device pointer of the workspace, or @c nullptr when empty.

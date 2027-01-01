@@ -28,8 +28,8 @@
 
 novaStatus_t probeCudaDevice(int32_t *count) {
   if (count == nullptr) {
-    return {.err = novaInvalidPointer,
-            .message = "CUDA device probe needs a count output\n"};
+    return error(novaInvalidPointer,
+                 "CUDA device probe needs a count output\n");
   }
   *count = 0;
 
@@ -40,8 +40,7 @@ novaStatus_t probeCudaDevice(int32_t *count) {
   }
 
   *count = rawCount > 0 ? rawCount : 0;
-  return {.err = novaSuccess,
-          .message = nova_get_error_msg(novaSuccess, nullptr)};
+  return ok();
 }
 
 /**
@@ -52,8 +51,7 @@ novaStatus_t probeCudaDevice(int32_t *count) {
  */
 novaStatus_t getCudaDeviceId(int32_t *device_id) {
   if (device_id == nullptr) {
-    return {.err = novaInvalidPointer,
-            .message = "CUDA device id output is null\n"};
+    return error(novaInvalidPointer, "CUDA device id output is null\n");
   }
   int raw = 0;
   const cudaError_t err = cudaGetDevice(&raw);
@@ -62,8 +60,7 @@ novaStatus_t getCudaDeviceId(int32_t *device_id) {
     return mapError2Status(err);
   }
   *device_id = raw;
-  return {.err = novaSuccess,
-          .message = nova_get_error_msg(novaSuccess, nullptr)};
+  return ok();
 }
 
 novaStatus_t setCudaDeviceId(int32_t device_id) {
@@ -71,8 +68,7 @@ novaStatus_t setCudaDeviceId(int32_t device_id) {
   if (err != cudaSuccess) {
     return mapError2Status(err);
   }
-  return {.err = novaSuccess,
-          .message = nova_get_error_msg(novaSuccess, nullptr)};
+  return ok();
 }
 
 #else // !__has_include(<cuda_runtime_api.h>)
@@ -82,14 +78,12 @@ novaStatus_t getCudaDeviceId(int32_t *device_id) {
   if (device_id != nullptr) {
     *device_id = -1;
   }
-  return {.err = novaBackendNotCompiled,
-          .message = nova_get_error_msg(novaBackendNotCompiled, nullptr)};
+  return error(novaBackendNotCompiled, nullptr);
 }
 
 /// @brief Stub: CUDA runtime headers not available.
 novaStatus_t setCudaDeviceId(int32_t) {
-  return {.err = novaBackendNotCompiled,
-          .message = nova_get_error_msg(novaBackendNotCompiled, nullptr)};
+  return error(novaBackendNotCompiled, nullptr);
 }
 
 /// @brief Stub: CUDA runtime headers not available.
@@ -97,8 +91,7 @@ novaStatus_t probeCudaDevice(int32_t *count) {
   if (count != nullptr) {
     *count = 0;
   }
-  return {.err = novaBackendNotCompiled,
-          .message = nova_get_error_msg(novaBackendNotCompiled, nullptr)};
+  return error(novaBackendNotCompiled, nullptr);
 }
 
 #endif

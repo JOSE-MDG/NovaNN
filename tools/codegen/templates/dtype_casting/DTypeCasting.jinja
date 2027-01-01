@@ -1,5 +1,6 @@
 {%- from "utils/DTypes.jinja" import c_type, ptr_member -%}
-{%- from "utils/dtype_casting/FileHeaderDocBlock.jinja" import file_header_info -%}
+{%- from "utils/dtype_casting/FileHeaderDocBlock.jinja"
+    import file_header_info -%}
 /**
  * @file DTypeCasting.c
  *
@@ -42,7 +43,6 @@
 #include <ncore/tensor.h>
 #include <ncore/threading/parallel.h>
 #include <ncore/threading/threads.h>
-
 
 /**
  * @def DEFINE_CAST_TAIL(name, isa, src_type, dst_type, src_ptr, dst_ptr, ...)
@@ -419,17 +419,27 @@ static inline double f64_identity(double val) { return val; }
                has no entry in this macro.
 -#}
 {%- macro cast_expr(abbr) -%}
-  {%- if abbr == "f32" %}(float)
-    {%- elif abbr == "f64" %}(double)
-    {%- elif abbr == "s8" %}(int8)
-    {%- elif abbr == "s16" %}(int16)
-    {%- elif abbr == "s32" %}(int32)
-    {%- elif abbr == "s64" %}(int64)
-    {%- elif abbr == "u8" %}(uint8)
-    {%- elif abbr == "u16" %}(uint16)
-    {%- elif abbr == "u32" %}(uint32)
-    {%- elif abbr == "u64" %}(uint64)
-  {%- else %}
+  {%- if abbr == "f32" -%}
+    (float)
+  {%- elif abbr == "f64" -%}
+    (double)
+  {%- elif abbr == "s8" -%}
+    (int8)
+  {%- elif abbr == "s16" -%}
+    (int16)
+  {%- elif abbr == "s32" -%}
+    (int32)
+  {%- elif abbr == "s64" -%}
+    (int64)
+  {%- elif abbr == "u8" -%}
+    (uint8)
+  {%- elif abbr == "u16" -%}
+    (uint16)
+  {%- elif abbr == "u32" -%}
+    (uint32)
+  {%- elif abbr == "u64" -%}
+    (uint64)
+  {%- else -%}
   {%- endif -%}
 {%- endmacro -%}
 
@@ -443,7 +453,12 @@ static inline double f64_identity(double val) { return val; }
                unsigned), "false" otherwise.
 -#}
 {%- macro is_integer_dst(abbr) -%}
-  {%- if abbr in ("s8", "s16", "s32", "s64", "u8", "u16", "u32", "u64") %}true{%- else %}false{%- endif -%}
+  {%- if abbr in ("s8", "s16", "s32", "s64",
+      "u8", "u16", "u32", "u64") -%}
+    true
+  {%- else -%}
+    false
+  {%- endif -%}
 {%- endmacro -%}
 
 {#-
@@ -453,7 +468,11 @@ static inline double f64_identity(double val) { return val; }
                and gen_clamp_unsigned() in gen_clamp().
 -#}
 {%- macro is_signed_dst(abbr) -%}
-  {%- if abbr in ("s8", "s16", "s32", "s64") %}true{%- else %}false{%- endif -%}
+  {%- if abbr in ("s8", "s16", "s32", "s64") -%}
+    true
+  {%- else -%}
+    false
+  {%- endif -%}
 {%- endmacro -%}
 
 {#-
@@ -462,7 +481,11 @@ static inline double f64_identity(double val) { return val; }
                (u8/u16/u32/u64), "false" otherwise.
 -#}
 {%- macro is_unsigned_dst(abbr) -%}
-  {%- if abbr in ("u8", "u16", "u32", "u64") %}true{%- else %}false{%- endif -%}
+  {%- if abbr in ("u8", "u16", "u32", "u64") -%}
+    true
+  {%- else -%}
+    false
+  {%- endif -%}
 {%- endmacro -%}
 
 {#-
@@ -475,7 +498,12 @@ static inline double f64_identity(double val) { return val; }
                being routed through a `float` intermediate.
 -#}
 {%- macro is_float_src(abbr) -%}
-  {%- if abbr in ("f32", "fp16", "bf16", "fp8e4m3", "fp8e5m2", "fp4e2m1") %}true{%- else %}false{%- endif -%}
+  {%- if abbr in ("f32", "fp16", "bf16",
+      "fp8e4m3", "fp8e5m2", "fp4e2m1") -%}
+    true
+  {%- else -%}
+    false
+  {%- endif -%}
 {%- endmacro -%}
 
 {#-
@@ -487,7 +515,11 @@ static inline double f64_identity(double val) { return val; }
   counterpart to is_float_src() for dst/src classification.
 -#}
 {%- macro is_double_src(abbr) -%}
-  {%- if abbr == "f64" %}true{%- else %}false{%- endif -%}
+  {%- if abbr == "f64" -%}
+    true
+  {%- else -%}
+    false
+  {%- endif -%}
 {%- endmacro -%}
 
 {#-
@@ -536,7 +568,10 @@ static inline double f64_identity(double val) { return val; }
   @return          "f" if the source converts through `float`, "" otherwise.
 -#}
 {%- macro sat_suffix(src_abbr) -%}
-  {%- if is_float_src(src_abbr) == "true" %}f{%- else %}{%- endif -%}
+  {%- if is_float_src(src_abbr) == "true" -%}
+    f
+  {%- else -%}
+  {%- endif -%}
 {%- endmacro -%}
 
 {#-
@@ -573,11 +608,11 @@ static inline double f64_identity(double val) { return val; }
                     `isnan(v) ? 0 : (v <= 0 ? 0 : (v > 255.0f ? 255.0f : v))`
 -#}
 {%- macro gen_clamp_unsigned(val, dst_abbr, src_abbr, nan_r) -%}
-  {%- if src_abbr == 'fp4e2m1' %}
-  {{ val }} <= 0 ? 0 : ({{ val }} > {{ bounds_var(dst_abbr, "max", src_abbr) }}{{ sat_suffix(src_abbr) }} ? {{ bounds_var(dst_abbr, "max", src_abbr) }}{{ sat_suffix(src_abbr) }} : {{ val }})
-  {%- else %}
-  isnan({{ val }}) ? {{ nan_r }} : ({{ val }} <= 0 ? 0 : ({{ val }} > {{ bounds_var(dst_abbr, "max", src_abbr) }}{{ sat_suffix(src_abbr) }} ? {{ bounds_var(dst_abbr, "max", src_abbr) }}{{ sat_suffix(src_abbr) }} : {{ val }}))
-  {%- endif %}
+  {%- if src_abbr == "fp4e2m1" -%}
+    {{ val }} <= 0 ? 0 : ({{ val }} > {{ bounds_var(dst_abbr, "max", src_abbr) }}{{ sat_suffix(src_abbr) }} ? {{ bounds_var(dst_abbr, "max", src_abbr) }}{{ sat_suffix(src_abbr) }} : {{ val }})
+  {%- else -%}
+    isnan({{ val }}) ? {{ nan_r }} : ({{ val }} <= 0 ? 0 : ({{ val }} > {{ bounds_var(dst_abbr, "max", src_abbr) }}{{ sat_suffix(src_abbr) }} ? {{ bounds_var(dst_abbr, "max", src_abbr) }}{{ sat_suffix(src_abbr) }} : {{ val }}))
+  {%- endif -%}
 {%- endmacro -%}
 
 {#-
@@ -594,8 +629,10 @@ static inline double f64_identity(double val) { return val; }
                     or gen_clamp_unsigned() depending on dst_abbr's signedness.
 -#}
 {%- macro gen_clamp(val, dst_abbr, src_abbr, nan_r) -%}
-  {%- if is_signed_dst(dst_abbr) == "true" %}{{ gen_clamp_signed(val, dst_abbr, src_abbr, nan_r) }}
-  {%- else %}{{ gen_clamp_unsigned(val, dst_abbr, src_abbr, nan_r) }}
+  {%- if is_signed_dst(dst_abbr) == "true" -%}
+    {{ gen_clamp_signed(val, dst_abbr, src_abbr, nan_r) }}
+  {%- else -%}
+    {{ gen_clamp_unsigned(val, dst_abbr, src_abbr, nan_r) }}
   {%- endif -%}
 {%- endmacro -%}
 
@@ -616,15 +653,15 @@ static inline double f64_identity(double val) { return val; }
 {%- macro gen_integer_clamp(val, dst_abbr, src_abbr) -%}
   {%- if is_signed_dst(dst_abbr) == "true" -%}
     {%- if is_signed_dst(src_abbr) == "true" -%}
-  ({{ val }} < -128 ? -128 : ({{ val }} > 127 ? 127 : {{ val }}))
+      ({{ val }} < -128 ? -128 : ({{ val }} > 127 ? 127 : {{ val }}))
     {%- else -%}
-  ({{ val }} > 127 ? 127 : {{ val }})
+      ({{ val }} > 127 ? 127 : {{ val }})
     {%- endif -%}
   {%- else -%}
     {%- if is_signed_dst(src_abbr) == "true" -%}
-  ({{ val }} <= 0 ? 0 : ({{ val }} > 255 ? 255 : {{ val }}))
+      ({{ val }} <= 0 ? 0 : ({{ val }} > 255 ? 255 : {{ val }}))
     {%- else -%}
-  ({{ val }} > 255 ? 255 : {{ val }})
+      ({{ val }} > 255 ? 255 : {{ val }})
     {%- endif -%}
   {%- endif -%}
 {%- endmacro -%}
@@ -639,8 +676,8 @@ static inline double f64_identity(double val) { return val; }
   Work is measured on src (unpacked logical size with packing-aware grain),
   matching per-iteration cost to first order in both packing directions.
 -#}
-{%- macro emit_omp_prologue() %}
-{%- if rules.funcs.parallel.enabled %}
+{%- macro emit_omp_prologue() -%}
+  {%- if rules.funcs.parallel.enabled %}
 #ifdef NOVA_OPENMP
   const uint32 threads = get_num_threads_from({{ rules.funcs.parallel.group }}, status);
   if (status->err != novaSuccess) {
@@ -651,15 +688,14 @@ static inline double f64_identity(double val) { return val; }
 #pragma omp parallel for num_threads(decision.num_threads)                     \
     schedule(static) if (decision.go)
 #endif
-{%- endif %}
+  {%- endif %}
 {%- endmacro -%}
 
 {#-
   Writes novaSuccess into the caller's status at normal function exit.
 -#}
 {%- macro emit_status_epilogue() %}
-  *status = (novaStatus_t){.err = novaSuccess,
-                           .message = nova_get_error_msg(novaSuccess, nullptr)};
+  *status = ok();
 {%- endmacro -%}
 
 {#-
@@ -685,128 +721,129 @@ static inline double f64_identity(double val) { return val; }
   value the body needs must be threaded through explicitly rather than
   read off the enclosing {% for %} scope.
 -#}
-{%- macro emit_kernel_body(from_float_source, sig, src_abbr, dst_abbr, src_ptr, dst_ptr, from_float, to_float, special_case, is_packed) %}
+{%- macro emit_kernel_body(from_float_source, sig, src_abbr, dst_abbr,
+    src_ptr, dst_ptr, from_float, to_float, special_case, is_packed) %}
   const {{ c_type(src_abbr) }} *s = src->data.{{ src_ptr }};
   {{ c_type(dst_abbr) }} *d = dst->data.{{ dst_ptr }};
 {{ emit_omp_prologue() }}
-{%- set do_saturate = sig.saturate | default(false) and is_integer_dst(dst_abbr) %}
-{%- set nan_check_only = sig.nan_check_only | default(false) %}
-{%- set nan_r = 0 %}
-{%- set do_su8_clamp = sig.su8_downcast_clamp | default(false) %}
-{%- if do_saturate or nan_check_only%}
-  {#- Saturating floating -> integer #}
-{%- if is_packed %}
+  {%- set do_saturate = sig.saturate | default(false) and is_integer_dst(dst_abbr) %}
+  {%- set nan_check_only = sig.nan_check_only | default(false) %}
+  {%- set nan_r = 0 %}
+  {%- set do_su8_clamp = sig.su8_downcast_clamp | default(false) %}
+  {%- if do_saturate or nan_check_only %}
+    {#- Saturating floating -> integer #}
+    {%- if is_packed %}
   for (size_t i = 0; i < src->size; ++i) {
     float lo, hi;
     {{ sig.to_float_signature }}(s[i], &lo, &hi);
-    lo = {{ gen_clamp('lo', dst_abbr, src_abbr, nan_r) }};
-    hi = {{ gen_clamp('hi', dst_abbr, src_abbr, nan_r) }};
+    lo = {{ gen_clamp("lo", dst_abbr, src_abbr, nan_r) }};
+    hi = {{ gen_clamp("hi", dst_abbr, src_abbr, nan_r) }};
     d[(i * 2)] = {{ cast_expr(dst_abbr) }}lo;
     d[(i * 2) + 1] = {{ cast_expr(dst_abbr) }}hi;
   }
-{%- elif to_float %}
+    {%- elif to_float %}
   for (size_t i = 0; i < src->size; ++i) {
     float v = {{ sig.to_float_signature }}(s[i]);
-    v = {{ gen_clamp('v', dst_abbr, src_abbr, nan_r) }};
+    v = {{ gen_clamp("v", dst_abbr, src_abbr, nan_r) }};
     d[i] = {{ cast_expr(dst_abbr) }}v;
   }
-{%- else %}
-  {#- f32/f64 direct to integer #}
+    {%- else %}
+      {#- f32/f64 direct to integer #}
   for (size_t i = 0; i < src->size; ++i) {
-    {{ 'float' if is_float_src(src_abbr) == "true" else 'double' }} v = s[i];
-    v = {{ gen_clamp('v', dst_abbr, src_abbr, nan_r) }};
+    {{ "float" if is_float_src(src_abbr) == "true" else "double" }} v = s[i];
+    v = {{ gen_clamp("v", dst_abbr, src_abbr, nan_r) }};
     d[i] = {{ cast_expr(dst_abbr) }}v;
   }
-{%- endif %}
-{%- else %}
-  {#- Original code without saturation #}
-{%- if is_packed %}
+    {%- endif %}
+  {%- else %}
+    {#- Original code without saturation #}
+    {%- if is_packed %}
   for (size_t i = 0; i < src->size; ++i) {
     float lo, hi;
     {{ sig.to_float_signature }}(s[i], &lo, &hi);
-{%- if special_case %}
+      {%- if special_case %}
     d[i] = {{ sig.from_float_signature }}((float)s[(2 * i)], (float)s[(2 * i) + 1]);
-{%- elif from_float %}
+      {%- elif from_float %}
     d[(i * 2)] = {{ sig.from_float_signature }}(lo);
     d[(i * 2) + 1] = {{ sig.from_float_signature }}(hi);
-{%- else %}
-{%- if cast_expr(dst_abbr) != '(float)' %}
+      {%- else %}
+        {%- if cast_expr(dst_abbr) != "(float)" %}
     d[(i * 2)] = {{ cast_expr(dst_abbr) }}lo;
     d[(i * 2) + 1] = {{ cast_expr(dst_abbr) }}hi;
-{%- else %}
+        {%- else %}
     d[(i * 2)] = lo;
     d[(i * 2) + 1] = hi;
-{%- endif %}
-{%- endif %}
+        {%- endif %}
+      {%- endif %}
   }
-{%- elif from_float and to_float %}
-{%- if special_case %}
+    {%- elif from_float and to_float %}
+      {%- if special_case %}
   for (size_t i = 0; i < dst->size; ++i) {
     d[i] = {{ sig.from_float_signature }}({{ sig.to_float_signature }}(s[(2 * i)]), {{ sig.to_float_signature }}(s[(2 * i) + 1]));
   }
-{%- else %}
+      {%- else %}
   for (size_t i = 0; i < src->size; ++i) {
     d[i] = {{ sig.from_float_signature }}({{ sig.to_float_signature }}(s[i]));
   }
-{%- endif %}
-{%- elif to_float %}
+      {%- endif %}
+    {%- elif to_float %}
   for (size_t i = 0; i < src->size; ++i) {
-{%- if cast_expr(dst_abbr) != '(float)' %}
+      {%- if cast_expr(dst_abbr) != "(float)" %}
     d[i] = {{ cast_expr(dst_abbr) }}{{ sig.to_float_signature }}(s[i]);
-{%- else %}
+      {%- else %}
     d[i] = {{ sig.to_float_signature }}(s[i]);
-{%- endif %}
+      {%- endif %}
   }
-{%- elif from_float %}
-{%- if special_case %}
+    {%- elif from_float %}
+      {%- if special_case %}
   for (size_t i = 0; i < dst->size; ++i) {
-    {%- if from_float_source %}
+        {%- if from_float_source %}
     d[i] = {{ sig.from_float_signature }}(s[(2 * i)], s[(2 * i) + 1]);
-    {%- else %}
+        {%- else %}
     d[i] = {{ sig.from_float_signature }}((float)s[(2 * i)], (float)s[(2 * i) + 1]);
-    {%- endif %}
+        {%- endif %}
   }
-{%- else %}
+      {%- else %}
   for (size_t i = 0; i < src->size; ++i) {
-    {%- if from_float_source %}
+        {%- if from_float_source %}
     d[i] = {{ sig.from_float_signature }}(s[i]);
-    {%- else %}
+        {%- else %}
     d[i] = {{ sig.from_float_signature }}((float)s[i]);
-    {%- endif %}
+        {%- endif %}
   }
-{%- endif %}
-{%- else %}
-  {%- if do_su8_clamp %}
-    {#- su8 downcast: integer clamp instead of wrap #}
+      {%- endif %}
+    {%- else %}
+      {%- if do_su8_clamp %}
+        {#- su8 downcast: integer clamp instead of wrap #}
   for (size_t i = 0; i < src->size; ++i) {
     {{ c_type(src_abbr) }} val = s[i];
-    d[i] = {{ cast_expr(dst_abbr) }}{{ gen_integer_clamp('val', dst_abbr, src_abbr) }};
+    d[i] = {{ cast_expr(dst_abbr) }}{{ gen_integer_clamp("val", dst_abbr, src_abbr) }};
   }
-  {%- else %}
+      {%- else %}
   for (size_t i = 0; i < src->size; ++i) {
     d[i] = {{ cast_expr(dst_abbr) }}s[i];
   }
+      {%- endif %}
+    {%- endif %}
   {%- endif %}
-{%- endif %}
-{%- endif %}
 {{ emit_status_epilogue() }}
 {%- endmacro %}
 
 {%- for category in rules.funcs.types.values() %}
-{%- for sig in category.signatures %}
-{%- set name = sig.name %}
-{%- set parts = name[1:] | replace("_scalar", "") | split("_to_") %}
-{%- set src_abbr = parts[0] %}
-{%- set dst_abbr = parts[1] %}
-{%- set src_c = c_type(src_abbr) %}
-{%- set dst_c = c_type(dst_abbr) %}
-{%- set src_ptr = ptr_member(src_abbr) %}
-{%- set dst_ptr = ptr_member(dst_abbr) %}
-{%- set from_float = sig.from_float_signature is defined %}
-{%- set to_float = sig.to_float_signature is defined %}
-{%- set is_float_source = sig.from_float_source is defined %}
-{%- set special_case = sig.special_case is defined%}
-{%- set is_packed = sig.is_packed | default(false) %}
+  {%- for sig in category.signatures %}
+    {%- set name = sig.name %}
+    {%- set parts = name[1:] | replace("_scalar", "") | split("_to_") %}
+    {%- set src_abbr = parts[0] %}
+    {%- set dst_abbr = parts[1] %}
+    {%- set src_c = c_type(src_abbr) %}
+    {%- set dst_c = c_type(dst_abbr) %}
+    {%- set src_ptr = ptr_member(src_abbr) %}
+    {%- set dst_ptr = ptr_member(dst_abbr) %}
+    {%- set from_float = sig.from_float_signature is defined %}
+    {%- set to_float = sig.to_float_signature is defined %}
+    {%- set is_float_source = sig.from_float_source is defined %}
+    {%- set special_case = sig.special_case is defined %}
+    {%- set is_packed = sig.is_packed | default(false) %}
 
 /**
  * @brief Convert every element from {{ src_c }} to {{ dst_c }}
@@ -818,9 +855,11 @@ static inline double f64_identity(double val) { return val; }
  * @pre @p status must not be @c nullptr.
  */
 {{ rules.funcs.return }} {{ name }}({{ rules.funcs.arguments }}) {
-{{- emit_kernel_body(is_float_source, sig, src_abbr, dst_abbr, src_ptr, dst_ptr, from_float, to_float, special_case, is_packed) }}
+{{- emit_kernel_body(
+    is_float_source, sig, src_abbr, dst_abbr, src_ptr, dst_ptr,
+    from_float, to_float, special_case, is_packed) }}
 }
-{%- endfor %}
+  {%- endfor %}
 {%- endfor %}
 
 /* =========================================================================

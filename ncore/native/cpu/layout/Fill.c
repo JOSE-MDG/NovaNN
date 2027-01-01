@@ -223,9 +223,8 @@ typedef struct {
     const FillVariant *variant = fill_pick_##layout##_variant(ten->dtype.tag); \
                                                                                \
     if (variant == nullptr) {                                                  \
-      return (novaStatus_t){.err = novaDtypeNotSupported,                      \
-                            .message =                                         \
-                                "No fill operation for this data type.\n"};    \
+      return error(novaDtypeNotSupported,                                      \
+                   "No fill operation for this data type.\n");                 \
     }                                                                          \
                                                                                \
     if (dense) {                                                               \
@@ -238,9 +237,7 @@ typedef struct {
         memset(ten->data.data + ten->offset, byte,                             \
                ten->size * ten->item_size);                                    \
         version_handle_bump(&ten->version);                                    \
-        return (novaStatus_t){.err = novaSuccess,                              \
-                              .message =                                       \
-                                  nova_get_error_msg(novaSuccess, nullptr)};   \
+        return ok();                                                           \
       }                                                                        \
     }                                                                          \
                                                                                \
@@ -296,14 +293,12 @@ static inline void fill_dispatch_runs(FillRunFn run, Tensor *ten,
       const size_t elements = begin + chunk < count ? chunk : count - begin;
       run(dst + (begin * ten->item_size), value, elements);
     }
-    status->err = novaSuccess;
-    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    *status = ok();
     return;
   }
 #endif
   run(dst, value, count);
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 }
 
 /* =========================================================================
@@ -1971,8 +1966,7 @@ static inline void fill_contiguous_map_f64_scalar(Tensor *ten,
     d[i] = val;
   }
 #endif
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 }
 
 /**
@@ -2007,8 +2001,7 @@ static inline void fill_contiguous_map_f32_scalar(Tensor *ten,
     d[i] = val;
   }
 #endif
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 }
 
 /**
@@ -2043,8 +2036,7 @@ static inline void fill_contiguous_map_fp16_scalar(Tensor *ten,
     d[i] = val;
   }
 #endif
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 }
 
 /**
@@ -2079,8 +2071,7 @@ static inline void fill_contiguous_map_bf16_scalar(Tensor *ten,
     d[i] = val;
   }
 #endif
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 }
 
 /**
@@ -2115,8 +2106,7 @@ static inline void fill_contiguous_map_fp8e4m3_scalar(Tensor *ten,
     d[i] = val;
   }
 #endif
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 }
 
 /**
@@ -2151,8 +2141,7 @@ static inline void fill_contiguous_map_fp8e5m2_scalar(Tensor *ten,
     d[i] = val;
   }
 #endif
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 }
 
 /**
@@ -2187,8 +2176,7 @@ static inline void fill_contiguous_map_fp8e8m0_scalar(Tensor *ten,
     d[i] = val;
   }
 #endif
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 }
 
 /**
@@ -2223,8 +2211,7 @@ static inline void fill_contiguous_map_fp4e2m1_scalar(Tensor *ten,
     d[i] = val;
   }
 #endif
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 }
 
 /**
@@ -2259,8 +2246,7 @@ static inline void fill_contiguous_map_s8_scalar(Tensor *ten,
     d[i] = val;
   }
 #endif
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 }
 
 /**
@@ -2310,8 +2296,7 @@ static inline void fill_contiguous_map_s16_scalar(Tensor *ten,
     d[i] = val;
   }
 #endif
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 }
 
 /**
@@ -2361,8 +2346,7 @@ static inline void fill_contiguous_map_s32_scalar(Tensor *ten,
     d[i] = val;
   }
 #endif
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 }
 
 /**
@@ -2412,8 +2396,7 @@ static inline void fill_contiguous_map_s64_scalar(Tensor *ten,
     d[i] = val;
   }
 #endif
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 }
 
 /**
@@ -2543,21 +2526,19 @@ static inline void fill_strided_map_raw(Tensor *ten, const data_ptr value,
   unsigned char *dst = ten->data.data + ten->offset;
   unsigned char pat[8];
   if (item_size > sizeof(pat)) {
-    status->err = novaDtypeNotSupported;
-    status->message = "Fill pattern wider than the staging buffer.\n";
+    *status = error(novaDtypeNotSupported,
+                    "Fill pattern wider than the staging buffer.\n");
     return;
   }
   memcpy(pat, value.data, item_size);
 
   if (ten->size == 0) {
-    status->err = novaSuccess;
-    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    *status = ok();
     return;
   }
   if (cv.ndims == 0) {
     memcpy(dst, pat, item_size);
-    status->err = novaSuccess;
-    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    *status = ok();
     return;
   }
 
@@ -2607,8 +2588,7 @@ static inline void fill_strided_map_raw(Tensor *ten, const data_ptr value,
       fill_strided_run(dst + (begin * stride), pat, ubyte, uniform, count,
                        stride, item_size);
     }
-    status->err = novaSuccess;
-    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    *status = ok();
     return;
   }
 
@@ -2662,8 +2642,7 @@ static inline void fill_strided_map_raw(Tensor *ten, const data_ptr value,
         }
       }
     }
-    status->err = novaSuccess;
-    status->message = nova_get_error_msg(novaSuccess, nullptr);
+    *status = ok();
     return;
   }
 
@@ -2700,8 +2679,7 @@ static inline void fill_strided_map_raw(Tensor *ten, const data_ptr value,
       }
     }
   }
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
 }
 
 /**

@@ -67,7 +67,7 @@ novaStatus_t launchCuDNNSumKernel(const TraversalSumOpParams *params) {
   const Tensor *input = params->input;
   Tensor *output = params->output;
   if (output->size == 0U) {
-    return ncore::cudnn::okStatus();
+    return ok();
   }
   bool reduced[NOVA_MAX_DIMS] = {};
   reduce_reduced_dims(params->axes, params->naxes, input->ndims, reduced);
@@ -86,7 +86,7 @@ novaStatus_t launchCuDNNSumKernel(const TraversalSumOpParams *params) {
   if (!reduce_canonical_form(&acquired.view, output, reduced, params->keepdim,
                              &form)) {
     reduce_cast_release(&acquired);
-    return ncore::cudnn::stepDownStatus();
+    return error(novaStepDown, nullptr);
   }
   if (form.reduce_size == 1U) {
     status = reduce_copy_canonical(&acquired.view, output, &form);
@@ -102,7 +102,7 @@ novaStatus_t launchCuDNNSumKernel(const TraversalSumOpParams *params) {
       output->data.data + output->offset, output->device.id);
   reduce_cast_release(&acquired);
   if (status.err == novaOutOfMemory) {
-    return ncore::cudnn::stepDownStatus();
+    return error(novaStepDown, nullptr);
   }
   return status;
 }

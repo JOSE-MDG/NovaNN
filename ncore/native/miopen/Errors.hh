@@ -11,14 +11,6 @@
 
 namespace ncore::miopen {
 
-/// @brief Build the success status.
-inline novaStatus_t okStatus() noexcept {
-  return {
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
-}
-
 /// @brief Translate an MIOpen status into a Nova status.
 inline novaStatus_t mapStatus(miopenStatus_t status) noexcept {
   novaError_t mapped = novaInternalError;
@@ -51,18 +43,7 @@ inline novaStatus_t mapStatus(miopenStatus_t status) noexcept {
     mapped = novaDriverVersionMismatch;
     break;
   }
-  return {
-      .err = mapped,
-      .message = nova_get_error_msg(mapped, nullptr),
-  };
-}
-
-/// @brief Build a step-down status for capability refusals.
-inline novaStatus_t stepDownStatus() noexcept {
-  return {
-      .err = novaStepDown,
-      .message = nova_get_error_msg(novaStepDown, nullptr),
-  };
+  return error(mapped, nullptr);
 }
 
 /// @brief Map a MIOpen status from plan execution or creation.
@@ -78,7 +59,7 @@ inline novaStatus_t mapCapabilityStatus(miopenStatus_t status) noexcept {
   case miopenStatusBadParm:
   case miopenStatusNotImplemented:
   case miopenStatusUnsupportedOp:
-    return stepDownStatus();
+    return error(novaStepDown, nullptr);
   default:
     return mapStatus(status);
   }

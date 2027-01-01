@@ -105,9 +105,9 @@ const std::unordered_map<DeviceKind, kernel_t> KERNEL_DISPATCHER = {
  */
 extern "C" novaStatus_t launchContiguousKernel(const Tensor *src, Tensor *dst) {
   if (!device_equal(src->device, dst->device)) {
-    return {.err = novaInvalidDevice,
-            .message = "contiguous source and destination must use the same "
-                       "device ordinal\n"};
+    return error(novaInvalidDevice,
+                 "contiguous source and destination must use the same "
+                 "device ordinal\n");
   }
   return ncore::dispatch::launch(dst->device.id, KERNEL_DISPATCHER, src, dst);
 }

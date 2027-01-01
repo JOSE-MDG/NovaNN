@@ -104,10 +104,7 @@ static novaStatus_t dnnl_reduce_cache_create(void *context, void **value_out) {
   const dnnl_data_type_t src_type = dnnl_map_dtype(key->src_dtype);
   const dnnl_data_type_t dst_type = dnnl_map_dtype(key->dst_dtype);
   if (src_type == dnnl_data_type_undef || dst_type == dnnl_data_type_undef) {
-    return (novaStatus_t){
-        .err = novaStepDown,
-        .message = "oneDNN cannot serve this reduction dtype.\n",
-    };
+    return error(novaStepDown, "oneDNN cannot serve this reduction dtype.\n");
   }
   const void *engine_handle = nullptr;
   novaStatus_t status = dnnl_cache_engine_get(&engine_handle);
@@ -198,10 +195,7 @@ static novaStatus_t dnnl_reduce_cache_create(void *context, void **value_out) {
     }
     dnnl_memory_desc_destroy(dst_md);
     dnnl_memory_desc_destroy(src_md);
-    return (novaStatus_t){
-        .err = novaOutOfMemory,
-        .message = nova_get_error_msg(novaOutOfMemory, nullptr),
-    };
+    return error(novaOutOfMemory, nullptr);
   }
   bundle->primitive = primitive;
   bundle->scratchpad = scratchpad;
@@ -210,10 +204,7 @@ static novaStatus_t dnnl_reduce_cache_create(void *context, void **value_out) {
   bundle->engine = engine;
   bundle->stream = stream;
   *value_out = bundle;
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 /**
@@ -406,10 +397,8 @@ novaStatus_t dnnl_reduce_cache_get(const DnnlReduceCacheKey *key,
                                    const DnnlReduceCacheEntry **entry) {
   (void)key;
   *entry = nullptr;
-  return (novaStatus_t){
-      .err = novaBackendNotCompiled,
-      .message = "oneDNN is not compiled into this build.\n",
-  };
+  return error(novaBackendNotCompiled,
+               "oneDNN is not compiled into this build.\n");
 }
 
 /** @brief Primitive of a cached reduction. Unavailable in this build. */
@@ -460,10 +449,8 @@ novaStatus_t dnnl_reduce_copy_canonical(const Tensor *src, Tensor *dst,
 novaStatus_t dnnl_reduce_fill(Tensor *dst, data_ptr value) {
   (void)dst;
   (void)value;
-  return (novaStatus_t){
-      .err = novaBackendNotCompiled,
-      .message = "oneDNN is not compiled into this build.\n",
-  };
+  return error(novaBackendNotCompiled,
+               "oneDNN is not compiled into this build.\n");
 }
 
 /** @brief Execute one cached reduction primitive over two buffers. Unavailable in this build. */
@@ -472,10 +459,8 @@ novaStatus_t dnnl_reduce_execute_cached(const DnnlReduceCacheEntry *entry,
   (void)entry;
   (void)src_data;
   (void)dst_data;
-  return (novaStatus_t){
-      .err = novaBackendNotCompiled,
-      .message = "oneDNN is not compiled into this build.\n",
-  };
+  return error(novaBackendNotCompiled,
+               "oneDNN is not compiled into this build.\n");
 }
 
 #endif

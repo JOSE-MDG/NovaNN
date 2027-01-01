@@ -81,10 +81,8 @@ static void xoshiro_mul_mod(uint64_t a[XOSHIRO_CHARPOLY_WORDS],
 
 novaStatus_t xoshiro256_jump_to(XoshiroState *state, uint64_t steps) {
   if (state == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Jumping needs a live XoshiroState. Got null.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Jumping needs a live XoshiroState. Got null.\n");
   }
   /* Walking a handful of calls beats the ring exponentiation below, and
      a zero distance must not square the polynomial at all. */
@@ -92,10 +90,7 @@ novaStatus_t xoshiro256_jump_to(XoshiroState *state, uint64_t steps) {
     for (uint64_t i = 0; i < steps; ++i) {
       (void)xoshiro256_next(state);
     }
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   uint64_t poly[XOSHIRO_CHARPOLY_WORDS] = {1, 0, 0, 0};
   int top = 63;
@@ -109,18 +104,13 @@ novaStatus_t xoshiro256_jump_to(XoshiroState *state, uint64_t steps) {
     }
   }
   xoshiro256_jump_table(state, poly);
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 novaStatus_t xoshiro256_init(XoshiroState *state, uint64_t seed) {
   if (state == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Seeding needs a live XoshiroState. Got null.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Seeding needs a live XoshiroState. Got null.\n");
   }
   uint64_t expanded[4] = {};
   auto fill = splitmix64_fill(seed, expanded);
@@ -134,53 +124,38 @@ novaStatus_t xoshiro256_init(XoshiroState *state, uint64_t seed) {
   if ((state->s[0] | state->s[1] | state->s[2] | state->s[3]) == 0) {
     state->s[0] = 1;
   }
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 novaStatus_t xoshiro256_get_state(const XoshiroState *state,
                                   uint64_t snapshot[4]) {
   if (state == nullptr || snapshot == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Snapshotting needs a live state and room for 4 entries. "
-                   "Got null.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Snapshotting needs a live state and room for 4 entries. "
+                 "Got null.\n");
   }
   snapshot[0] = state->s[0];
   snapshot[1] = state->s[1];
   snapshot[2] = state->s[2];
   snapshot[3] = state->s[3];
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 novaStatus_t xoshiro256_set_state(XoshiroState *state,
                                   const uint64_t snapshot[4]) {
   if (state == nullptr || snapshot == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Restoring needs a live state plus a 4-entry snapshot. "
-                   "Got null.\n",
-    };
+    return error(novaInvalidPointer,
+                 "Restoring needs a live state plus a 4-entry snapshot. "
+                 "Got null.\n");
   }
   if ((snapshot[0] | snapshot[1] | snapshot[2] | snapshot[3]) == 0) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "All-zero snapshots never advance. Restore one taken by "
-                   "xoshiro256_get_state.\n",
-    };
+    return error(novaInvalidValue,
+                 "All-zero snapshots never advance. Restore one taken by "
+                 "xoshiro256_get_state.\n");
   }
   state->s[0] = snapshot[0];
   state->s[1] = snapshot[1];
   state->s[2] = snapshot[2];
   state->s[3] = snapshot[3];
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }

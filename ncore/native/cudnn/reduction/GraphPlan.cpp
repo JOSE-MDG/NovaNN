@@ -39,10 +39,10 @@ cudnnReduceTensorOp_t graphOperator(CudnnReduceKind kind) noexcept {
 /// @brief Convert a backend call status into a Nova status.
 novaStatus_t backendStatus(cudnnStatus_t status) noexcept {
   if (status == CUDNN_STATUS_SUCCESS) {
-    return okStatus();
+    return ok();
   }
   if (capabilityError(status)) {
-    return stepDownStatus();
+    return error(novaStepDown, nullptr);
   }
   return mapStatus(status);
 }
@@ -205,7 +205,7 @@ novaStatus_t buildGraphBase(const CudnnReduceKey &key, cudnnHandle_t handle,
   *reductionDesc = reduction;
   *opDesc = op;
   *graphDesc = graph;
-  return okStatus();
+  return ok();
 }
 
 /// @brief Build one Graph execution plan candidate for an engine index.
@@ -306,7 +306,7 @@ novaStatus_t buildEnginePlan(cudnnHandle_t handle,
   *engineOut = engine;
   *engineCfgOut = engineCfg;
   *planOut = plan;
-  return okStatus();
+  return ok();
 }
 
 /// @brief Build candidate engines in policy order over all valid indices.
@@ -421,7 +421,7 @@ novaStatus_t GraphPlan::create(cudnnHandle_t handle, const CudnnReduceKey &key,
   const std::vector<int64_t> candidates = candidateEngines(engineCount, policy);
   if (candidates.empty()) {
     reset();
-    return stepDownStatus();
+    return error(novaStepDown, nullptr);
   }
 
   for (const int64_t candidate : candidates) {
@@ -434,7 +434,7 @@ novaStatus_t GraphPlan::create(cudnnHandle_t handle, const CudnnReduceKey &key,
       engineDesc_ = engine;
       engineCfgDesc_ = engineCfg;
       planDesc_ = plan;
-      return okStatus();
+      return ok();
     }
     if (status.err != novaStepDown) {
       reset();
@@ -442,7 +442,7 @@ novaStatus_t GraphPlan::create(cudnnHandle_t handle, const CudnnReduceKey &key,
     }
   }
   reset();
-  return stepDownStatus();
+  return error(novaStepDown, nullptr);
 }
 
 novaStatus_t GraphPlan::execute(const void *src, void *dst) {

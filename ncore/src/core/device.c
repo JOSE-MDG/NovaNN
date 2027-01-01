@@ -481,30 +481,22 @@ bool is_hip_available() { return is_device_available(HIP_DEVICE, false); }
 novaStatus_t transfer_to(Device_ src, Device_ dst, const void *src_buf,
                          void *dst_buf, size_t bytes, bool non_blocking) {
   if (src.tag == DeviceCPU && dst.tag == DeviceCPU) {
-    return (novaStatus_t){
-        .err = novaInvalidTransfDirection,
-        .message = "Cannot transfer data between host and host; use "
-                   "memcpy() instead\n",
-    };
+    return error(novaInvalidTransfDirection,
+                 "Cannot transfer data between host and host; use "
+                 "memcpy() instead\n");
   }
   if (src.tag > DeviceMeta || dst.tag > DeviceMeta) {
-    return (novaStatus_t){
-        .err = novaInvalidTransfDirection,
-        .message = "Cannot transfer data from/to an unknown device; only "
-                   "DeviceCPU/DeviceGPU are supported here.\n",
-    };
+    return error(novaInvalidTransfDirection,
+                 "Cannot transfer data from/to an unknown device; only "
+                 "DeviceCPU/DeviceGPU are supported here.\n");
   }
   if (src.tag != DeviceCPU && src.tag != DeviceGPU) {
-    return (novaStatus_t){
-        .err = novaInvalidTransfDirection,
-        .message = "Transfers support only CPU and GPU memory.\n",
-    };
+    return error(novaInvalidTransfDirection,
+                 "Transfers support only CPU and GPU memory.\n");
   }
   if (dst.tag != DeviceCPU && dst.tag != DeviceGPU) {
-    return (novaStatus_t){
-        .err = novaInvalidTransfDirection,
-        .message = "Transfers support only CPU and GPU memory.\n",
-    };
+    return error(novaInvalidTransfDirection,
+                 "Transfers support only CPU and GPU memory.\n");
   }
   if (src.tag == DeviceGPU) {
     const novaStatus_t status = normalize_device(&src);
@@ -571,23 +563,16 @@ int32_t get_device_count() {
 novaStatus_t set_device(int32_t device_id) {
   const int32_t count = get_device_count();
   if (count == 0) {
-    return (novaStatus_t){
-        .err = novaDeviceNotAvailable,
-        .message = nova_get_error_msg(novaDeviceNotAvailable, nullptr),
-    };
+    return error(novaDeviceNotAvailable, nullptr);
   }
   if (device_id < 0 || device_id >= count) {
-    return (novaStatus_t){
-        .err = novaInvalidDeviceId,
-        .message = "GPU ordinal is outside the detected device range\n",
-    };
+    return error(novaInvalidDeviceId,
+                 "GPU ordinal is outside the detected device range\n");
   }
   if (device_id >= NCORE_COMPILE_TIME_MAX_GPUS) {
-    return (novaStatus_t){
-        .err = novaInvalidDeviceId,
-        .message = "The ordinal exceeds the executable limit "
-                   "NCORE_COMPILE_TIME_MAX_GPUS in this build\n",
-    };
+    return error(novaInvalidDeviceId,
+                 "The ordinal exceeds the executable limit "
+                 "NCORE_COMPILE_TIME_MAX_GPUS in this build\n");
   }
 
   novaStatus_t status;
@@ -596,37 +581,25 @@ novaStatus_t set_device(int32_t device_id) {
 #ifdef NOVA_HAS_CUDA
     status = setCudaDeviceId(device_id);
 #else
-    status = (novaStatus_t){
-        .err = novaBackendNotCompiled,
-        .message = nova_get_error_msg(novaBackendNotCompiled, nullptr),
-    };
+    status = error(novaBackendNotCompiled, nullptr);
 #endif
     break;
   case HIP_DEVICE:
 #ifdef NOVA_HAS_HIP
     status = setHipDeviceId(device_id);
 #else
-    status = (novaStatus_t){
-        .err = novaBackendNotCompiled,
-        .message = nova_get_error_msg(novaBackendNotCompiled, nullptr),
-    };
+    status = error(novaBackendNotCompiled, nullptr);
 #endif
     break;
   default:
-    status = (novaStatus_t){
-        .err = novaDeviceNotAvailable,
-        .message = nova_get_error_msg(novaDeviceNotAvailable, nullptr),
-    };
+    status = error(novaDeviceNotAvailable, nullptr);
     break;
   }
   if (status.err != novaSuccess) {
     return status;
   }
 
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 /**
@@ -685,64 +658,43 @@ int32_t get_device_id() {
  */
 novaStatus_t normalize_device(Device_ *device) {
   if (device == nullptr) {
-    return (novaStatus_t){
-        .err = novaInvalidPointer,
-        .message = "Device normalization needs a live value\n",
-    };
+    return error(novaInvalidPointer,
+                 "Device normalization needs a live value\n");
   }
   if (device->tag == DeviceCPU || device->tag == DeviceMeta) {
     device->id = 0;
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   if (device->tag != DeviceGPU) {
-    return (novaStatus_t){
-        .err = novaInvalidDevice,
-        .message = "Unknown device tag; only CPU, GPU and meta are valid\n",
-    };
+    return error(novaInvalidDevice,
+                 "Unknown device tag; only CPU, GPU and meta are valid\n");
   }
   if (device->id < -1) {
-    return (novaStatus_t){
-        .err = novaInvalidDeviceId,
-        .message = "Only -1 is a valid GPU device sentinel\n",
-    };
+    return error(novaInvalidDeviceId,
+                 "Only -1 is a valid GPU device sentinel\n");
   }
 
   const int32_t count = get_device_count();
   if (count == 0) {
-    return (novaStatus_t){
-        .err = novaDeviceNotAvailable,
-        .message = nova_get_error_msg(novaDeviceNotAvailable, nullptr),
-    };
+    return error(novaDeviceNotAvailable, nullptr);
   }
   if (device->id == -1) {
     device->id = get_device_id();
   }
   if (device->id < 0) {
-    return (novaStatus_t){
-        .err = novaDeviceNotAvailable,
-        .message = "The current GPU ordinal could not be resolved\n",
-    };
+    return error(novaDeviceNotAvailable,
+                 "The current GPU ordinal could not be resolved\n");
   }
   if (device->id >= count) {
-    return (novaStatus_t){
-        .err = novaInvalidDeviceId,
-        .message = "GPU ordinal is outside the detected device range\n",
-    };
+    return error(novaInvalidDeviceId,
+                 "GPU ordinal is outside the detected device range\n");
   }
   if (device->id >= NCORE_COMPILE_TIME_MAX_GPUS) {
-    return (novaStatus_t){
-        .err = novaInvalidDeviceId,
-        .message = "The ordinal exceeds the executable limit "
-                   "NCORE_COMPILE_TIME_MAX_GPUS in this build\n",
-    };
+    return error(novaInvalidDeviceId,
+                 "The ordinal exceeds the executable limit "
+                 "NCORE_COMPILE_TIME_MAX_GPUS in this build\n");
   }
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 /**
@@ -767,39 +719,27 @@ novaStatus_t print_device_info(Device_ device, bool verbose) {
     snprintf(msg, sizeof(msg),
              "Only %s GPU devices can be queried for device information\n",
              gpu_name);
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = msg,
-    };
+    return error(novaInvalidValue, msg);
   }
   if (device.id < -1) {
-    return (novaStatus_t){
-        .err = novaInvalidDeviceId,
-        .message = "Only -1 is a valid GPU device sentinel\n",
-    };
+    return error(novaInvalidDeviceId,
+                 "Only -1 is a valid GPU device sentinel\n");
   }
   const int32_t count = get_device_count();
   if (count == 0) {
-    return (novaStatus_t){
-        .err = novaDeviceNotAvailable,
-        .message = nova_get_error_msg(novaDeviceNotAvailable, nullptr),
-    };
+    return error(novaDeviceNotAvailable, nullptr);
   }
   int32_t id = device.id;
   if (id == -1) {
     id = get_device_id();
   }
   if (id < 0) {
-    return (novaStatus_t){
-        .err = novaDeviceNotAvailable,
-        .message = "The current GPU ordinal could not be resolved\n",
-    };
+    return error(novaDeviceNotAvailable,
+                 "The current GPU ordinal could not be resolved\n");
   }
   if (id >= count) {
-    return (novaStatus_t){
-        .err = novaInvalidDeviceId,
-        .message = "GPU ordinal is outside the detected device range\n",
-    };
+    return error(novaInvalidDeviceId,
+                 "GPU ordinal is outside the detected device range\n");
   }
 
   switch (get_detected_device_kind()) {
@@ -817,10 +757,7 @@ novaStatus_t print_device_info(Device_ device, bool verbose) {
   default:
     break;
   }
-  return (novaStatus_t){
-      .err = novaDeviceNotAvailable,
-      .message = nova_get_error_msg(novaDeviceNotAvailable, nullptr),
-  };
+  return error(novaDeviceNotAvailable, nullptr);
 }
 
 /**

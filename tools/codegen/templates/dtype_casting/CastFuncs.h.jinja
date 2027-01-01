@@ -418,29 +418,28 @@ CAST_UINT_TO_SINT(DECL_CAST)
 {%- from "utils/DTypes.jinja" import c_type %}
 
 {%- macro emit_dispatch(entry) -%}
-{%- set table = entry.lookup_table -%}
-{%- set scalar_variant = table.funcs | last -%}
-{%- if entry.scalar_only -%}
+  {%- set table = entry.lookup_table -%}
+  {%- set scalar_variant = table.funcs | last -%}
+  {%- if entry.scalar_only -%}
   {{ table.name }}[{{ scalar_variant.idx }}].fn(src, dst, status);
-{%- else -%}
+  {%- else -%}
   const CastVariant *variant = REINTERPRET_CAST(
       const CastVariant *, SIMD_SELECT({{ table.name }}, {{ table.funcs | length }}, SIMD));
   if (variant == nullptr) {
-    status->err = novaCastNotSupported;
-    status->message = nova_get_error_msg(novaCastNotSupported, nullptr);
+    *status = error(novaCastNotSupported, nullptr);
     return;
   }
   variant->fn(src, dst, status);
-{%- endif -%}
+  {%- endif -%}
 {%- endmacro -%}
 
 {%- for category_name, category in rules.rules.funcs.types.items() %}
 
 /* {{ category_name }} */
-{%- for entry in category %}
-{%- set parts = entry.name[1:] | split('_to_') %}
-{%- set src_abbr = parts[0] %}
-{%- set dst_abbr = parts[1] %}
+  {%- for entry in category %}
+    {%- set parts = entry.name[1:] | split("_to_") %}
+    {%- set src_abbr = parts[0] %}
+    {%- set dst_abbr = parts[1] %}
 
 /**
  * @brief Casts {{ c_type(src_abbr) }} tensor to {{ c_type(dst_abbr) }}.
@@ -453,5 +452,5 @@ CAST_UINT_TO_SINT(DECL_CAST)
 static inline void {{ entry.name }}({{ rules.rules.funcs.arguments }}) {
 {{ emit_dispatch(entry) }}
 }
-{%- endfor %}
+  {%- endfor %}
 {%- endfor %}

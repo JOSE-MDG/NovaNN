@@ -91,15 +91,9 @@ template <typename Kernel> hk::KernelAttrs kernelAttrs(Kernel *func) {
 /// @brief Map the pending launch error into status and reset it.
 inline novaStatus_t checkLaunch() {
   if (cudaGetLastError() != cudaSuccess) {
-    return {
-        .err = novaKernelLaunchError,
-        .message = nova_get_error_msg(novaKernelLaunchError, nullptr),
-    };
+    return error(novaKernelLaunchError, nullptr);
   }
-  return novaStatus_t{
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 /// @brief Resolve launch geometry for a uniform fill of @p blocks.
@@ -729,17 +723,12 @@ novaStatus_t launchU64Op(const UniformKernelArgs *args, bool strided,
 novaStatus_t launchCudaUniformKernel(const UniformKernelArgs *args,
                                      cudaStream_t stream) {
   if (args->n == 0U && args->parked_count == 0U) {
-    return {
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   if (args->parked_count > 3U ||
       (args->dtype == Float64 && args->parked_count > 1U)) {
-    return {
-        .err = novaInvalidValue,
-        .message = "Uniform launcher received too many parked lanes.\n",
-    };
+    return error(novaInvalidValue,
+                 "Uniform launcher received too many parked lanes.\n");
   }
   novaStatus_t props_status{};
   const auto props = getCudaDeviceProperties(&props_status);
@@ -768,9 +757,7 @@ novaStatus_t launchCudaUniformKernel(const UniformKernelArgs *args,
   case Float64:
     return launchU64Op(args, args->strided, stream);
   default:
-    return {
-        .err = novaDtypeNotSupported,
-        .message = "No uniform operation for this data type.\n",
-    };
+    return error(novaDtypeNotSupported,
+                 "No uniform operation for this data type.\n");
   }
 }

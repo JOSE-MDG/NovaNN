@@ -110,20 +110,17 @@ novaStatus_t safe_allocator(size_t bytes, Device_ device, bool pin_memory,
 
   novaStatus_t status;
   if (!create_storage && handle == nullptr) {
-    status.err = novaInvalidHandle;
-    status.message = nova_get_error_msg(novaInvalidHandle, nullptr);
+    status = error(novaInvalidHandle, nullptr);
     return status;
   }
   if (device.tag == DeviceMeta) {
     if (!create_storage) {
       *handle = (RustHandle){0};
     } else if (ten == nullptr || is_allocated(ten)) {
-      status.err = novaInvalidPointer;
-      status.message = nova_get_error_msg(novaInvalidPointer, nullptr);
+      status = error(novaInvalidPointer, nullptr);
       return status;
     }
-    status.err = novaSuccess;
-    status.message = nova_get_error_msg(novaSuccess, nullptr);
+    status = ok();
     return status;
   }
 
@@ -134,8 +131,7 @@ novaStatus_t safe_allocator(size_t bytes, Device_ device, bool pin_memory,
      * every size-keyed consumer can treat it like any other tensor.
      */
     if (!create_storage || ten == nullptr) {
-      status.err = novaInvalidValue;
-      status.message = nova_get_error_msg(novaInvalidValue, nullptr);
+      status = error(novaInvalidValue, nullptr);
       return status;
     }
     bytes = 64;
@@ -162,23 +158,21 @@ novaStatus_t safe_allocator(size_t bytes, Device_ device, bool pin_memory,
     return status;
   } else {
     if (ten == nullptr || is_allocated(ten)) {
-      status.err = novaInvalidPointer;
-      status.message = nova_get_error_msg(novaInvalidPointer, nullptr);
+      status = error(novaInvalidPointer, nullptr);
       return status;
     }
 
     if (ten->device.tag == DeviceMeta) {
-      status.err = novaSuccess;
-      status.message = nova_get_error_msg(novaSuccess, nullptr);
+      status = ok();
       return status;
     }
 
     auto storage = (TensorStorage *)malloc(sizeof(TensorStorage));
 
     if (storage == nullptr) {
-      status.err = novaInvalidPointer;
-      status.message = "Failed to allocate tensor storage descriptor: malloc "
-                       "returned nullptr\n";
+      status = error(novaInvalidPointer,
+                     "Failed to allocate tensor storage descriptor: malloc "
+                     "returned nullptr\n");
       return status;
     }
 
@@ -200,7 +194,6 @@ novaStatus_t safe_allocator(size_t bytes, Device_ device, bool pin_memory,
     ten->is_allocated_ = true;
   }
 
-  status.err = novaSuccess;
-  status.message = nova_get_error_msg(status.err, nullptr);
+  status = ok();
   return status;
 }

@@ -118,9 +118,9 @@ extern "C" novaStatus_t launchDtypeCastingKernel(const Tensor *src,
                                                  Tensor *dst) {
   if (!device_equal(src->device, dst->device)) {
     novaStatus_t status;
-    status.err = novaInvalidDevice;
-    status.message = "casting requires source and destination on the same "
-                     "device\n";
+    status = error(novaInvalidDevice,
+                   "casting requires source and destination on the same "
+                   "device\n");
     return status;
   }
   return ncore::dispatch::launch(dst->device.id, KERNEL_DISPATCHER, src, dst);

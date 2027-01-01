@@ -367,10 +367,8 @@ size_t backend_ladder_for(OpKind kind, BackendTag *out, size_t capacity) {
  * @return Status with @c err set to @ref novaNotImplemented.
  */
 static inline novaStatus_t dispatch_not_implemented() {
-  return (novaStatus_t){
-      .err = novaNotImplemented,
-      .message = "The operation has no entry point for this dispatch.\n",
-  };
+  return error(novaNotImplemented,
+               "The operation has no entry point for this dispatch.\n");
 }
 
 /**
@@ -460,10 +458,7 @@ novaStatus_t with_op(const TensorTraversalConfig *cfg, OpImpl impl) {
  */
 novaStatus_t run(OpKind kind, const void *params) {
   if (kind >= kOpKindCount) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "The operation kind is out of range.\n",
-    };
+    return error(novaInvalidValue, "The operation kind is out of range.\n");
   }
   const DispatchVariant *variant = &dispatch_variants[kind];
   if (variant->input_of == nullptr) {
@@ -483,11 +478,9 @@ novaStatus_t run(OpKind kind, const void *params) {
     return variant->gpu_dispatch != nullptr ? variant->gpu_dispatch(params)
                                             : dispatch_not_implemented();
   }
-  return (novaStatus_t){
-      .err = novaInvalidDevice,
-      .message = "The source operand is not resident on meta, host, or "
-                 "device memory.\n",
-  };
+  return error(novaInvalidDevice,
+               "The source operand is not resident on meta, host, or "
+               "device memory.\n");
 }
 
 /**
