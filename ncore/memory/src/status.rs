@@ -125,9 +125,8 @@ pub enum NovaError {
 ///
 /// A successful operation sets [`err`](Self::err) to [`NovaError::Success`].
 /// On failure, [`message`](Self::message) points to a human-readable,
-/// NUL-terminated diagnostic string. The message is intended for immediate
-/// consumption by the caller and remains valid until the next storage
-/// operation on the same thread.
+/// NUL-terminated diagnostic string. The message remains valid until the
+/// thread exits.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct NovaStatus {
@@ -139,11 +138,14 @@ pub struct NovaStatus {
     pub message: *const c_char,
 }
 
-static SUCCESS_MESSAGE: &[u8] = b"Operation completed successfully\0";
+static SUCCESS_MESSAGE: &[u8] = b"Success\n\0";
 static FALLBACK_MESSAGE: &[u8] = b"Unable to construct a storage error message\0";
 
+// Every formatted error is retained until thread exit so previously
+// returned status pointers stay valid. The arena grows by one allocation
+// per recoverable error on the thread.
 thread_local! {
-    static STATUS_MESSAGE: RefCell<Option<CString>> = const { RefCell::new(None) };
+    static STATUS_MESSAGES: RefCell<Vec<CString>> = const { RefCell::new(Vec::new()) };
 }
 
 impl NovaStatus {
@@ -155,21 +157,31 @@ impl NovaStatus {
         }
     }
 
+    /// Converts a storage operation result to its C ABI status.
+    pub(crate) fn from_result(result: Result<(), StorageError>) -> Self {
+        match result {
+            Ok(()) => Self::success(),
+            Err(error) => Self::from_error(&error),
+        }
+    }
+
     /// Converts a Rust storage error to its stable C ABI representation.
     ///
-    /// The formatted message is stored in thread-local state so a returned
-    /// [`NovaStatus`] remains a small, copyable C-compatible value. Any NUL
-    /// byte in an error message is escaped before constructing the C string.
+    /// The formatted message is retained in thread-local storage so every
+    /// returned [`NovaStatus`] keeps a valid message for the life of the
+    /// thread. The arena grows by one allocation per error on the thread.
+    /// Any NUL byte in an error message is escaped before constructing the
+    /// C string.
     pub(crate) fn from_error(error: &StorageError) -> Self {
         let message = error.to_string().replace('\0', "\\0");
         let code = error.code();
         let cmessage = CString::new(message).unwrap_or_default();
 
-        let message_ptr = STATUS_MESSAGE.with(|slot| match slot.try_borrow_mut() {
-            Ok(mut current) => {
-                *current = Some(cmessage);
-                current
-                    .as_ref()
+        let message_ptr = STATUS_MESSAGES.with(|slot| match slot.try_borrow_mut() {
+            Ok(mut messages) => {
+                messages.push(cmessage);
+                messages
+                    .last()
                     .map_or(FALLBACK_MESSAGE.as_ptr().cast(), |value| value.as_ptr())
                     .cast()
             }

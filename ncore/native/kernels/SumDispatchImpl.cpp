@@ -137,19 +137,13 @@ extern "C" novaStatus_t launchSumKernel(const TraversalSumOpParams *params,
   const DeviceKind detected = get_detected_device_kind();
   if ((backend == kCuDNN && detected != CUDA_DEVICE) ||
       (backend == kMIOpen && detected != HIP_DEVICE)) {
-    return {
-        .err = novaStepDown,
-        .message = "The selected vendor rung does not match the "
-                   "detected device.\n",
-    };
+    return error(novaStepDown, "The selected vendor rung does not match the "
+                               "detected device.\n");
   }
 
   auto it = DISPATCHERS.find(backend);
   if (it == DISPATCHERS.end()) {
-    return {
-        .err = novaStepDown,
-        .message = "The backend has no GPU sum launch.\n",
-    };
+    return error(novaStepDown, "The backend has no GPU sum launch.\n");
   }
 
   return ncore::dispatch::launch(params->output->device.id, *it->second,

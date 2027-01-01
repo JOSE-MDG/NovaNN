@@ -13,6 +13,7 @@
 #include <ncore/core/device.h>
 #include <ncore/core/dtype.h>
 #include <ncore/core/status.h>
+#include <ncore/headeronly/tensor_utils.h>
 #include <ncore/tensor.h>
 
 #include <tests/common/Status.hpp>
@@ -83,6 +84,21 @@ TEST(TensorErrorPaths, PermuteDuplicateReturnsZeroed) {
 
   expectSourceIntact(before, sv, bytes);
   expectOk(collect(&sv), "collect source");
+}
+
+TEST(TensorErrorPaths, StorageShapeWritesStatusOnSuccess) {
+  const shape_t shape = {5};
+  shape_t storage = {};
+  novaStatus_t st = error(novaInvalidValue, "stale");
+
+  storage_shape_(storage, shape, kFloat32, 1, &st);
+  expectOk(st, "storage_shape one dimension");
+  EXPECT_EQ(storage[0], size_t{5});
+
+  st = error(novaInvalidValue, "stale");
+  shape_t zeroStorage = {};
+  storage_shape_(zeroStorage, shape, kFloat32, 0, &st);
+  expectOk(st, "storage_shape zero dimensions");
 }
 
 TEST(TensorErrorPaths, ContiguousAfterTransposeCopiesDenseLayout) {

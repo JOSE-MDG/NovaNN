@@ -56,10 +56,8 @@ novaStatus_t sum_cpu_dispatch(const TraversalSumOpParams *params) {
   const BackendTag first = reduce_select_queue_rung(&key, queue, queue_count);
   const size_t start = reduce_queue_start(queue, queue_count, first);
 
-  novaStatus_t status = {
-      .err = novaStepDown,
-      .message = "No CPU rung served the call yet.\n",
-  };
+  novaStatus_t status =
+      error(novaStepDown, "No CPU rung served the call yet.\n");
   for (size_t step = 0; step < queue_count; ++step) {
     const BackendTag tag = queue[(start + step) % queue_count];
     switch (tag) {
@@ -67,10 +65,8 @@ novaStatus_t sum_cpu_dispatch(const TraversalSumOpParams *params) {
 #ifdef NOVA_HAS_DNNL
       status = sum_dnnl_impl(params);
 #else
-      status = (novaStatus_t){
-          .err = novaStepDown,
-          .message = "The oneDNN sum is not available in this build.\n",
-      };
+      status = error(novaStepDown,
+                     "The oneDNN sum is not available in this build.\n");
 #endif
       break;
     default:
@@ -112,10 +108,8 @@ novaStatus_t sum_gpu_dispatch(const TraversalSumOpParams *params) {
   const BackendTag first = reduce_select_queue_rung(&key, queue, queue_count);
   const size_t start = reduce_queue_start(queue, queue_count, first);
 
-  novaStatus_t status = {
-      .err = novaStepDown,
-      .message = "No GPU rung served the call yet.\n",
-  };
+  novaStatus_t status =
+      error(novaStepDown, "No GPU rung served the call yet.\n");
   for (size_t step = 0; step < queue_count; ++step) {
     const BackendTag tag = queue[(start + step) % queue_count];
     status = launchSumKernel(params, tag);

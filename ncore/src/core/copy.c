@@ -274,9 +274,9 @@ static inline void copy_device_buffer(const Tensor *restrict src,
                                       Tensor *restrict dst,
                                       novaStatus_t *status, bool non_blocking) {
   if (get_detected_device_kind() == NULL_DEVICE) {
-    status->err = novaDeviceNotAvailable;
-    status->message = "Can not copy bytes in an invalid device. Please check "
-                      "if any device was detected previously.\n";
+    *status = error(novaDeviceNotAvailable,
+                    "Can not copy bytes in an invalid device. Please check "
+                    "if any device was detected previously.\n");
     return;
   }
 
@@ -507,10 +507,7 @@ novaStatus_t copy_strided_elements(const Tensor *restrict src,
                                    ndims);
   }
   copy_strided_elements_host(src, dst, shape, src_strides, dst_strides, ndims);
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 /**
@@ -541,23 +538,19 @@ novaStatus_t copy_strided_elements(const Tensor *restrict src,
 void deepcopy(const Tensor *restrict src, Tensor *restrict dst,
               novaStatus_t *status) {
   if (src == nullptr) {
+    *status = ok();
     return;
   }
 
   if (dst == nullptr) {
-    status->err = novaInvalidTensor;
-    status->message = "dst Tensor ptr is nullptr\n";
+    *status = error(novaInvalidTensor, "dst Tensor ptr is nullptr\n");
     return;
   }
 
-  *status = (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  *status = ok();
   if (is_allocated(dst)) {
-    status->err = novaInvalidTensor;
-    status->message = "dst must be an unallocated, use "
-                      "`create_unallocated_tensor()`.\n";
+    *status = error(novaInvalidTensor, "dst must be an unallocated, use "
+                                       "`create_unallocated_tensor()`.\n");
     return;
   }
 
@@ -565,18 +558,18 @@ void deepcopy(const Tensor *restrict src, Tensor *restrict dst,
     // The storage of a broadcast view holds fewer elements than its shape
     // describes, so copying the buffer bytes would leave the copy reading
     // past its own storage.  Materializing the view first is the way out.
-    status->err = novaInvalidMemoryLayout;
-    status->message =
+    *status = error(
+        novaInvalidMemoryLayout,
         "Cannot deep-copy a broadcast view; the storage holds fewer elements "
         "than the shape describes.\nCall contiguous() on it first to "
-        "materialize the data.\n";
+        "materialize the data.\n");
     return;
   }
 
   if (!device_equal(src->device, dst->device)) {
-    status->err = !dtype_equal(src->dtype, dst->dtype) ? novaInvalidDtype
-                                                       : novaInvalidDevice;
-    status->message = nova_get_error_msg(status->err, nullptr);
+    *status = error(!dtype_equal(src->dtype, dst->dtype) ? novaInvalidDtype
+                                                         : novaInvalidDevice,
+                    nullptr);
     return;
   }
 

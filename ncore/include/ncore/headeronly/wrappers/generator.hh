@@ -241,14 +241,16 @@ inline GeneratorCXX &GeneratorCXX::operator=(const GeneratorCXX &other) {
 
 inline GeneratorCXX::GeneratorCXX(GeneratorCXX &&other) noexcept
     : handle_(other.handle_), init_(other.init_) {
-  other = GeneratorCXX();
+  other.handle_ = Generator_{};
+  other.init_ = error(novaInvalidHandle, nullptr);
 }
 
 inline GeneratorCXX &GeneratorCXX::operator=(GeneratorCXX &&other) noexcept {
   if (this != &other) {
     handle_ = other.handle_;
     init_ = other.init_;
-    other = GeneratorCXX();
+    other.handle_ = Generator_{};
+    other.init_ = error(novaInvalidHandle, nullptr);
   }
   return *this;
 }
@@ -282,24 +284,19 @@ inline novaStatus_t GeneratorCXX::fillBytes(void *dst, size_t bytes) {
     return fillU32(nullptr, 0U);
   }
   if (handle_.device == kDeviceGPU && tail != 0U) {
-    return {
-        .err = novaInvalidValue,
-        .message = "Device fills go by lanes of four bytes, the tail "
-                   "must be zero.\n",
-    };
+    return error(novaInvalidValue,
+                 "Device fills go by lanes of four bytes, the tail "
+                 "must be zero.\n");
   }
 
   const bool aligned =
       reinterpret_cast<std::uintptr_t>(dst) % alignof(uint32_t) == 0U;
   if (handle_.device == kDeviceGPU && !aligned) {
-    return {
-        .err = novaInvalidValue,
-        .message = "Device fills require a four-byte aligned "
-                   "destination.\n",
-    };
+    return error(novaInvalidValue, "Device fills require a four-byte aligned "
+                                   "destination.\n");
   }
 
-  novaStatus_t head = {.err = novaSuccess, .message = nullptr};
+  novaStatus_t head = ok();
   if (aligned) {
     head = fillU32(static_cast<uint32_t *>(dst), lanes);
     if (head.err != novaSuccess) {
@@ -316,7 +313,7 @@ inline novaStatus_t GeneratorCXX::fillBytes(void *dst, size_t bytes) {
         std::memcpy(dst, staged.data(), lanes * sizeof(uint32_t));
       }
     } catch (const std::bad_alloc &) {
-      return {.err = novaOutOfMemory, .message = nullptr};
+      return error(novaOutOfMemory, nullptr);
     }
   }
   if (tail == 0U) {
@@ -338,11 +335,9 @@ inline novaStatus_t GeneratorCXX::fill(Tensor &ten) {
     return init_;
   }
   if (!device_equal(ten.device, handle_.device)) {
-    return {
-        .err = novaInvalidDevice,
-        .message = "The tensor and generator must use the same device "
-                   "ordinal.\n",
-    };
+    return error(novaInvalidDevice,
+                 "The tensor and generator must use the same device "
+                 "ordinal.\n");
   }
   return fillBytes(ten.data.data + ten.offset, ten.size * ten.item_size);
 }

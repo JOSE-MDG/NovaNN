@@ -129,10 +129,8 @@ StratifiedThreads stratify_threads(uint32 threads, novaStatus_t *status) {
   }
 
   if (threads < 2) {
-    *status = (novaStatus_t){
-        .err = novaInvalidNumThreads,
-        .message = "Invalid thread count: must be at least 2.",
-    };
+    *status = error(novaInvalidNumThreads,
+                    "Invalid thread count: must be at least 2.");
     return (StratifiedThreads){
         .compute = 0,
         .autograd = 0,
@@ -142,10 +140,7 @@ StratifiedThreads stratify_threads(uint32 threads, novaStatus_t *status) {
 
   if (threads <= 3) {
     // Overcommit by design: every pool stays alive even when the sum exceeds the input.
-    *status = (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    *status = ok();
     const StratifiedThreads overcommit = {
         .compute = 1,
         .autograd = 1,
@@ -164,10 +159,7 @@ StratifiedThreads stratify_threads(uint32 threads, novaStatus_t *status) {
       threads - (uint32)(NUM_PARALLEL_GROUPS * MIN_THREADS_PER_GROUP);
   if (remainder == 0) {
     // Unreachable with the unit minimum, kept so a larger minimum degrades to an even split.
-    *status = (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    *status = ok();
     const StratifiedThreads even = {
         .compute = MIN_THREADS_PER_GROUP,
         .autograd = MIN_THREADS_PER_GROUP,
@@ -274,10 +266,7 @@ StratifiedThreads stratify_threads(uint32 threads, novaStatus_t *status) {
   }
   // At or below DYNASTRAT_EQUAL_TH the Hamilton result stands: fairness wins over gaps.
 
-  *status = (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  *status = ok();
   const StratifiedThreads recorded = {
       .compute = compute,
       .autograd = autograd,

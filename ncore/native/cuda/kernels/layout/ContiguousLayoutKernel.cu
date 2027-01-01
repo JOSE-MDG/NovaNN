@@ -43,8 +43,7 @@ novaStatus_t launchCudaContiguousKernel(const Tensor *src, Tensor *dst,
                                         cudaStream_t stream) {
   novaStatus_t st{};
   if (src->size == 0) {
-    st.err = novaSuccess;
-    st.message = nova_get_error_msg(st.err, nullptr);
+    st = ok();
     return st;
   }
   const CollapsedView cv = collapse(src);

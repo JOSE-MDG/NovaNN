@@ -291,8 +291,7 @@ inline ScopedTensor makeViewOver(Tensor *base, const std::vector<size_t> &shape,
   view.size = elements;
   view.logical_size = elements * dtype_packing_factor(view.dtype);
   view.offset = offset;
-  st->err = novaSuccess;
-  st->message = nova_get_error_msg(novaSuccess, nullptr);
+  *st = ok();
   return ScopedTensor(view);
 }
 

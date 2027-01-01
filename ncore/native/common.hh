@@ -30,7 +30,7 @@ statusWithSecondaryFailure(novaStatus_t original, novaError_t secondary_error,
            original.message != nullptr ? original.message : "");
   snprintf(buffer.data(), sizeof(buffer), "%sSecondary failure during %s: %s\n",
            prefix.data(), phase, nova_get_error_msg(secondary_error, nullptr));
-  return {.err = original.err, .message = buffer.data()};
+  return error(original.err, buffer.data());
 }
 
 #if defined(NOVA_HAS_CUDA) && __has_include(<cuda_runtime_api.h>)
@@ -274,7 +274,7 @@ static inline novaError_t mapError(cudaError_t err) {
  */
 static inline novaStatus_t mapError2Status(cudaError_t err) {
   const novaError_t mapped = mapError(err);
-  return {.err = mapped, .message = nova_get_error_msg(mapped, nullptr)};
+  return error(mapped, nullptr);
 }
 
 #elif defined(NOVA_HAS_HIP) && __has_include(<hip/hip_runtime_api.h>)
@@ -446,7 +446,7 @@ static inline novaError_t mapError(hipError_t err) {
  */
 static inline novaStatus_t mapError2Status(hipError_t err) {
   const novaError_t mapped = mapError(err);
-  return {.err = mapped, .message = nova_get_error_msg(mapped, nullptr)};
+  return error(mapped, nullptr);
 }
 
 #endif

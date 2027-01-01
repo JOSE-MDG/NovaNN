@@ -24,8 +24,5 @@ use crate::status::NovaStatus;
 /// status identifies the failure.
 #[unsafe(no_mangle)]
 pub extern "C" fn empty_cache(device_id: i32, min_bytes_to_keep: usize) -> NovaStatus {
-    match empty_cache_op(device_id, min_bytes_to_keep) {
-        Ok(()) => NovaStatus::success(),
-        Err(error) => NovaStatus::from_error(&error),
-    }
+    NovaStatus::from_result(empty_cache_op(device_id, min_bytes_to_keep))
 }

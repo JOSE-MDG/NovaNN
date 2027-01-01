@@ -237,10 +237,7 @@ novaStatus_t dnnl_cache_engine_get(const void **engine_out) {
     }
   }
   *engine_out = engine;
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 /**
@@ -259,10 +256,7 @@ novaStatus_t dnnl_cache_stream_get(const void **stream_out) {
   dnnl_stream_t stream =
       atomic_load_explicit(&dnnl_cache_stream, memory_order_acquire);
   *stream_out = stream;
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 /**
@@ -285,10 +279,7 @@ novaStatus_t dnnl_cache_get_or_create(const void *key_bytes, size_t key_size,
   *entry_out = nullptr;
   DnnlCacheTable *table = dnnl_cache_tls_table_get();
   if (table == nullptr) {
-    return (novaStatus_t){
-        .err = novaOutOfMemory,
-        .message = nova_get_error_msg(novaOutOfMemory, nullptr),
-    };
+    return error(novaOutOfMemory, nullptr);
   }
   const uint64_t generation =
       atomic_load_explicit(&dnnl_cache_generation, memory_order_relaxed);
@@ -305,10 +296,7 @@ novaStatus_t dnnl_cache_get_or_create(const void *key_bytes, size_t key_size,
         memcmp(candidate->key_bytes, key, key_size) == 0) {
       candidate->last_use = ++table->tick;
       *entry_out = candidate;
-      return (novaStatus_t){
-          .err = novaSuccess,
-          .message = nova_get_error_msg(novaSuccess, nullptr),
-      };
+      return ok();
     }
   }
   void *value = nullptr;
@@ -324,10 +312,7 @@ novaStatus_t dnnl_cache_get_or_create(const void *key_bytes, size_t key_size,
     if (destroy != nullptr) {
       destroy(value);
     }
-    return (novaStatus_t){
-        .err = novaOutOfMemory,
-        .message = nova_get_error_msg(novaOutOfMemory, nullptr),
-    };
+    return error(novaOutOfMemory, nullptr);
   }
   memcpy(key_copy, key, key_size);
   entry->key_bytes = key_copy;
@@ -347,10 +332,7 @@ novaStatus_t dnnl_cache_get_or_create(const void *key_bytes, size_t key_size,
   table->slots[slot] = entry;
   ++table->count;
   *entry_out = entry;
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 /**
@@ -384,19 +366,15 @@ void dnnl_cache_drain() {
 /** @brief Get the shared CPU engine. Unavailable in this build. */
 novaStatus_t dnnl_cache_engine_get(const void **engine_out) {
   (void)engine_out;
-  return (novaStatus_t){
-      .err = novaBackendNotCompiled,
-      .message = "oneDNN is not compiled into this build.\n",
-  };
+  return error(novaBackendNotCompiled,
+               "oneDNN is not compiled into this build.\n");
 }
 
 /** @brief Get the shared execution stream. Unavailable in this build. */
 novaStatus_t dnnl_cache_stream_get(const void **stream_out) {
   (void)stream_out;
-  return (novaStatus_t){
-      .err = novaBackendNotCompiled,
-      .message = "oneDNN is not compiled into this build.\n",
-  };
+  return error(novaBackendNotCompiled,
+               "oneDNN is not compiled into this build.\n");
 }
 
 /** @brief Get the entry for a key, creating it on a miss. Unavailable in this build. */
@@ -411,10 +389,8 @@ novaStatus_t dnnl_cache_get_or_create(const void *key_bytes, size_t key_size,
   (void)destroy;
   (void)create_context;
   *entry_out = nullptr;
-  return (novaStatus_t){
-      .err = novaBackendNotCompiled,
-      .message = "oneDNN is not compiled into this build.\n",
-  };
+  return error(novaBackendNotCompiled,
+               "oneDNN is not compiled into this build.\n");
 }
 
 /** @brief Value stored in a cache entry. Unavailable in this build. */

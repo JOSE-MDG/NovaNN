@@ -47,10 +47,7 @@ novaStatus_t sum_dnnl_impl(const TraversalSumOpParams *params) {
   const Tensor *input = params->input;
   Tensor *output = params->output;
   if (output->size == 0) {
-    return (novaStatus_t){
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   bool reduced[NOVA_MAX_DIMS] = {};
   reduce_reduced_dims(params->axes, params->naxes, input->ndims, reduced);
@@ -77,10 +74,8 @@ novaStatus_t sum_dnnl_impl(const TraversalSumOpParams *params) {
   if (!reduce_canonical_form(&acquired.view, output, reduced, params->keepdim,
                              &form) ||
       form.ndims > 12) {
-    status = (novaStatus_t){
-        .err = novaStepDown,
-        .message = "The oneDNN sum cannot canonicalize this problem.\n",
-    };
+    status = error(novaStepDown,
+                   "The oneDNN sum cannot canonicalize this problem.\n");
     goto cleanup;
   }
   if (form.reduce_size == 1) {
@@ -115,10 +110,8 @@ cleanup:
  */
 novaStatus_t sum_dnnl_impl(const TraversalSumOpParams *params) {
   (void)params;
-  return (novaStatus_t){
-      .err = novaStepDown,
-      .message = "The oneDNN sum is not available in this build.\n",
-  };
+  return error(novaStepDown,
+               "The oneDNN sum is not available in this build.\n");
 }
 
 #endif

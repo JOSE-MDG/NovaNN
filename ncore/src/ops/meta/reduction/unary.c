@@ -29,8 +29,5 @@
  */
 novaStatus_t sum_meta_impl(const TraversalSumOpParams *params) {
   (void)params;
-  return (novaStatus_t){
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }

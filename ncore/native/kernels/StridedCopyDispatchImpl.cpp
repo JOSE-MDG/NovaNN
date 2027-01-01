@@ -116,9 +116,9 @@ extern "C" novaStatus_t launchStridedCopyKernel(const Tensor *src, Tensor *dst,
                                                 const strides_t dst_strides,
                                                 size_t ndims) {
   if (!device_equal(src->device, dst->device)) {
-    return {.err = novaInvalidDevice,
-            .message = "strided copy source and destination must use the "
-                       "same device ordinal\n"};
+    return error(novaInvalidDevice,
+                 "strided copy source and destination must use the "
+                 "same device ordinal\n");
   }
   return ncore::dispatch::launch(dst->device.id, KERNEL_DISPATCHER, src, dst,
                                  shape, src_strides, dst_strides, ndims);

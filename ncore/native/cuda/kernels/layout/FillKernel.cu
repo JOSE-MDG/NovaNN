@@ -374,10 +374,7 @@ hk::LaunchConfig resolveFillLaunch(uint64_t elements, uint32_t itemBytes,
 /// @brief Map a CUDA runtime status into a Nova status.
 inline novaStatus_t checkRuntime(cudaError_t err) {
   if (err == cudaSuccess) {
-    return {
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
   return mapError2Status(err);
 }
@@ -385,15 +382,9 @@ inline novaStatus_t checkRuntime(cudaError_t err) {
 /// @brief Map the pending launch error into a status and reset it.
 inline novaStatus_t checkLaunch() {
   if (cudaGetLastError() != cudaSuccess) {
-    return {
-        .err = novaKernelLaunchError,
-        .message = nova_get_error_msg(novaKernelLaunchError, nullptr),
-    };
+    return error(novaKernelLaunchError, nullptr);
   }
-  return {
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 /// @brief Reject the dtypes fill does not support.
@@ -415,15 +406,10 @@ novaStatus_t validateFillDtype(DTypeTag tag) {
   case UnSigned32:
   case Signed64:
   case UnSigned64:
-    return {
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   default:
-    return {
-        .err = novaDtypeNotSupported,
-        .message = "No fill operation for this data type.\n",
-    };
+    return error(novaDtypeNotSupported,
+                 "No fill operation for this data type.\n");
   }
 }
 
@@ -807,17 +793,12 @@ novaStatus_t launchCudaFillKernel(Tensor *ten, data_ptr value,
     return status;
   };
   if (ten->size == 0U) {
-    return finish({
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    });
+    return finish(ok());
   }
   const size_t itemSize = ten->item_size;
   if (itemSize != 1U && itemSize != 2U && itemSize != 4U && itemSize != 8U) {
-    return {
-        .err = novaDtypeNotSupported,
-        .message = "No fill operation for this data type.\n",
-    };
+    return error(novaDtypeNotSupported,
+                 "No fill operation for this data type.\n");
   }
   unsigned char *base = ten->data.data + ten->offset;
   const FillLayout layout = buildLayout(ten);

@@ -44,7 +44,7 @@ struct MiopenDeviceState {
     size_t minor = 0U;
     size_t patch = 0U;
     if (miopenGetVersion(&major, &minor, &patch) != miopenStatusSuccess) {
-      return stepDownStatus();
+      return error(novaStepDown, nullptr);
     }
     void *streamRaw = nullptr;
     const novaStatus_t streamStatus = deviceEngineStream(device, &streamRaw);
@@ -56,12 +56,12 @@ struct MiopenDeviceState {
             &created, static_cast<miopenAcceleratorQueue_t>(streamRaw)) !=
             miopenStatusSuccess ||
         created == nullptr) {
-      return stepDownStatus();
+      return error(novaStepDown, nullptr);
     }
     handle = created;
     stream = static_cast<hipStream_t>(streamRaw);
     deviceId = device;
-    return okStatus();
+    return ok();
   }
 
   /// @brief Destroy the handle and clear the device binding.

@@ -52,9 +52,6 @@ namespace hk = ncore::heuristics::kernels;
 #include "DetectCudaDeviceInfo.hpp"
 #endif
 
-#define OK                                                                     \
-  {.err = novaSuccess, .message = nova_get_error_msg(novaSuccess, nullptr)}
-
 namespace {
 
 using F16T = __half;
@@ -1538,26 +1535,23 @@ novaStatus_t launchCast(const Tensor *restrict src, Tensor *restrict dst,
   size_t n = 0U;
   if constexpr (K == CastKind::kPlain) {
     if (src->size != dst->size) {
-      return {.err = novaShapeMismatch,
-              .message = nova_get_error_msg(novaShapeMismatch, nullptr)};
+      return error(novaShapeMismatch, nullptr);
     }
     n = src->size;
   } else if constexpr (K == CastKind::kUnpack) {
     if (dst->size != src->size * 2U) {
-      return {.err = novaShapeMismatch,
-              .message = nova_get_error_msg(novaShapeMismatch, nullptr)};
+      return error(novaShapeMismatch, nullptr);
     }
     n = src->size;
   } else {
     if (src->size != dst->size * 2U) {
-      return {.err = novaShapeMismatch,
-              .message = nova_get_error_msg(novaShapeMismatch, nullptr)};
+      return error(novaShapeMismatch, nullptr);
     }
     n = dst->size;
   }
 
   if (n == 0U) {
-    return OK;
+    return ok();
   }
 
   novaStatus_t status{};
@@ -1609,10 +1603,9 @@ novaStatus_t launchCast(const Tensor *restrict src, Tensor *restrict dst,
   }
   const cudaError_t launchErr = cudaGetLastError();
   if (launchErr != cudaSuccess) {
-    return {.err = novaKernelLaunchError,
-            .message = cudaGetErrorString(launchErr)};
+    return error(novaKernelLaunchError, cudaGetErrorString(launchErr));
   }
-  return OK;
+  return ok();
 }
 
 const std::unordered_map<uint32_t, Launcher> &castMap() {
@@ -2297,8 +2290,7 @@ novaStatus_t launchCudaDtypeCastingKernel(const Tensor *src, Tensor *dst,
   const auto &table = castMap();
   const auto found = table.find(key);
   if (found == table.end()) {
-    return {.err = novaCastNotSupported,
-            .message = nova_get_error_msg(novaCastNotSupported, nullptr)};
+    return error(novaCastNotSupported, nullptr);
   }
   const bool srcPacked = src->dtype.tag == DTypeTag::Float4E2M1fn;
   const bool dstPacked = dst->dtype.tag == DTypeTag::Float4E2M1fn;
@@ -2313,11 +2305,10 @@ novaStatus_t launchCudaDtypeCastingKernel(const Tensor *src, Tensor *dst,
     shapeMatches = src->size == dst->size;
   }
   if (!shapeMatches) {
-    return {.err = novaShapeMismatch,
-            .message = nova_get_error_msg(novaShapeMismatch, nullptr)};
+    return error(novaShapeMismatch, nullptr);
   }
   if (src->size == 0U || dst->size == 0U) {
-    return OK;
+    return ok();
   }
   return found->second(src, dst, stream);
 }

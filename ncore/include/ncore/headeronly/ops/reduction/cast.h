@@ -61,10 +61,7 @@ reduce_cast_acquire(const Tensor *src, DType_ compute, ReduceCastView *out) {
   out->view = *src;
   out->owned = false;
   if (dtype_equal(src->dtype, compute)) {
-    novaStatus_t ok = {};
-    ok.err = novaSuccess;
-    ok.message = nova_get_error_msg(novaSuccess, nullptr);
-    return ok;
+    return ok();
   }
   novaStatus_t status = {};
   const Tensor *cast_src = src;
@@ -104,9 +101,7 @@ reduce_cast_acquire(const Tensor *src, DType_ compute, ReduceCastView *out) {
   }
   out->view = temp;
   out->owned = true;
-  status.err = novaSuccess;
-  status.message = nova_get_error_msg(novaSuccess, nullptr);
-  return status;
+  return ok();
 }
 
 /**

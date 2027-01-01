@@ -26,28 +26,6 @@
 #include <ncore/tensor.h>
 
 /**
- * @brief Build a status value for internal uniform validation.
- *
- * @param[in] err     Error code.
- * @param[in] message Diagnostic message.
- *
- * @return Initialized status.
- */
-static inline novaStatus_t uniform_status(novaError_t err,
-                                          const char *message) {
-  return (novaStatus_t){.err = err, .message = message};
-}
-
-/**
- * @brief Build the standard success status for uniform paths.
- *
- * @return Status with @c err set to @c novaSuccess.
- */
-static inline novaStatus_t uniform_ok_status() {
-  return uniform_status(novaSuccess, nova_get_error_msg(novaSuccess, nullptr));
-}
-
-/**
  * @brief Validate parameters shared by CPU, GPU, and meta paths.
  *
  * @param[in] params Uniform fill parameters.
@@ -62,27 +40,26 @@ static inline novaStatus_t
 uniform_validate_params(const UniformParams *params) {
   Tensor *ten = params->ten;
   if (ten->dtype.tag == Float4E2M1fn || ten->dtype.tag == Float8E8M0fnu) {
-    return uniform_status(novaNotImplemented,
-                          "Uniform fills need a sampleable floating "
-                          "point type, not a storage-only format.\n");
+    return error(novaNotImplemented,
+                 "Uniform fills need a sampleable floating "
+                 "point type, not a storage-only format.\n");
   }
   if (!is_floating(ten)) {
-    return uniform_status(novaInvalidDtype,
-                          "Uniform fills need a floating point tensor.\n");
+    return error(novaInvalidDtype,
+                 "Uniform fills need a floating point tensor.\n");
   }
   if (!device_tag_equal(ten->device, kDeviceMeta) &&
       params->generator != nullptr &&
       !device_equal(params->generator->device, ten->device)) {
-    return uniform_status(novaInvalidDevice,
-                          "Device mismatch, cannot use a generator where the "
-                          "Generator.device != Tensor.device.\n");
+    return error(novaInvalidDevice,
+                 "Device mismatch, cannot use a generator where the "
+                 "Generator.device != Tensor.device.\n");
   }
   if (!(params->low < params->high)) {
-    return uniform_status(
-        novaInvalidValue,
-        "Uniform fills need an ordered range. Use low < high.\n");
+    return error(novaInvalidValue,
+                 "Uniform fills need an ordered range. Use low < high.\n");
   }
-  return uniform_ok_status();
+  return ok();
 }
 
 /**
@@ -108,9 +85,9 @@ static inline novaStatus_t uniform_check_layout(const Tensor *ten) {
       continue;
     }
     if (ten->strides[dim] == 0) {
-      return uniform_status(novaInvalidMemoryLayout,
-                            "Uniform cannot write an expanded tensor whose "
-                            "elements share one address.\n");
+      return error(novaInvalidMemoryLayout,
+                   "Uniform cannot write an expanded tensor whose "
+                   "elements share one address.\n");
     }
     size_t pos = count;
     while (pos > 0 && strides[pos - 1] > ten->strides[dim]) {
@@ -125,14 +102,13 @@ static inline novaStatus_t uniform_check_layout(const Tensor *ten) {
   size_t span = ten->item_size;
   for (size_t i = 0; i < count; ++i) {
     if (strides[i] < span) {
-      return uniform_status(
-          novaInvalidMemoryLayout,
-          "Uniform cannot write a strided tensor with overlapping "
-          "strides.\n");
+      return error(novaInvalidMemoryLayout,
+                   "Uniform cannot write a strided tensor with overlapping "
+                   "strides.\n");
     }
     span += (shape[i] - 1) * strides[i];
   }
-  return uniform_ok_status();
+  return ok();
 }
 
 /**
@@ -168,57 +144,57 @@ typedef struct {
  */
 static novaStatus_t uniform_resolve_range(DTypeTag dtype, float low, float high,
                                           UniformResolvedRange *range) {
-  bool ok = false;
+  bool resolved = false;
   const char *message = nullptr;
-  novaError_t error = novaInvalidValue;
+  novaError_t code = novaInvalidValue;
   switch (dtype) {
   case Float32:
     message = "The interval does not fit float32. Use bounds float32 can "
               "hold.\n";
-    ok = uniform_range_f32(low, high, &range->range32);
+    resolved = uniform_range_f32(low, high, &range->range32);
     break;
   case Float64:
     message = "The interval does not fit float64. Use bounds float64 can "
               "hold.\n";
-    ok = uniform_range_f64(low, high, &range->base64, &range->span64);
+    resolved = uniform_range_f64(low, high, &range->base64, &range->span64);
     break;
   case Float16:
     message = "The interval does not fit the float16 format. Use bounds "
               "the format can hold.\n";
-    ok = uniform_range_narrow(low, high, uniform_fp16_value,
-                              uniform_fp16_pattern, UNIFORM_GRID_MASK_16,
-                              UNIFORM_FP16_MAX_FINITE, &range->range32);
+    resolved = uniform_range_narrow(low, high, uniform_fp16_value,
+                                    uniform_fp16_pattern, UNIFORM_GRID_MASK_16,
+                                    UNIFORM_FP16_MAX_FINITE, &range->range32);
     break;
   case BFloat16:
     message = "The interval does not fit the bfloat16 format. Use bounds "
               "the format can hold.\n";
-    ok = uniform_range_narrow(low, high, uniform_bf16_value,
-                              uniform_bf16_pattern, UNIFORM_GRID_MASK_16,
-                              UNIFORM_BF16_MAX_FINITE, &range->range32);
+    resolved = uniform_range_narrow(low, high, uniform_bf16_value,
+                                    uniform_bf16_pattern, UNIFORM_GRID_MASK_16,
+                                    UNIFORM_BF16_MAX_FINITE, &range->range32);
     break;
   case Float8E4M3fn:
     message = "The interval does not fit the float8_e4m3fn format. Use "
               "bounds the format can hold.\n";
-    ok = uniform_range_narrow(low, high, uniform_fp8e4m3_value,
-                              uniform_fp8e4m3_pattern, UNIFORM_GRID_MASK_8,
-                              UNIFORM_FP8E4M3_MAX_FINITE, &range->range32);
+    resolved = uniform_range_narrow(
+        low, high, uniform_fp8e4m3_value, uniform_fp8e4m3_pattern,
+        UNIFORM_GRID_MASK_8, UNIFORM_FP8E4M3_MAX_FINITE, &range->range32);
     break;
   case Float8E5M2:
     message = "The interval does not fit the float8_e5m2 format. Use "
               "bounds the format can hold.\n";
-    ok = uniform_range_narrow(low, high, uniform_fp8e5m2_value,
-                              uniform_fp8e5m2_pattern, UNIFORM_GRID_MASK_8,
-                              UNIFORM_FP8E5M2_MAX_FINITE, &range->range32);
+    resolved = uniform_range_narrow(
+        low, high, uniform_fp8e5m2_value, uniform_fp8e5m2_pattern,
+        UNIFORM_GRID_MASK_8, UNIFORM_FP8E5M2_MAX_FINITE, &range->range32);
     break;
   default:
     message = "No uniform operation for this data type.\n";
-    error = novaDtypeNotSupported;
+    code = novaDtypeNotSupported;
     break;
   }
-  if (ok) {
-    return uniform_ok_status();
+  if (resolved) {
+    return ok();
   }
-  return (novaStatus_t){.err = error, .message = message};
+  return error(code, message);
 }
 
 /**
@@ -309,7 +285,7 @@ static novaStatus_t uniform_device_fill(const UniformParams *params,
     generator_gpu_commit_u32(gen, &plan);
   }
   version_handle_bump(&ten->version);
-  return uniform_release_lease(&lease, leased, uniform_ok_status());
+  return uniform_release_lease(&lease, leased, ok());
 }
 
 /**
@@ -338,11 +314,9 @@ novaStatus_t uniform(const UniformParams *params) {
   const bool host = in_host(ten);
   const bool device = in_device(ten);
   if (!meta && !host && !device) {
-    return (novaStatus_t){
-        .err = novaInvalidTensor,
-        .message = "Uniform fills need an allocated host, device or meta "
-                   "tensor.\n",
-    };
+    return error(novaInvalidTensor,
+                 "Uniform fills need an allocated host, device or meta "
+                 "tensor.\n");
   }
   const novaStatus_t layout_status = uniform_check_layout(ten);
   if (layout_status.err != novaSuccess) {
@@ -356,19 +330,17 @@ novaStatus_t uniform(const UniformParams *params) {
   }
   if (meta) {
     version_handle_bump(&ten->version);
-    return uniform_ok_status();
+    return ok();
   }
   if (device && params->generator != nullptr &&
       params->generator->engine != Philox4x32) {
-    return (novaStatus_t){
-        .err = novaInvalidValue,
-        .message = "Xoshiro cannot run on device. Use Philox4x32 for GPU "
-                   "streams.\n",
-    };
+    return error(novaInvalidValue,
+                 "Xoshiro cannot run on device. Use Philox4x32 for GPU "
+                 "streams.\n");
   }
   if (ten->size == 0U) {
     version_handle_bump(&ten->version);
-    return uniform_ok_status();
+    return ok();
   }
   prepared.strided = !is_contiguous(ten);
   const uintptr_t addr = (uintptr_t)(ten->data.data + ten->offset);

@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <mutex>
 #include <random>
+#include <string>
 #include <thread>
 #include <unordered_set>
 
@@ -325,6 +326,29 @@ TEST(MemoryAllocator, DoubleFree) {
 
   EXPECT_FALSE(release(&handle, &st));
   expectError(st, novaInvalidHandle, "third release");
+}
+
+/// @brief Earlier Rust error messages stay valid after later failures.
+TEST(MemoryAllocator, ErrorMessagesRemainValidAcrossFailures) {
+  novaStatus_t st{};
+  RustHandle handle = reserve(256, 256, "cpu", -1, false, 64, &st);
+  expectOk(st, "reserve");
+  ASSERT_TRUE(is_valid_handle(&handle));
+  EXPECT_TRUE(release(&handle, &st));
+  expectOk(st, "release");
+
+  novaStatus_t first{};
+  EXPECT_FALSE(release(&handle, &first));
+  expectError(first, novaInvalidHandle, "first failed release");
+  ASSERT_NE(first.message, nullptr);
+  const std::string saved(first.message);
+
+  for (int i = 0; i < 8; ++i) {
+    novaStatus_t later{};
+    EXPECT_FALSE(release(&handle, &later));
+    expectError(later, novaInvalidHandle, "later failed release");
+  }
+  EXPECT_STREQ(first.message, saved.c_str());
 }
 
 /// @brief Stress-tests concurrent host reservations and releases.

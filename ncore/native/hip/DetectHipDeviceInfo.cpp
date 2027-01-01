@@ -135,10 +135,7 @@ hipDetectedDeviceAttrs_t queryHipDeviceAttributes(int32_t device_id,
                             device_id) != hipSuccess) {
     maxThreadsPerMP = 0;
   }
-  *status = {
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  *status = ok();
   return {.maxThreadsPerMultiProcessor = maxThreadsPerMP};
 }
 
@@ -193,10 +190,7 @@ hipDetectedDeviceProps_t queryHipDeviceProperties(int32_t device_id,
       prop.gcnArchName, static_cast<uint32_t>(prop.multiProcessorCount),
       static_cast<uint32_t>(prop.clockRate));
 
-  *status = {
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  *status = ok();
   return {
       .isAvailable = true,
       .name = prop.name,
@@ -240,10 +234,7 @@ hipDetectedDeviceAttrs_t getHipDeviceAttributes(int32_t device_id,
                                                 novaStatus_t *status) noexcept {
   const auto cached = attrsCache.get(device_id);
   if (cached.has_value()) {
-    *status = {
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    *status = ok();
     return *cached;
   }
   novaStatus_t queryStatus{};
@@ -264,10 +255,7 @@ hipDetectedDeviceProps_t getHipDeviceProperties(int32_t device_id,
                                                 novaStatus_t *status) noexcept {
   const auto cached = propsCache.get(device_id);
   if (cached.has_value()) {
-    *status = {
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    *status = ok();
     return *cached;
   }
   novaStatus_t queryStatus{};
@@ -326,10 +314,7 @@ novaStatus_t printHipDeviceInfo(int32_t device_id, bool verbose) {
               << "   Runtime Version:       " << NCORE_LOG_VALUE
               << result.runtimeVersion << "\n"
               << NCORE_LOG_RESET;
-    return {
-        .err = novaSuccess,
-        .message = nova_get_error_msg(novaSuccess, nullptr),
-    };
+    return ok();
   }
 
   std::cout << NCORE_LOG_PREFIX << " [HIP] Device " << device_id << " "
@@ -343,24 +328,19 @@ novaStatus_t printHipDeviceInfo(int32_t device_id, bool verbose) {
             << " | Runtime " << NCORE_LOG_VALUE << "v" << result.runtimeVersion
             << "\n"
             << NCORE_LOG_RESET;
-  return {
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
+  return ok();
 }
 
 #else // !__has_include(<hip/hip_runtime_api.h>)
 
 /// @brief Stub: HIP runtime headers not available.
 novaStatus_t printHipDeviceInfo(int32_t, bool) {
-  return {.err = novaBackendNotCompiled,
-          .message = nova_get_error_msg(novaBackendNotCompiled, nullptr)};
+  return error(novaBackendNotCompiled, nullptr);
 }
 
 /// @brief Stub: HIP runtime headers not available.
 hipDetectedDeviceProps_t getHipDeviceProperties(int32_t, novaStatus_t *status) {
-  status->err = novaBackendNotCompiled;
-  status->message = nova_get_error_msg(novaBackendNotCompiled, nullptr);
+  *status = error(novaBackendNotCompiled, nullptr);
   return {.isAvailable = false};
 }
 
@@ -371,8 +351,7 @@ hipDetectedDeviceProps_t getHipDeviceProperties(novaStatus_t *status) {
 
 /// @brief Stub: HIP runtime headers not available.
 hipDetectedDeviceAttrs_t getHipDeviceAttributes(int32_t, novaStatus_t *status) {
-  status->err = novaBackendNotCompiled;
-  status->message = nova_get_error_msg(novaBackendNotCompiled, nullptr);
+  *status = error(novaBackendNotCompiled, nullptr);
   return {.maxThreadsPerMultiProcessor = 0};
 }
 

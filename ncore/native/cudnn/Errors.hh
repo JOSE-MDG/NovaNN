@@ -11,18 +11,10 @@
 
 namespace ncore::cudnn {
 
-/// @brief Build the success status.
-inline novaStatus_t okStatus() noexcept {
-  return {
-      .err = novaSuccess,
-      .message = nova_get_error_msg(novaSuccess, nullptr),
-  };
-}
-
 /// @brief Translate a cuDNN status into a Nova status.
 inline novaStatus_t mapStatus(cudnnStatus_t status) noexcept {
   if (status == CUDNN_STATUS_SUCCESS) {
-    return okStatus();
+    return ok();
   }
   const int code = static_cast<int>(status);
   novaError_t mapped = novaInternalError;
@@ -51,10 +43,7 @@ inline novaStatus_t mapStatus(cudnnStatus_t status) noexcept {
   } else if (code >= 5000 && code < 6000) {
     mapped = novaKernelExecutionError;
   }
-  return {
-      .err = mapped,
-      .message = nova_get_error_msg(mapped, nullptr),
-  };
+  return error(mapped, nullptr);
 }
 
 /// @brief Report whether a cuDNN status is a capability limitation.
@@ -67,14 +56,6 @@ inline bool capabilityError(cudnnStatus_t status) noexcept {
 inline bool unsupported(cudnnStatus_t status) noexcept {
   const int code = static_cast<int>(status);
   return code >= 3000 && code < 4000;
-}
-
-/// @brief Build a step-down status for capability refusals.
-inline novaStatus_t stepDownStatus() noexcept {
-  return {
-      .err = novaStepDown,
-      .message = nova_get_error_msg(novaStepDown, nullptr),
-  };
 }
 
 } // namespace ncore::cudnn

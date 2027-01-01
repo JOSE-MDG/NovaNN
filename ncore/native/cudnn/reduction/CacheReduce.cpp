@@ -51,7 +51,7 @@ novaStatus_t tryLegacy(CudnnDeviceState &state, const CudnnReduceKey &key,
   } else if (status.err != novaStepDown) {
     return status;
   }
-  return okStatus();
+  return ok();
 }
 
 /// @brief Try building the Graph plan for one key.
@@ -64,7 +64,7 @@ novaStatus_t tryGraph(CudnnDeviceState &state, const CudnnReduceKey &key,
   } else if (status.err != novaStepDown) {
     return status;
   }
-  return okStatus();
+  return ok();
 }
 
 /// @brief Apply the structural policy and build the selected vendor plan.
@@ -72,7 +72,7 @@ novaStatus_t buildPlan(CudnnDeviceState &state, const CudnnReduceKey &key,
                        CudnnReducePlan &plan) {
   const CudnnDecision decision = chooseTarget(key);
   if (decision.target == CudnnTarget::StepDown) {
-    return okStatus();
+    return ok();
   }
   if (decision.target == CudnnTarget::Legacy) {
     novaStatus_t status = tryLegacy(state, key, plan);
@@ -92,7 +92,7 @@ novaStatus_t buildPlan(CudnnDeviceState &state, const CudnnReduceKey &key,
     if (status.err != novaSuccess || plan.api == CudnnApi::Legacy) {
       return status;
     }
-    return okStatus();
+    return ok();
   }
   return tryGraph(state, key, GraphEnginePolicy::PreferGeneric, plan);
 }
@@ -114,7 +114,7 @@ novaStatus_t executeCudnnReduce(const CudnnReduceKey &key, const void *src,
     if (plan.api == CudnnApi::Graph) {
       return plan.graph.execute(src, dst);
     }
-    return stepDownStatus();
+    return error(novaStepDown, nullptr);
   };
   return reduceCache()->withEntry(deviceId, &key, sizeof(key), create, use);
 }
