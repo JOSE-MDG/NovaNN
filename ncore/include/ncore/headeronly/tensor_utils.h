@@ -191,9 +191,9 @@ static inline size_t compute_size(const shape_t shape, size_t ndims) {
  *                      entries).
  * @param[in]  dtype    Element data type (@ref DType_).
  * @param[in]  ndims    Number of dimensions.
- * @param[out] status   Receives @ref novaInvalidShape when the last
- *                      dimension is not divisible by the packing
- *                      factor.
+ * @param[out] status   Receives @ref novaSuccess on success, or
+ *                      @ref novaInvalidShape when the last dimension
+ *                      is not divisible by the packing factor.
  *
  * On error @p storage still holds a verbatim copy of @p shape
  * (the copy runs before the divisibility check), so check @p status
@@ -202,6 +202,7 @@ static inline size_t compute_size(const shape_t shape, size_t ndims) {
 static inline void storage_shape_(shape_t storage, const shape_t shape,
                                   DType_ dtype, size_t ndims,
                                   novaStatus_t *status) {
+  *status = ok();
   if (ndims == 0) {
     return;
   }
@@ -209,10 +210,10 @@ static inline void storage_shape_(shape_t storage, const shape_t shape,
   memcpy(storage, shape, ndims * sizeof(size_t));
   if (packing > 1) {
     if (storage[ndims - 1] % packing != 0) {
-      status->err = novaInvalidShape;
-      status->message =
-          "The last dimension must be a multiple of the dtype packing "
-          "factor\n";
+      *status =
+          error(novaInvalidShape,
+                "The last dimension must be a multiple of the dtype packing "
+                "factor\n");
       return;
     }
     storage[ndims - 1] /= packing;
@@ -458,8 +459,7 @@ static inline Tensor create_unallocated_tensor(const shape_t shape,
     return tensor;
   }
 
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
   if (requires_grad) {
     tensor.grad = create_unallocated_grad_tensor(shape, dtype, device,
                                                  pin_memory, ndims, status);
@@ -504,9 +504,9 @@ create_unallocated_grad_tensor(const shape_t shape, DType_ dtype,
                                novaStatus_t *status) {
   TensorGrad grad = allocate_grad_shell();
   if (grad == nullptr) {
-    status->err = novaInvalidPointer;
-    status->message =
-        "Failed to allocate gradient tensor: malloc returned nullptr\n";
+    *status =
+        error(novaInvalidPointer,
+              "Failed to allocate gradient tensor: malloc returned nullptr\n");
     return nullptr;
   }
   *grad = create_unallocated_tensor(shape, dtype, device, false, pin_memory,
@@ -572,8 +572,7 @@ static inline Tensor create_unallocated_scalar_tensor(DType_ dtype,
     return tensor;
   }
 
-  status->err = novaSuccess;
-  status->message = nova_get_error_msg(novaSuccess, nullptr);
+  *status = ok();
   if (requires_grad) {
     tensor.grad = create_unallocated_scalar_grad_tensor(dtype, device,
                                                         pin_memory, status);
@@ -613,9 +612,9 @@ create_unallocated_scalar_grad_tensor(DType_ dtype, Device_ device,
                                       bool pin_memory, novaStatus_t *status) {
   TensorGrad grad = allocate_grad_shell();
   if (grad == nullptr) {
-    status->err = novaInvalidPointer;
-    status->message =
-        "Failed to allocate gradient tensor: malloc returned nullptr\n";
+    *status =
+        error(novaInvalidPointer,
+              "Failed to allocate gradient tensor: malloc returned nullptr\n");
     return nullptr;
   }
   *grad = create_unallocated_scalar_tensor(dtype, device, false, pin_memory,
