@@ -317,6 +317,13 @@ TEST(TensorCopies, MetaTensorMetadataOnlyCopy) {
   expectMetadataEqual(scv, dcv);
 }
 
+TEST(TensorCopies, NullSourceWritesSuccess) {
+  novaStatus_t st = error(novaInvalidValue, "stale");
+  Tensor dst{};
+  deepcopy(nullptr, &dst, &st);
+  expectOk(st, "null source no-op");
+}
+
 TEST(TensorCopies, NullDestinationReportsInvalidTensor) {
   novaStatus_t st{};
   TensorCXX src({2}, kFloat32, kDeviceCPU, false, false, &st);
