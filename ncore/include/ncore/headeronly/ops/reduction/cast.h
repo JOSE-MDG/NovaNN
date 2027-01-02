@@ -38,13 +38,12 @@ typedef struct {
  *
  * @details
  * When @p src already carries @p compute, the view aliases @p src and
- * nothing is allocated. Otherwise, when @p src is strided, it is first
- * materialized into a contiguous copy because @ref cast() consumes
- * contiguous storage; then a temporary tensor of the same logical shape
- * in @p compute is created, filled through @ref cast(), and handed back
- * owned. The contiguous copy is collected before returning. On failure
- * nothing is left acquired: temporaries created along the way are
- * collected before returning.
+ * nothing is allocated. Otherwise a temporary tensor of the same logical
+ * shape in @p compute is created, filled through @ref cast(), and handed
+ * back owned. The source may be strided, broadcast or offset; @ref cast()
+ * reads it directly into the contiguous temporary. On failure nothing is
+ * left acquired: temporaries created along the way are collected before
+ * returning.
  *
  * @param[in]  src     Operand to read.
  * @param[in]  compute Compute dtype the reduction runs in.
@@ -64,37 +63,19 @@ reduce_cast_acquire(const Tensor *src, DType_ compute, ReduceCastView *out) {
     return ok();
   }
   novaStatus_t status = {};
-  const Tensor *cast_src = src;
-  Tensor contiguous_src = {};
-  bool materialized = false;
-  if (!is_contiguous(src)) {
-    contiguous_src = contiguous(src, &status);
-    if (status.err != novaSuccess) {
-      return status;
-    }
-    cast_src = &contiguous_src;
-    materialized = true;
-  }
   Tensor temp = {};
-  if (is_scalar(cast_src)) {
-    temp =
-        create_scalar_tensor(compute, cast_src->device, false, false, &status);
+  if (is_scalar(src)) {
+    temp = create_scalar_tensor(compute, src->device, false, false, &status);
   } else {
     shape_t logical = {};
-    logical_shape_(logical, cast_src->shape, cast_src->dtype, cast_src->ndims);
-    temp = create_tensor(logical, compute, cast_src->device, false, false,
-                         cast_src->ndims, &status);
+    logical_shape_(logical, src->shape, src->dtype, src->ndims);
+    temp = create_tensor(logical, compute, src->device, false, false,
+                         src->ndims, &status);
   }
   if (status.err != novaSuccess) {
-    if (materialized) {
-      (void)collect(&contiguous_src);
-    }
     return status;
   }
-  status = cast(cast_src, &temp, compute);
-  if (materialized) {
-    (void)collect(&contiguous_src);
-  }
+  status = cast(src, &temp, compute);
   if (status.err != novaSuccess) {
     (void)collect(&temp);
     return status;
