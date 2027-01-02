@@ -35,6 +35,7 @@ class GpuOracleEquivalence : public ::testing::TestWithParam<PairInfo> {};
 
 } // namespace
 
+/// @brief Every supported pair matches the CPU scalar reference bitwise.
 TEST_P(GpuOracleEquivalence, DeviceMatchesCpuBitwise) {
   NOVA_TEST_REQUIRE_GPU();
   const PairInfo &prm = GetParam();
