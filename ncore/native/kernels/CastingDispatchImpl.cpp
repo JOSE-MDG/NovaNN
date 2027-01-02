@@ -7,8 +7,8 @@
  * declared in @ref casting.h.  It resolves the active compute device
  * at run time and forwards the request to the CUDA kernel
  * (@ref launchCudaDtypeCastingKernel from @c DtypeCastingKernel.cu)
- * or the HIP kernel (@ref launchHipDtypeCastingKernel from
- * @c DtypeCastingKernel.hip).  The dispatch uses a static
+ * or the generated HIP kernel (@ref launchHipDtypeCastingKernel from
+ * the hipify output of the same source).  The dispatch uses a static
  * @c std::unordered_map<DeviceKind, kernel_t> lookup table populated
  * at compile time based on which backends are enabled
  * (@c NOVA_HAS_CUDA, @c NOVA_HAS_HIP). The detection flow itself
@@ -20,8 +20,8 @@
  *
  * @see casting.h               Public interface for this module.
  * @see KernelDispatcher.hpp    Shared backend-resolution flow.
- * @see DtypeCastingKernel.cu   CUDA kernel implementation.
- * @see DtypeCastingKernel.hip  HIP kernel implementation.
+ * @see DtypeCastingKernel.cu   CUDA kernel implementation and HIP translation
+ *                              source.
  */
 
 #include <unordered_map>
@@ -107,7 +107,9 @@ const std::unordered_map<DeviceKind, kernel_t> KERNEL_DISPATCHER = {
  *
  * @return @ref novaSuccess on success, or an error status.
  *
- * @pre  @p src and @p dst must be valid tensors with matching shape.
+ * @pre  @p src and @p dst must be non-null, allocated on the same GPU
+ *       device, have matching logical shapes and a supported dtype pair.
+ * @pre  @p dst must be dense, contiguous and have no byte offset.
  * @pre  At least one compute device must be available.
  * @post On success, @p dst contains the casted elements.
  *
@@ -116,12 +118,5 @@ const std::unordered_map<DeviceKind, kernel_t> KERNEL_DISPATCHER = {
  */
 extern "C" novaStatus_t launchDtypeCastingKernel(const Tensor *src,
                                                  Tensor *dst) {
-  if (!device_equal(src->device, dst->device)) {
-    novaStatus_t status;
-    status = error(novaInvalidDevice,
-                   "casting requires source and destination on the same "
-                   "device\n");
-    return status;
-  }
   return ncore::dispatch::launch(dst->device.id, KERNEL_DISPATCHER, src, dst);
 }

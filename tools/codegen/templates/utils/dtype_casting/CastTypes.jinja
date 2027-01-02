@@ -1,0 +1,269 @@
+{#-
+  Cast scalar type predicates, destination clamp expressions and bounds
+  helpers used by the generated scalar kernels.
+-#}
+{#-
+  Returns a C-style cast prefix for a given dtype abbreviation, e.g.
+  "(int8)" for "s8", meant to be prepended directly to an expression in
+  generated code (e.g. `d[i] = {{ cast_expr(dst_abbr) }}s[i];` produces
+  `d[i] = (int8)s[i];`).
+
+  Only f32/f64 and the integer dtypes have an entry, since those are the
+  only types with a real, directly-usable C type name to cast to.
+  Reduced-precision float dtypes (fp16, bf16, fp8e4m3, fp8e5m2, fp4e2m1)
+  fall through to the `else` branch and return an empty string, since
+  those types are never produced via a plain C cast -- only via their
+  dedicated to_float/from_float conversion functions (see
+  sig.to_float_signature / sig.from_float_signature).
+
+  @param abbr  Destination dtype abbreviation (e.g. "s8", "f32", "fp16").
+  @return      A parenthesized C cast (e.g. "(int8)"), or "" if `abbr`
+               has no entry in this macro.
+-#}
+{%- macro cast_expr(abbr) -%}
+  {%- if abbr == "f32" -%}
+    (float)
+  {%- elif abbr == "f64" -%}
+    (double)
+  {%- elif abbr == "s8" -%}
+    (int8)
+  {%- elif abbr == "s16" -%}
+    (int16)
+  {%- elif abbr == "s32" -%}
+    (int32)
+  {%- elif abbr == "s64" -%}
+    (int64)
+  {%- elif abbr == "u8" -%}
+    (uint8)
+  {%- elif abbr == "u16" -%}
+    (uint16)
+  {%- elif abbr == "u32" -%}
+    (uint32)
+  {%- elif abbr == "u64" -%}
+    (uint64)
+  {%- else -%}
+  {%- endif -%}
+{%- endmacro -%}
+
+{#- Predicate macros used to branch the scalar saturation/conversion
+    code generated below. Each returns the string "true" or "false"
+    (compared with `== "true"`, since Jinja renders macro output as text). -#}
+
+{#-
+  @param abbr  Dtype abbreviation.
+  @return      "true" if `abbr` is any integer dtype (signed or
+               unsigned), "false" otherwise.
+-#}
+{%- macro is_integer_dst(abbr) -%}
+  {%- if abbr in ("s8", "s16", "s32", "s64",
+      "u8", "u16", "u32", "u64") -%}
+    true
+  {%- else -%}
+    false
+  {%- endif -%}
+{%- endmacro -%}
+
+{#-
+  @param abbr  Dtype abbreviation.
+  @return      "true" if `abbr` is a signed integer dtype (s8/s16/s32/s64),
+               "false" otherwise. Used to pick between gen_clamp_signed()
+               and gen_clamp_unsigned() in gen_clamp().
+-#}
+{%- macro is_signed_dst(abbr) -%}
+  {%- if abbr in ("s8", "s16", "s32", "s64") -%}
+    true
+  {%- else -%}
+    false
+  {%- endif -%}
+{%- endmacro -%}
+
+{#-
+  @param abbr  Dtype abbreviation.
+  @return      "true" if `abbr` is an unsigned integer dtype
+               (u8/u16/u32/u64), "false" otherwise.
+-#}
+{%- macro is_unsigned_dst(abbr) -%}
+  {%- if abbr in ("u8", "u16", "u32", "u64") -%}
+    true
+  {%- else -%}
+    false
+  {%- endif -%}
+{%- endmacro -%}
+
+{#-
+  @param abbr  Dtype abbreviation.
+  @return      "true" if `abbr` is one of the float source dtypes that
+               get converted through an intermediate `float` (all reduced-
+               precision floats plus f32 itself), "false" otherwise. f64
+               is deliberately excluded, since f64 sources are used
+               directly as `double` in emit_kernel_body() rather than
+               being routed through a `float` intermediate.
+-#}
+{%- macro is_float_src(abbr) -%}
+  {%- if abbr in ("f32", "fp16", "bf16",
+      "fp8e4m3", "fp8e5m2", "fp4e2m1") -%}
+    true
+  {%- else -%}
+    false
+  {%- endif -%}
+{%- endmacro -%}
+
+{#-
+  @param abbr  Dtype abbreviation.
+  @return      "true" if `abbr` is "f64", "false" otherwise.
+
+  Used by bounds_var() to pick the f32 vs f64 sub-table of
+  rules.funcs.integers_bound (see bounds_var() docstring). Also the
+  counterpart to is_float_src() for dst/src classification.
+-#}
+{%- macro is_double_src(abbr) -%}
+  {%- if abbr == "f64" -%}
+    true
+  {%- else -%}
+    false
+  {%- endif -%}
+{%- endmacro -%}
+
+{#-
+  Looks up the literal min/max bound for a destination integer dtype from
+  the rules file, to use as a clamp bound in generated saturation code
+  (e.g. bounds_var("s8", "min", "fp16") might yield "-32768.0").
+
+  The bound is precision-specific: rules.funcs.integers_bound has separate
+  "f32" and "f64" sub-tables, because INT32_MAX/UINT32_MAX/INT64_MAX/
+  UINT64_MAX are not exactly representable in either float or double, and
+  the largest exactly-representable value <= the true type max differs
+  between the two precisions (e.g. s64 max is 9223371487098961920.0 in
+  float32 but 9223372036854774784.0 in double). Reusing one literal for
+  both precisions would let the clamp's upper bound round past the
+  destination type's actual max, producing an out-of-range value that
+  overflows on the subsequent (dsttype) cast. src_abbr selects which
+  sub-table to read via is_double_src(): "f64" for an f64 source, "f32"
+  for every other (reduced-precision or f32) source, since all of those
+  are routed through a `float` intermediate in emit_kernel_body().
+
+  @param dst_abbr  Destination integer dtype abbreviation (e.g. "s8").
+  @param bound     Which bound to fetch: "min" or "max".
+  @param src_abbr  Source dtype abbreviation, selects the f32/f64 sub-table.
+  @return          The bound literal as defined in
+                    rules.funcs.integers_bound[precision][dst_abbr][bound].
+-#}
+{%- macro bounds_var(dst_abbr, bound, src_abbr) -%}
+  {%- if is_double_src(src_abbr) == "true" -%}
+    {{ rules.funcs.integers_bound.f64[dst_abbr][bound] }}
+  {%- else -%}
+    {{ rules.funcs.integers_bound.f32[dst_abbr][bound] }}
+  {%- endif -%}
+{%- endmacro -%}
+
+{#-
+  Returns the "f" suffix to append to a clamp bound literal so its type
+  matches the value being compared against it in generated C code. When
+  the source is a float-typed intermediate (is_float_src), the bound
+  needs an explicit "f" suffix so the comparison is float-vs-float
+  (e.g. `v < -128.0f`) rather than float-vs-double, which would otherwise
+  silently promote the comparison. No suffix is added for f64 sources
+  (compared as `double`, which is the default literal type) or integer
+  sources.
+
+  @param src_abbr  Source dtype abbreviation (e.g. "fp16", "f64").
+  @return          "f" if the source converts through `float`, "" otherwise.
+-#}
+{%- macro sat_suffix(src_abbr) -%}
+  {%- if is_float_src(src_abbr) == "true" -%}
+    f
+  {%- else -%}
+  {%- endif -%}
+{%- endmacro -%}
+
+{#-
+  Generates the ternary clamp expression for casting `val` into a signed
+  integer destination: maps NaN to `nan_r`, then clamps `val` into
+  [dst_min, dst_max] before the caller casts the result to dsttype.
+
+  @param val       Expression to clamp (e.g. "v", "lo", "hi").
+  @param dst_abbr  Signed integer destination dtype abbreviation (e.g. "s8").
+  @param src_abbr  Source dtype abbreviation, used only to pick the bound
+                    literal's suffix via sat_suffix().
+  @param nan_r     Replacement value emitted when `val` is NaN.
+  @return          A C ternary expression, e.g.:
+                    `isnan(v) ? 0 : (v < -128.0f ? -128.0f : (v > 127.0f ? 127.0f : v))`
+-#}
+{%- macro gen_clamp_signed(val, dst_abbr, src_abbr, nan_r) -%}
+  isnan({{ val }}) ? {{ nan_r }} : ({{ val }} < {{ bounds_var(dst_abbr, "min", src_abbr) }}{{ sat_suffix(src_abbr) }} ? {{ bounds_var(dst_abbr, "min", src_abbr) }}{{ sat_suffix(src_abbr) }} : ({{ val }} > {{ bounds_var(dst_abbr, "max", src_abbr) }}{{ sat_suffix(src_abbr) }} ? {{ bounds_var(dst_abbr, "max", src_abbr) }}{{ sat_suffix(src_abbr) }} : {{ val }}))
+{%- endmacro -%}
+
+{#-
+  Generates the ternary clamp expression for casting `val` into an
+  unsigned integer destination. Unlike gen_clamp_signed(), the lower
+  bound is a hardcoded `0` rather than a looked-up minimum: any value
+  <= 0 saturates to 0 regardless of destination width, since unsigned
+  dtypes have no representable negative range and casting a negative
+  float to unsigned is UB in C.
+
+  @param val       Expression to clamp (e.g. "v", "lo", "hi").
+  @param dst_abbr  Unsigned integer destination dtype abbreviation (e.g. "u8").
+  @param src_abbr  Source dtype abbreviation, used only to pick the bound
+                    literal's suffix via sat_suffix().
+  @param nan_r     Replacement value emitted when `val` is NaN.
+  @return          A C ternary expression, e.g.:
+                    `isnan(v) ? 0 : (v <= 0 ? 0 : (v > 255.0f ? 255.0f : v))`
+-#}
+{%- macro gen_clamp_unsigned(val, dst_abbr, src_abbr, nan_r) -%}
+  {%- if src_abbr == "fp4e2m1" -%}
+    {{ val }} <= 0 ? 0 : ({{ val }} > {{ bounds_var(dst_abbr, "max", src_abbr) }}{{ sat_suffix(src_abbr) }} ? {{ bounds_var(dst_abbr, "max", src_abbr) }}{{ sat_suffix(src_abbr) }} : {{ val }})
+  {%- else -%}
+    isnan({{ val }}) ? {{ nan_r }} : ({{ val }} <= 0 ? 0 : ({{ val }} > {{ bounds_var(dst_abbr, "max", src_abbr) }}{{ sat_suffix(src_abbr) }} ? {{ bounds_var(dst_abbr, "max", src_abbr) }}{{ sat_suffix(src_abbr) }} : {{ val }}))
+  {%- endif -%}
+{%- endmacro -%}
+
+{#-
+  Dispatches to gen_clamp_signed() or gen_clamp_unsigned() depending on
+  whether the destination dtype is signed or unsigned. This is the entry
+  point used by emit_kernel_body() wherever a saturating float->integer
+  clamp needs to be generated.
+
+  @param val       Expression to clamp (e.g. "v", "lo", "hi").
+  @param dst_abbr  Integer destination dtype abbreviation.
+  @param src_abbr  Source dtype abbreviation, forwarded to sat_suffix().
+  @param nan_r     Replacement value emitted when `val` is NaN.
+  @return          A C ternary clamp expression, from gen_clamp_signed()
+                    or gen_clamp_unsigned() depending on dst_abbr's signedness.
+-#}
+{%- macro gen_clamp(val, dst_abbr, src_abbr, nan_r) -%}
+  {%- if is_signed_dst(dst_abbr) == "true" -%}
+    {{ gen_clamp_signed(val, dst_abbr, src_abbr, nan_r) }}
+  {%- else -%}
+    {{ gen_clamp_unsigned(val, dst_abbr, src_abbr, nan_r) }}
+  {%- endif -%}
+{%- endmacro -%}
+
+{#-
+  Generates the ternary clamp expression for casting an integer `val` into
+  a s8 or u8 destination. Unlike gen_clamp_signed/gen_clamp_unsigned, the
+  bounds are hardcoded integer literals (no .0 suffix) and no isnan() check
+  is emitted, since integer sources have no NaN encodings.
+
+  Only intended for use with su8_downcast_clamp entries (dest s8 or u8).
+
+  @param val       Expression to clamp (e.g. "s[i]").
+  @param dst_abbr  Destination dtype abbreviation (must be "s8" or "u8").
+  @param src_abbr  Source dtype abbreviation, used to determine signedness.
+  @return          A C ternary clamp expression without isnan(), e.g.:
+                    `(v < -128 ? -128 : (v > 127 ? 127 : v))`
+-#}
+{%- macro gen_integer_clamp(val, dst_abbr, src_abbr) -%}
+  {%- if is_signed_dst(dst_abbr) == "true" -%}
+    {%- if is_signed_dst(src_abbr) == "true" -%}
+      ({{ val }} < -128 ? -128 : ({{ val }} > 127 ? 127 : {{ val }}))
+    {%- else -%}
+      ({{ val }} > 127 ? 127 : {{ val }})
+    {%- endif -%}
+  {%- else -%}
+    {%- if is_signed_dst(src_abbr) == "true" -%}
+      ({{ val }} <= 0 ? 0 : ({{ val }} > 255 ? 255 : {{ val }}))
+    {%- else -%}
+      ({{ val }} > 255 ? 255 : {{ val }})
+    {%- endif -%}
+  {%- endif -%}
+{%- endmacro -%}

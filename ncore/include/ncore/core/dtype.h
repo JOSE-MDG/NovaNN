@@ -100,17 +100,9 @@ typedef int64_t int64;
 typedef uint64_t uint64;
 
 /**
- * @brief Cast function pointer type.
- * @param[in]  src Source tensor (read-only)
- * @param[out] dst Destination tensor (write-only, must be same size as src)
- */
-typedef void (*CastFn)(const Tensor *restrict, Tensor *restrict,
-                       novaStatus_t *status);
-
-/**
  * @enum DTypeTag
  * @brief Runtime data-type tag, sequential from 0 so it indexes dispatch
- *        tables (@c cast_dispatch, @c lookup_dtype_sizes). Backed by
+ *        tables (@c cast_cpu_table, @c lookup_dtype_sizes). Backed by
  *        @c uint8_t (C23).
  */
 typedef enum DTypeTag : uint8_t {
@@ -338,40 +330,37 @@ bool is_quantizable_dtype(DType_ dtype);
 /**
  * @brief Cast a tensor's data to a different dtype.
  *
- * Tensors on the compute device dispatch to the GPU casting kernels,
- * which report their own launch status. All other tensors dispatch
- * through the @c cast_dispatch table (defined in @ref dtype.c).  The
- * destination tensor must be pre-allocated with the target dtype and
- * matching shape.
+ * Host tensors use the CPU leaf; device tensors use the native GPU
+ * kernels. The source may be a strided or broadcast view with a byte
+ * offset; the destination is always a dense row-major copy with the
+ * target dtype and matching logical shape. Meta and empty destinations
+ * succeed without touching storage. Cast is out-of-place and does not
+ * advance destination version counters.
  *
- * @param[in]  src           Source tensor.  Must not be @c nullptr.
- * @param[out] dst           Destination tensor (must be
- *                           pre-allocated).  Must not be @c nullptr.
+ * @param[in]  src           Source tensor.
+ * @param[out] dst           Dense row-major destination tensor whose
+ *                           dtype is @p target_dtype.
  * @param[in]  target_dtype  Desired output @ref DTypeTag.
  *
- * @return The selected kernel's status with @p dst holding the
- *         type-converted copy on success, an error status otherwise
- *         (unsupported pair or a GPU launch error).
+ * @return @ref novaSuccess with @p dst holding the converted copy, or
+ *         an error status describing the validation or backend failure.
  *
- * @pre  @p dst must have been created via
- *       @c create_unallocated_tensor() with the correct shape.
+ * @pre  @p src and @p dst must not be @c nullptr.
  */
 novaStatus_t cast(const Tensor *restrict src, Tensor *restrict dst,
                   DType_ target_dtype);
 
 /**
- * @brief Return the @ref CastFn registered for a (source, target)
- *        dtype pair.
+ * @brief Report whether a (source, target) dtype pair has cast maps.
  *
- * Looks up @c cast_dispatch[src_dtype][target_dtype] without
- * executing anything. Identity pairs and unsupported pairs store
- * @c nullptr, so check the pointer before invoking.
+ * Identity pairs, quantized pairs and unsupported combinations return
+ * @c false.
  *
  * @param[in] src_dtype    Source data type.
  * @param[in] target_dtype Destination data type.
- * @return The stored kernel, or @c nullptr.
+ * @return @c true when the pair is supported.
  */
-CastFn get_dispatched_cast_func(DType_ src_dtype, DType_ target_dtype);
+bool cast_supported(DType_ src_dtype, DType_ target_dtype);
 
 /**
  * @brief Return the size in bytes of a given @ref DTypeTag.

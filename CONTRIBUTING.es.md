@@ -85,7 +85,7 @@ Abrir un pull request directamente contra `main` lo rechaza el check
 - Windows: clang-cl y lld-link >= 20.1. MSVC `cl.exe` no es compilador del
   proyecto, salvo como host compiler de nvcc en Windows.
 - Toolchain de Rust para `ncore/memory`
-- Python >= 3.12 con `uv`. `.python-version` fija 3.14.4.
+- Python >= 3.12 con `uv`. `.python-version` fija 3.15.3.
 - Git con soporte de submodules. `thirdParty/vcpkg` está fijado por commit.
 - Opcional: CUDA o HIP, que son mutuamente excluyentes en configuración
   (`-DUSE_CUDA=ON` o `-DUSE_HIP=ON`). HIP solo está disponible en Linux.
@@ -297,9 +297,10 @@ El workflow de GPU simulada es informativo: los runners no tienen GPU y un
 simulador no cubre tiempos ni comportamientos específicos de hardware.
 
 Los jobs de CPU fijan `ubuntu-26.04` porque aporta GCC 15, CMake 4.5,
-clang-format 20.1.8, Rust y Python 3.14.4 sin instalaciones adicionales. El
-simulador de GPU se queda en `ubuntu-24.04`, que es lo que soporta su action de
-setup. Windows usa `windows-2025` e instala una versión fijada de LLVM mediante
+clang-format 20.1.8 y Rust sin instalaciones adicionales; uv descarga el
+intérprete de `.python-version` (3.15.3). El simulador de GPU se queda en
+`ubuntu-24.04`, que es lo que soporta su action de setup. Windows usa
+`windows-2025` e instala una versión fijada de LLVM mediante
 `scripts/ci/install-llvm-windows.ps1`: el STL de VS 2026 exige Clang 22 o
 superior, pero la imagen del runner trae LLVM 20.1.8.
 

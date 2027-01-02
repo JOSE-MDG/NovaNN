@@ -1,13 +1,12 @@
 """Generate one HIP kernel source from its CUDA twin at build time.
 
 Runs hipify-perl on a CUDA kernel, applies the NovaNN project renames
-(backend headers, property queries, launcher names) and the few
-deterministic patches hipify-perl cannot make, then writes the result
-through the codegen engine writer so formatting, mtime handling and
-error reporting match the rest of the toolchain. Only code
-hipify-perl translates completely is admitted: a CUDA-only identifier
-left after patching fails the generation instead of producing a
-broken translation unit.
+from ``renames.yml`` and the few deterministic patches hipify-perl
+cannot make, then writes the result through the codegen engine writer
+so formatting, mtime handling and error reporting match the rest of
+the toolchain. Only code hipify-perl translates completely is admitted:
+a CUDA-only identifier left after patching fails the generation
+instead of producing a broken translation unit.
 """
 
 from __future__ import annotations
@@ -18,6 +17,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+import yaml
 
 from tools.codegen.engine import ClangFormatter, CodeGenEngine
 
@@ -27,25 +27,7 @@ _BANNER = (
     "// GENERATED from {name} by tools/hipify/hipify_kernel.py. Do not edit.\n"
 )
 
-# Project renames hipify-perl does not know: NovaNN backend headers,
-# detected-property queries, transfer entry point and launcher names.
-_RENAMES: tuple[tuple[str, str], ...] = (
-    (r"DetectCudaDeviceInfo\.hpp", "DetectHipDeviceInfo.hpp"),
-    (r"memory/CudaIO\.hpp", "memory/HipIO.hpp"),
-    (r"\bgetCudaDeviceProperties\b", "getHipDeviceProperties"),
-    (r"\bcudaTransfer\b", "hipTransfer"),
-    (r"\bcudaGetLastError\b", "hipGetLastError"),
-    (r"\bcudaMemsetAsync\b", "hipMemsetAsync"),
-    (r"\blaunchCudaContiguousKernel\b", "launchHipContiguousKernel"),
-    (r"\blaunchCudaFillKernel\b", "launchHipFillKernel"),
-    (r"\blaunchCudaRngFillU32Kernel\b", "launchHipRngFillU32Kernel"),
-    (r"\blaunchCudaRngFillU64Kernel\b", "launchHipRngFillU64Kernel"),
-    (r"\blaunchCudaUniformKernel\b", "launchHipUniformKernel"),
-    (r"\blaunchCudaStridedCopyKernel\b", "launchHipStridedCopyKernel"),
-    (r"\b__CUDA_ARCH__\b", "__HIP_DEVICE_COMPILE__"),
-    (r"\bCUDA\b", "HIP"),
-    (r"\bCuda\b", "Hip"),
-)
+_RENAMES_PATH = Path(__file__).with_name("renames.yml")
 
 # hipify-perl wraps the already-cast function pointer in a second
 # reinterpret_cast<const void *>; collapse the pair back to one.
@@ -67,6 +49,46 @@ _LEFTOVER = re.compile(
     r"\b(?:cuda[A-Z]\w*|launchCuda\w+|getCuda\w+|DetectCuda\w*"
     r"|CudaIO\w*)\b|__CUDA_ARCH__|cuda_runtime\.h"
 )
+
+
+def _load_renames() -> tuple[tuple[re.Pattern[str], str], ...]:
+    """Load the project rename rules from ``renames.yml``.
+
+    Returns:
+        Compiled regular-expression patterns paired with replacements.
+
+    Raises:
+        RuntimeError: If the file cannot be read or parsed, or an entry is
+            not a string-to-string mapping or holds an invalid regex.
+    """
+    try:
+        data = yaml.safe_load(_RENAMES_PATH.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise RuntimeError(f"cannot read {_RENAMES_PATH}: {error}") from error
+    except yaml.YAMLError as error:
+        raise RuntimeError(
+            f"invalid YAML in {_RENAMES_PATH}: {error}"
+        ) from error
+    if data is None:
+        return ()
+    if not isinstance(data, dict):
+        raise TypeError(
+            f"{_RENAMES_PATH} must contain a pattern-to-replacement mapping"
+        )
+    rules: list[tuple[re.Pattern[str], str]] = []
+    for pattern, replacement in data.items():
+        if not isinstance(pattern, str) or not isinstance(replacement, str):
+            raise TypeError(
+                f"{_RENAMES_PATH} entries must map strings to strings"
+            )
+        try:
+            compiled = re.compile(pattern)
+        except re.error as error:
+            raise RuntimeError(
+                f"invalid regex {pattern!r} in {_RENAMES_PATH}: {error}"
+            ) from error
+        rules.append((compiled, replacement))
+    return tuple(rules)
 
 
 def _run_hipify(hipify_perl: str, source: Path) -> str:
@@ -111,8 +133,8 @@ def _patch(source: str) -> str:
     Raises:
         RuntimeError: If a CUDA-only identifier survives patching.
     """
-    for pattern, replacement in _RENAMES:
-        source = re.sub(pattern, replacement, source)
+    for pattern, replacement in _load_renames():
+        source = pattern.sub(replacement, source)
     source = _DOUBLE_CAST.sub(r"reinterpret_cast<const void *>(\1)", source)
     source = _ULONG_INIT.sub(
         lambda m: (
@@ -171,7 +193,7 @@ def hipify(
     formatters = True if run_formatters is None else run_formatters
     try:
         text = _patch(_run_hipify(hipify_perl, Path(input_path)))
-    except RuntimeError as error:
+    except (RuntimeError, TypeError) as error:
         typer.echo(f"error: {error}", err=True)
         raise typer.Exit(code=1) from error
 

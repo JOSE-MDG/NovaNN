@@ -254,10 +254,6 @@ owned by the generators and carry a `DO NOT EDIT` banner. Generated
 outputs are:
 
 - `ncore/native/cpu/dtype/DTypeCasting.c`
-- `ncore/include/ncore/native/cpu/dtype/casting.h`
-- `ncore/src/core/tables/cast_tables.c`
-- `ncore/include/ncore/tables/cast_tables.h`
-- `ncore/include/ncore/headeronly/cast.h`
 - `ncore/native/cpu/layout/Fill.c`
 - `ncore/native/cpu/reduction/Sum.c`
 
@@ -268,10 +264,6 @@ uv run --frozen djlint tools/codegen/templates --reformat
 uv run --frozen djlint tools/codegen/templates --check --lint
 uv run --frozen tools/codegen/generate.py gen --all --keep-going --run-formatters
 git diff --exit-code -- ncore/native/cpu/dtype/DTypeCasting.c \
-  ncore/include/ncore/native/cpu/dtype/casting.h \
-  ncore/src/core/tables/cast_tables.c \
-  ncore/include/ncore/tables/cast_tables.h \
-  ncore/include/ncore/headeronly/cast.h \
   ncore/native/cpu/layout/Fill.c \
   ncore/native/cpu/reduction/Sum.c
 ```

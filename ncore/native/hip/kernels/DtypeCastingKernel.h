@@ -7,7 +7,7 @@
  * layer (@ref CastingDispatchImpl.cpp) calls to perform dtype casting
  * on HIP devices.
  *
- * @see DtypeCastingKernel.hip
+ * @see DtypeCastingKernel.cu  CUDA source translated to HIP at build time.
  * @see launchDtypeCastingKernel()
  * @see CastingDispatchImpl.cpp
  */
@@ -42,7 +42,9 @@ extern "C" {
  *         the failure.
  *
  * @pre  Both @p src and @p dst must be allocated on the HIP device.
+ * @pre  The source and destination dtype pair must be supported.
  * @pre  @p src and @p dst must have identical shapes.
+ * @pre  @p dst must be dense, contiguous, and have no byte offset.
  * @post On success, @p dst contains the casted elements.
  *
  * @see launchDtypeCastingKernel()  Device-agnostic dispatch entry point.

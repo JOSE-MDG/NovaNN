@@ -1,0 +1,61 @@
+{#-
+  Dispatch table helpers for cast variant ISA masks and dtype enum tags.
+-#}
+{%- macro isa_expr(variant) -%}
+  {%- if variant.isa -%}
+    SimdIsa{{ variant.isa | join(" | SimdIsa") }}
+  {%- else -%}
+    SimdIsaNone
+  {%- endif -%}
+{%- endmacro -%}
+
+{%- macro emit_table_doc(table) -%}
+/**
+ * @brief Dispatch table for {{ table.src_type_abbr }} to {{ table.dst_type_abbr }}
+ *        conversions.
+ *
+ * Variants, in descending capability order:
+  {%- for variant in table.variants %}
+ * @li @c {{ variant.name }}
+    {%- if variant.is_scalar %} (portable fallback)
+    {%- else %} (requires {{ variant.requires | join(", ") }})
+    {%- endif %}
+  {%- endfor %}
+ */
+{%- endmacro -%}
+
+{%- macro dtype_tag(abbr) -%}
+  {%- if abbr == "fp4e2m1" -%}
+    Float4E2M1fn
+  {%- elif abbr == "fp8e4m3" -%}
+    Float8E4M3fn
+  {%- elif abbr == "fp8e5m2" -%}
+    Float8E5M2
+  {%- elif abbr == "fp8e8m0" -%}
+    Float8E8M0fnu
+  {%- elif abbr == "fp16" -%}
+    Float16
+  {%- elif abbr == "bf16" -%}
+    BFloat16
+  {%- elif abbr == "f32" -%}
+    Float32
+  {%- elif abbr == "f64" -%}
+    Float64
+  {%- elif abbr == "s8" -%}
+    Signed8
+  {%- elif abbr == "s16" -%}
+    Signed16
+  {%- elif abbr == "s32" -%}
+    Signed32
+  {%- elif abbr == "s64" -%}
+    Signed64
+  {%- elif abbr == "u8" -%}
+    UnSigned8
+  {%- elif abbr == "u16" -%}
+    UnSigned16
+  {%- elif abbr == "u32" -%}
+    UnSigned32
+  {%- elif abbr == "u64" -%}
+    UnSigned64
+  {%- endif -%}
+{%- endmacro -%}

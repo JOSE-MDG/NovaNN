@@ -24,12 +24,20 @@
 #include <tests/tensor/TensorUtils.hpp>
 
 #ifdef NOVA_HAS_CUDA
+#include <cuda_runtime.h>
+
+/// @brief Launches the CUDA dtype-casting kernel on @p stream.
 extern "C" novaStatus_t launchCudaDtypeCastingKernel(const Tensor *restrict src,
-                                                     Tensor *restrict dst);
+                                                     Tensor *restrict dst,
+                                                     cudaStream_t stream);
 #endif
 #ifdef NOVA_HAS_HIP
+#include <hip/hip_runtime.h>
+
+/// @brief Launches the HIP dtype-casting kernel on @p stream.
 extern "C" novaStatus_t launchHipDtypeCastingKernel(const Tensor *restrict src,
-                                                    Tensor *restrict dst);
+                                                    Tensor *restrict dst,
+                                                    hipStream_t stream);
 #endif
 
 namespace tests::gpu {
@@ -49,9 +57,9 @@ struct GpuCastPair {
 inline novaStatus_t callBackendLauncher(const Tensor *restrict src,
                                         Tensor *restrict dst) {
 #ifdef NOVA_HAS_CUDA
-  return launchCudaDtypeCastingKernel(src, dst);
+  return launchCudaDtypeCastingKernel(src, dst, nullptr);
 #elifdef NOVA_HAS_HIP
-  return launchHipDtypeCastingKernel(src, dst);
+  return launchHipDtypeCastingKernel(src, dst, nullptr);
 #else
   (void)src;
   (void)dst;
@@ -158,12 +166,12 @@ inline novaStatus_t castOnDevice(GpuCastPair &pair, DType_ target) {
   return cast(&src, &dst, target);
 }
 
-/// @brief Runs the scalar reference kernel on the host pair.
-inline void scalarRef(GpuCastPair &pair, const tests::casting::PairInfo *info) {
+/// @brief Runs the CPU reference cast on the host pair.
+inline void scalarRef(GpuCastPair &pair,
+                      const tests::casting::PairInfo * /*info*/) {
   Tensor src = pair.host.src.mutableCTensor();
   Tensor dst = pair.host.dst.mutableCTensor();
-  novaStatus_t st;
-  info->scalar(&src, &dst, &st);
+  const novaStatus_t st = cast(&src, &dst, pair.host.dst.getDType());
   EXPECT_EQ(st.err, novaSuccess) << tests::common::messageOf(st);
 }
 
