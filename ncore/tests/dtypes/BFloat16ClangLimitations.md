@@ -113,18 +113,17 @@ function, and the return edge of `bf16_from_float` itself under current ROCm
 Clang (see Mechanism 2). Production
 signatures exist for kernel performance and API stability, not for the
 convenience of one compiler's emulation layer; changing them to dodge the ABI
-conversion would hide real behavior our users will meet. So the tests carry
-that burden instead: wherever a `bfloat16` value would cross a call boundary
-under Clang, the suites switch to the software reference path
-(`round_to_nearest_even` / `f32_from_bits`, the same integer math our
-`BFloat16` wrapper has always used), and the handful of kernel-mediated cases
-that cannot be rerouted are omitted with a reason string pointing here. The
-GPU special-values suite applies the reroute to the f32->bf16 probes whose
-rounded result is a bf16 subnormal: their reference is recomputed with
-`round_to_nearest_even` inside the test TU, which has no BF16 target
-features and therefore keeps the integer lowering on Clang. On
-GCC, nothing changes: the native hardware path stays fully exercised. If a
-future Clang stops canonicalizing at ABI edges, deleting these guards should
+conversion would hide real behavior our users will meet. The generated
+casting kernels avoid those edges altogether: BF16 scalar and SIMD paths
+load and store raw 16-bit patterns through `bf16_bits_from_float` /
+`bf16_float_from_bits` (and integer-RNE vector helpers), so the casting
+suites and GPU special-values suite exercise every BF16 pair on Clang with
+no skips. Direct tests of the `bfloat16`-typed C API still switch to the
+software reference path (`round_to_nearest_even` / `f32_from_bits`, the same
+integer math our `BFloat16` wrapper has always used) where a `bfloat16`
+value would cross a call boundary under Clang. On GCC, nothing changes: the
+native hardware path stays fully exercised. If a future Clang stops
+canonicalizing at ABI edges, deleting the remaining direct-API guards should
 make every suite pass unchanged; that is the day we look forward to.
 
 ## References
