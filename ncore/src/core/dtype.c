@@ -4,39 +4,27 @@
  *
  * @details
  * Classification queries index precomputed boolean lookup tables
- * from @ref dtype_tables.h (O(1), no switch); casting resolves the
- * element-wise kernel through the @c cast_dispatch 2D array,
- * defined in @c cast_dispatch_tables.c.  GPU-resident tensors go to
- * the GPU casting kernels.  All state is read-only after process
- * startup, so every function is thread-safe.
+ * from @ref dtype_tables.h (O(1), no switch); casting validates the
+ * request once and routes host tensors to @ref cast_cpu_impl() and
+ * device tensors to the GPU casting kernels.  All state is read-only
+ * after process startup, so every function is thread-safe.
  *
  * @see dtype.h          Public API declarations and DTypeTag enum.
  * @see dtype_tables.h   Precomputed classification and size tables.
- * @see cast.h           Per-dtype cast function pointers (castFn).
+ * @see cast.h           CPU leaf entry point and variant tables.
  * @see tensor.h         Tensor struct embedding a DType_ field.
  */
 
+#include <stddef.h>
+#include <stdint.h>
+
+#include <ncore/core/device.h>
 #include <ncore/core/dtype.h>
 #include <ncore/core/status.h>
-#include <ncore/headeronly/cast.h>
+#include <ncore/native/cpu/dtype/cast.h>
 #include <ncore/native/kernels/casting.h>
 #include <ncore/tables/dtype_tables.h>
 #include <ncore/tensor.h>
-
-/**
- * @var cast_dispatch
- * @brief Dispatch table for cast functions.
- *
- * @details
- * A @c NUM_DTYPES × NUM_DTYPES 2D array indexed by
- * @c [source_dtype][target_dtype], containing function pointers to
- * the appropriate cast implementation.  Populated at compile time
- * from @ref cast_dispatch_tables.
- *
- * @see cast()
- * @see castFn
- */
-extern CastFn cast_dispatch[NUM_DTYPES][NUM_DTYPES];
 
 /**
  * @var dtype_table
@@ -229,54 +217,131 @@ bool is_quantizable_dtype(DType_ dtype) {
 }
 
 /**
+ * @brief Check that two tensors carry the same logical shape.
+ *
+ * Packed dtypes store shape and strides in storage units, so the last
+ * dimension is scaled by each side's packing factor before comparison.
+ *
+ * @param[in] src  Source tensor.
+ * @param[in] dst  Destination tensor.
+ * @return @c true when both tensors have the same logical shape.
+ */
+static inline bool cast_shapes_match(const Tensor *src, const Tensor *dst) {
+  if (src->ndims != dst->ndims) {
+    return false;
+  }
+  const size_t spack = dtype_packing_factor(src->dtype);
+  const size_t dpack = dtype_packing_factor(dst->dtype);
+  if (src->ndims == 0U) {
+    return spack == 1U && dpack == 1U;
+  }
+  for (size_t d = 0; d + 1U < src->ndims; ++d) {
+    if (src->shape[d] != dst->shape[d]) {
+      return false;
+    }
+  }
+  const size_t last = src->ndims - 1U;
+  if (src->shape[last] > SIZE_MAX / spack ||
+      dst->shape[last] > SIZE_MAX / dpack) {
+    return false;
+  }
+  const size_t src_last = src->shape[last] * spack;
+  const size_t dst_last = dst->shape[last] * dpack;
+  return src_last == dst_last;
+}
+
+/**
+ * @brief Report whether a (source, target) pair has cast maps.
+ *
+ * @param[in] src_dtype     Source data type.
+ * @param[in] target_dtype  Destination data type.
+ * @return @c true when the CPU variant table supports the pair.
+ */
+bool cast_supported(DType_ src_dtype, DType_ target_dtype) {
+  return cast_cpu_variants(src_dtype.tag, target_dtype.tag) != nullptr;
+}
+
+/**
  * @brief Cast a tensor's data to a different dtype.
  *
  * @details
- * Tensors on the compute device dispatch to the GPU casting kernels
- * and report the launch status.  All other tensors dispatch through
- * the @ref cast_dispatch table to select the correct element-wise
- * conversion kernel.  The source tensor's @c dtype field determines
- * the source type, and @p target_dtype determines the destination
- * type.
+ * Validates the pair, logical shapes, dtype and placement once, then
+ * routes host tensors to @ref cast_cpu_impl() and device tensors to the
+ * native GPU launcher. The source may be a strided, broadcast or offset
+ * view; the destination must be a dense row-major copy with the target
+ * dtype. Meta and empty destinations succeed without touching storage and
+ * the operation does not advance destination version counters.
  *
- * The destination tensor must be pre-allocated with the target
- * dtype and a shape compatible with the source.  This function
- * does not allocate memory — it only fills the data buffer of
- * @p dst.
- *
- * @param[in]  src           Source tensor.  Must not be @c nullptr,
- *                           must have @c is_allocated_ == true,
- *                           and a valid @c storage pointer.
- * @param[out] dst           Destination tensor (must be
- *                           pre-allocated with the target dtype).
- *                           Must not be @c nullptr.
+ * @param[in]  src           Source tensor.
+ * @param[out] dst           Dense row-major destination tensor whose
+ *                           dtype is @p target_dtype.
  * @param[in]  target_dtype  Desired output @ref DTypeTag.
  *
- * @return The selected kernel's status with @p dst holding the
- *         type-converted copy of @p src's data on success, or an error
- *         status describing the failure.
+ * @return @ref novaSuccess with @p dst holding the converted copy, or an
+ *         error status describing validation or backend failure.
  *
- * @pre  @p dst must have been created via
- *       @c create_unallocated_tensor() with the correct shape and
- *       the target dtype.
- * @pre  @p src must have a valid, allocated storage buffer.
+ * @pre  @p src and @p dst must not be @c nullptr.
+ * @pre  @p dst must have @p target_dtype and a dense row-major layout.
  *
- * @see cast_dispatch  Dispatch table mapping (src, dst) dtype
- *                     pairs to cast kernels.
- * @see DType_         Runtime data-type identifier.
+ * @see cast_supported()  Pair predicate used by dispatch and reduction.
+ * @see cast_cpu_impl()   CPU leaf entry point.
+ * @see DType_            Runtime data-type identifier.
  */
 novaStatus_t cast(const Tensor *restrict src, Tensor *restrict dst,
                   DType_ target_dtype) {
+  if (dst->dtype.tag != target_dtype.tag) {
+    return error(novaInvalidDtype,
+                 "Cast destination dtype must match target_dtype.\n");
+  }
+  if (!cast_supported(src->dtype, target_dtype)) {
+    return error(novaCastNotSupported, nullptr);
+  }
+  if (!cast_shapes_match(src, dst)) {
+    return error(novaShapeMismatch,
+                 "Cast source and destination logical shapes must match.\n");
+  }
+  if (!device_equal(src->device, dst->device)) {
+    return error(novaInvalidDevice,
+                 "Cast requires source and destination on the same device.\n");
+  }
+  const bool src_meta = is_meta(src);
+  const bool dst_meta = is_meta(dst);
+  if (src_meta || dst_meta) {
+    if (src_meta != dst_meta) {
+      return error(novaInvalidDevice,
+                   "Cast requires source and destination on matching "
+                   "placements.\n");
+    }
+    return ok();
+  }
+  if (!is_allocated(src) || !is_allocated(dst)) {
+    return error(novaInvalidTensor, "Cast needs allocated tensors.\n");
+  }
+  if (!is_contiguous(dst) || dst->offset != 0U) {
+    return error(novaInvalidMemoryLayout,
+                 "Cast destination must be a dense contiguous copy with no "
+                 "offset.\n");
+  }
+  if (dtype_packing_factor(src->dtype) > 1U && src->ndims > 0U &&
+      src->strides[src->ndims - 1U] != src->item_size) {
+    return error(novaInvalidMemoryLayout,
+                 "Packed cast sources must keep the innermost storage stride "
+                 "dense.\n");
+  }
+  if (src->size == 0U || dst->size == 0U) {
+    return ok();
+  }
   if (in_device(src)) {
     return launchDtypeCastingKernel(src, dst);
   }
-  const CastFn func = cast_dispatch[src->dtype.tag][target_dtype.tag];
-  if (func == nullptr) {
-    return error(novaCastNotSupported, nullptr);
+  if (in_host(src)) {
+    const CastCpuParams params = {
+        .src = src,
+        .dst = dst,
+    };
+    return cast_cpu_impl(&params);
   }
-  novaStatus_t st;
-  func(src, dst, &st);
-  return st;
+  return error(novaInvalidTensor, "Cast needs host, device or meta tensors.\n");
 }
 
 /**
@@ -377,37 +442,6 @@ novaStatus_t dtype_result_type(const DType_ types[], int n, DType_ *out) {
   }
   *out = *dtype_table[result];
   return ok();
-}
-
-/**
- * @brief Return the @ref CastFn function pointer registered for a
- *        (source, target) dtype pair.
- *
- * @details
- * Indexes into the @ref cast_dispatch table with @p src_dtype as
- * the row index and @p target_dtype as the column index, and
- * returns the element-wise conversion kernel stored at that
- * position, without executing it.
- *
- * Unlike @ref cast(), which calls the resolved kernel directly
- * with no null check, this function lets the caller validate a
- * pair up front.  The table is populated at load time and
- * read-only afterwards, so the lookup is O(1).
- *
- * @param[in] src_dtype    Source data type.
- * @param[in] target_dtype Destination data type.
- *
- * @return The @ref CastFn function pointer stored at
- *         @c cast_dispatch[src_dtype][target_dtype], or
- *         @c nullptr if the cast is the identity or not
- *         supported.
- *
- * @see cast()         Executes the resolved kernel.
- * @see cast_dispatch  Underlying dispatch table.
- * @see CastFn         Function pointer type.
- */
-CastFn get_dispatched_cast_func(DType_ src_dtype, DType_ target_dtype) {
-  return cast_dispatch[src_dtype.tag][target_dtype.tag];
 }
 
 /**
