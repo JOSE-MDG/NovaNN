@@ -22,7 +22,6 @@
 
 #include <ncore/core/device.h>
 #include <ncore/core/dtype.h>
-#include <ncore/headeronly/cast.h>
 #include <ncore/headeronly/macros.h>
 
 #include <tests/oracle/CastingOracle.hpp>
@@ -55,6 +54,7 @@ using tests::rng::kDefaultSeed;
 
 enum class Family : uint8_t { FpToFp, FpToInt, IntToFp, IntToInt };
 
+/// @brief Classifies a cast pair into its X-macro family.
 Family familyOf(const tests::casting::PairInfo &p) {
   const bool srcFloat = isFloatDtype(p.src);
   const bool dstFloat = isFloatDtype(p.dst);
@@ -70,14 +70,14 @@ Family familyOf(const tests::casting::PairInfo &p) {
   return Family::IntToInt;
 }
 
-/// True when a pair uses the exponent-only E8M0 scale factor. The shared
+/// @brief True when a pair uses the exponent-only E8M0 scale factor.
 /// FormatSpec model deliberately cannot encode it. The dedicated
 /// bitPatternIdentity/Float8_e8m0fnu_test.cpp pins those pairs instead.
 bool usesE8M0(const tests::casting::PairInfo &p) {
   return p.src == kFloat8E8M0fnu || p.dst == kFloat8E8M0fnu;
 }
 
-/// Expected raw destination pattern for a floating destination.
+/// @brief Expected raw destination pattern for a floating destination.
 uint64_t expectedFloatPattern(DType_ dst, double decoded) {
   switch (dst.tag) {
   case DTypeTag::Float32:
@@ -89,7 +89,7 @@ uint64_t expectedFloatPattern(DType_ dst, double decoded) {
   }
 }
 
-/// Deterministic finite candidate values for one floating source dtype.
+/// @brief Deterministic finite candidate values for one floating source dtype.
 std::vector<double> interestingValues(DType_ dtype) {
   std::vector<double> vals;
   auto pushSigned = [&](double v) {
@@ -144,7 +144,7 @@ std::vector<double> interestingValues(DType_ dtype) {
   return vals;
 }
 
-/// Deterministic integer candidates for one integer source dtype.
+/// @brief Deterministic integer candidates for one integer source dtype.
 template <typename T> std::vector<T> intCandidates() {
   return {
       T{0},
@@ -316,19 +316,12 @@ TEST(ScalarOracle, OracleSelfCheckFlagContract) {
   EXPECT_EQ(referenceEncode(tests::casting::kFp8E4M3, -0.0), UINT64_C(0x80));
 }
 
+/// @brief Floating-point pairs match the independent encode/decode oracle.
 TEST(ScalarOracle, FpToFpMatchesOracle) {
   for (const auto &pair : allPairs()) {
     if (familyOf(pair) != Family::FpToFp || usesE8M0(pair)) {
       continue;
     }
-#if defined(__clang__)
-    // Kernel bodies call the bf16 C API, whose __bf16 ABI edges are
-    // re-narrowed by Clang. See
-    // ncore/tests/dtypes/BFloat16ClangLimitations.md.
-    if (pair.src == kBFloat16 || pair.dst == kBFloat16) {
-      continue;
-    }
-#endif
     SCOPED_TRACE(pair.label);
 
     const std::vector<double> candidates = interestingValues(pair.src);
@@ -340,8 +333,8 @@ TEST(ScalarOracle, FpToFpMatchesOracle) {
       writeFloatValue(pairFix.src.mutableCTensor(), i, candidates[i]);
     }
     novaStatus_t st;
-    pair.scalar(&pairFix.src.mutableCTensor(), &pairFix.dst.mutableCTensor(),
-                &st);
+    st = cast(&pairFix.src.mutableCTensor(), &pairFix.dst.mutableCTensor(),
+              pair.dst);
     ASSERT_EQ(st.err, novaSuccess) << pair.label;
 
     for (size_t i = 0; i < candidates.size(); ++i) {
@@ -353,6 +346,7 @@ TEST(ScalarOracle, FpToFpMatchesOracle) {
   }
 }
 
+/// @brief Float-to-integer pairs match oracle saturation and NaN policy.
 TEST(ScalarOracle, FpToIntMatchesOracle) {
   for (const auto &pair : allPairs()) {
     if (familyOf(pair) != Family::FpToInt) {
@@ -369,8 +363,8 @@ TEST(ScalarOracle, FpToIntMatchesOracle) {
       writeFloatValue(pairFix.src.mutableCTensor(), i, candidates[i]);
     }
     novaStatus_t st;
-    pair.scalar(&pairFix.src.mutableCTensor(), &pairFix.dst.mutableCTensor(),
-                &st);
+    st = cast(&pairFix.src.mutableCTensor(), &pairFix.dst.mutableCTensor(),
+              pair.dst);
     ASSERT_EQ(st.err, novaSuccess) << pair.label;
 
     tests::casting::withIntType(pair.dst, [&]<typename D>() {
@@ -384,6 +378,7 @@ TEST(ScalarOracle, FpToIntMatchesOracle) {
   }
 }
 
+/// @brief Integer-to-float pairs match the oracle across edge values.
 TEST(ScalarOracle, IntToFpMatchesOracle) {
   for (const auto &pair : allPairs()) {
     if (familyOf(pair) != Family::IntToFp) {
@@ -405,8 +400,8 @@ TEST(ScalarOracle, IntToFpMatchesOracle) {
         writeRaw(pairFix.src.mutableCTensor(), i, bits);
       }
       novaStatus_t st;
-      pair.scalar(&pairFix.src.mutableCTensor(), &pairFix.dst.mutableCTensor(),
-                  &st);
+      st = cast(&pairFix.src.mutableCTensor(), &pairFix.dst.mutableCTensor(),
+                pair.dst);
       ASSERT_EQ(st.err, novaSuccess) << pair.label;
 
       for (size_t i = 0; i < candidates.size(); ++i) {
@@ -436,6 +431,7 @@ TEST(ScalarOracle, IntToFpMatchesOracle) {
   }
 }
 
+/// @brief Integer-to-integer pairs match clamp or modular oracle policy.
 TEST(ScalarOracle, IntToIntMatchesOracle) {
   for (const auto &pair : allPairs()) {
     if (familyOf(pair) != Family::IntToInt) {
@@ -458,8 +454,8 @@ TEST(ScalarOracle, IntToIntMatchesOracle) {
           writeRaw(pairFix.src.mutableCTensor(), i, bits);
         }
         novaStatus_t st;
-        pair.scalar(&pairFix.src.mutableCTensor(),
-                    &pairFix.dst.mutableCTensor(), &st);
+        st = cast(&pairFix.src.mutableCTensor(), &pairFix.dst.mutableCTensor(),
+                  pair.dst);
         ASSERT_EQ(st.err, novaSuccess) << pair.label;
 
         for (size_t i = 0; i < candidates.size(); ++i) {
@@ -472,6 +468,7 @@ TEST(ScalarOracle, IntToIntMatchesOracle) {
   }
 }
 
+/// @brief Random reduced-float source patterns match the oracle.
 TEST(ScalarOracle, RandomPatternsMatchOracleForFpToFp) {
   for (const auto &pair : allPairs()) {
     if (familyOf(pair) != Family::FpToFp || usesE8M0(pair)) {
@@ -487,8 +484,8 @@ TEST(ScalarOracle, RandomPatternsMatchOracleForFpToFp) {
     ASSERT_TRUE(pairFix.ok) << pair.label;
 
     novaStatus_t st;
-    pair.scalar(&pairFix.src.mutableCTensor(), &pairFix.dst.mutableCTensor(),
-                &st);
+    st = cast(&pairFix.src.mutableCTensor(), &pairFix.dst.mutableCTensor(),
+              pair.dst);
     ASSERT_EQ(st.err, novaSuccess) << pair.label;
 
     for (size_t i = 0; i < kCount; ++i) {
@@ -516,7 +513,7 @@ TEST(ScalarOracle, Fp4LaneOrderIsLowNibbleFirst) {
     writeRaw(pair.src.mutableCTensor(), 0,
              0xB); // lo nibble: -1.5 (E2M1 sign|1.5)
     writeRaw(pair.src.mutableCTensor(), 1, 0x1); // hi nibble: +0.5
-    runScalar(pair);
+    runCast(pair);
 
     EXPECT_FLOAT_EQ(tests::casting::readAsF32(pair.dst.getCTensor(), 0), -1.5F);
     EXPECT_FLOAT_EQ(tests::casting::readAsF32(pair.dst.getCTensor(), 1), 0.5F);
@@ -527,7 +524,7 @@ TEST(ScalarOracle, Fp4LaneOrderIsLowNibbleFirst) {
     ASSERT_TRUE(pair.ok);
     tests::casting::writeFloatValue(pair.src.mutableCTensor(), 0, -1.5);
     tests::casting::writeFloatValue(pair.src.mutableCTensor(), 1, 0.5);
-    runScalar(pair);
+    runCast(pair);
 
     EXPECT_EQ(readRaw(pair.dst.getCTensor(), 0), UINT64_C(0xB));
     EXPECT_EQ(readRaw(pair.dst.getCTensor(), 1), UINT64_C(0x1));
@@ -555,7 +552,7 @@ TEST(ScalarOracle, KernelTouchesExactlyTheExpectedElements) {
     for (size_t i = 0; i < count; ++i) {
       writeFloatValue(pair.src.mutableCTensor(), i, fill);
     }
-    runScalar(pair);
+    runCast(pair);
 
     uint64_t poison = 0;
     for (size_t b = 0; b < dstView.item_size; ++b) {
