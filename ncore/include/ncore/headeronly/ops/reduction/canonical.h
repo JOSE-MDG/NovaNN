@@ -259,7 +259,7 @@ static inline bool reduce_canonical_ok(const Tensor *input,
     }
   }
   if (!dtype_equal(input->dtype, compute)) {
-    if (get_dispatched_cast_func(input->dtype, compute) == nullptr) {
+    if (!cast_supported(input->dtype, compute)) {
       return false;
     }
     size_t runs = 0;

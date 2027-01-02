@@ -85,7 +85,7 @@ Opening a pull request directly against `main` is rejected by the
 - Windows: clang-cl and lld-link >= 20.1. MSVC `cl.exe` is not a project
   compiler, except as nvcc's host compiler on Windows.
 - Rust toolchain for `ncore/memory`
-- Python >= 3.12 with `uv`. `.python-version` pins 3.14.4.
+- Python >= 3.12 with `uv`. `.python-version` pins 3.15.3.
 - Git with submodule support. `thirdParty/vcpkg` is pinned by commit.
 - Optional: CUDA or HIP, which are mutually exclusive at configure time
   (`-DUSE_CUDA=ON` or `-DUSE_HIP=ON`). HIP is Linux only.
@@ -290,11 +290,12 @@ simulator workflow is informational: hosted runners have no GPU and a simulator
 cannot cover timing or hardware-specific behavior.
 
 The CPU jobs pin `ubuntu-26.04` because it provides GCC 15, CMake 4.5,
-clang-format 20.1.8, Rust and Python 3.14.4 without extra installs. The GPU
-simulator stays on `ubuntu-24.04` because that is what its setup action
-supports. Windows uses `windows-2025` and installs a pinned LLVM release through
-`scripts/ci/install-llvm-windows.ps1`: the VS 2026 STL requires Clang 22+, while
-the runner image ships LLVM 20.1.8.
+clang-format 20.1.8 and Rust without extra installs; uv downloads the
+`.python-version` interpreter (3.15.3). The GPU simulator stays on
+`ubuntu-24.04` because that is what its setup action supports. Windows uses
+`windows-2025` and installs a pinned LLVM release through
+`scripts/ci/install-llvm-windows.ps1`: the VS 2026 STL requires Clang 22+,
+while the runner image ships LLVM 20.1.8.
 
 ## Pull Request Process
 

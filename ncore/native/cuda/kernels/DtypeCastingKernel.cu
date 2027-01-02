@@ -3,15 +3,18 @@
  * @brief CUDA kernels for tensor dtype casting.
  *
  * @details
- * Covers all 212 supported dtype conversions with three kernel shapes
- * (plain one to one, FP4 unpack, FP4 pack) instantiated per pair and
- * selected at run time through a dtype keyed map in
- * @ref launchCudaDtypeCastingKernel. Every kernel is a grid stride loop
- * that moves whole 16B transactions when both pointers prove a
+ * Covers all 212 supported dtype conversions with three dense kernel
+ * shapes (plain one to one, FP4 unpack, FP4 pack) and three strided
+ * source shapes (1-D, multiply-shift N-D, and a size_t fallback),
+ * selected at run time through a dense dtype pair table in
+ * @ref launchCudaDtypeCastingKernel. Dense kernels are grid stride loops
+ * that move whole 16B transactions when both pointers prove a
  * 16B-aligned run (plain: W = 16 / narrower item elements per chunk;
  * unpack: eight bytes into sixteen elements; pack: sixteen elements
  * into 8/S bytes), with a masked scalar loop covering the tail and the
  * misaligned case, so any grid size and any pointer stay correct.
+ * Strided kernels decode the source byte offset and always write the
+ * dense row-major destination.
  * Low precision float paths use hardware intrinsics for FP16
  * and BF16; FP8 and FP4 reuse the shared soft float helpers from
  * @ref ncore::dtypes::detail, so device conversions follow the same
@@ -31,6 +34,7 @@
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
 
+#include <ncore/core/device.h>
 #include <ncore/core/dtype.h>
 #include <ncore/core/status.h>
 #include <ncore/headeronly/dtypes/fp4_e2m1fn_x2.hh>
@@ -39,16 +43,17 @@
 #include <ncore/headeronly/dtypes/fp8_e8m0fnu.hh>
 #include <ncore/headeronly/heuristics/kernels/launch_config.hh>
 #include <ncore/headeronly/macros.h>
+#include <ncore/headeronly/magic_division.hh>
+#include <ncore/headeronly/tensor_utils.h>
 #include <ncore/tensor.h>
 
 namespace hk = ncore::heuristics::kernels;
+namespace nm = ncore::magic;
 
 #include "DtypeCastingKernel.h"
 #include <ncore/memory/ffi.hpp>
 
 #ifndef __CUDA_ARCH__
-#include <unordered_map>
-
 #include "DetectCudaDeviceInfo.hpp"
 #endif
 
@@ -57,11 +62,22 @@ namespace {
 using F16T = __half;
 using BF16T = __nv_bfloat16;
 
-/// Half bit test and x86 F16C-equivalent NaN widening.
+/**
+ * @brief True when FP16 bits encode a NaN.
+ *
+ * @param[in] h  Raw FP16 bit pattern.
+ * @return @c true when the exponent is all ones and the mantissa is nonzero.
+ */
 __device__ inline bool f16IsNan(uint16_t h) {
   return ((h >> 10U) & 0x1FU) == 0x1FU && (h & 0x3FFU) != 0U;
 }
 
+/**
+ * @brief Widens FP16 NaN bits to float, preserving sign and payload.
+ *
+ * @param[in] h  Raw FP16 NaN pattern.
+ * @return Widened float with the same sign and quiet payload.
+ */
 __device__ inline float f16NanToF32(uint16_t h) {
   const uint32_t sign = (static_cast<uint32_t>(h) >> 15U) << 31U;
   const uint32_t payload = static_cast<uint32_t>(h) & 0x3FFU;
@@ -72,6 +88,12 @@ __device__ inline float f16NanToF32(uint16_t h) {
   return __uint_as_float(sign | 0x7F800000U | mant);
 }
 
+/**
+ * @brief Converts FP16 bits to float while preserving NaN payloads.
+ *
+ * @param[in] h  Raw FP16 bit pattern.
+ * @return Widened float value.
+ */
 __device__ inline float f16BitsToF32(uint16_t h) {
   if (f16IsNan(h)) {
     return f16NanToF32(h);
@@ -82,10 +104,22 @@ __device__ inline float f16BitsToF32(uint16_t h) {
 /// @brief Conversion shape of one dtype pair.
 enum class CastKind : uint8_t { kPlain, kUnpack, kPack };
 
+/**
+ * @brief True when @p d is a non-quantized integer dtype tag.
+ *
+ * @param[in] d  Dtype tag to classify.
+ * @return @c true for every signed or unsigned integer dtype.
+ */
 __host__ __device__ constexpr bool isIntDType(DTypeTag d) {
   return d >= DTypeTag::Signed8;
 }
 
+/**
+ * @brief True when @p d is a signed integer dtype tag.
+ *
+ * @param[in] d  Dtype tag to classify.
+ * @return @c true for the signed integer dtypes.
+ */
 __host__ __device__ constexpr bool isSignedInt(DTypeTag d) {
   return d == DTypeTag::Signed8 || d == DTypeTag::Signed16 ||
          d == DTypeTag::Signed32 || d == DTypeTag::Signed64;
@@ -94,20 +128,32 @@ __host__ __device__ constexpr bool isSignedInt(DTypeTag d) {
 // Reduced precision conversions reuse the shared soft float helpers.
 namespace dd = ncore::dtypes::detail;
 
-// Source element to float32.
+/// @brief Conversion trait from source storage type @p ST to float.
 template <DTypeTag S, typename ST> struct ToF32;
 template <> struct ToF32<DTypeTag::Float32, float> {
+  /// @brief Converts @p v to float.
+  /// @param[in] v  Value to convert.
+  /// @return Converted float value.
   static __device__ float convert(float v) { return v; }
 };
 template <> struct ToF32<DTypeTag::Float64, double> {
+  /// @brief Converts @p v to float.
+  /// @param[in] v  Value to convert.
+  /// @return Converted float value.
   static __device__ float convert(double v) { return static_cast<float>(v); }
 };
 template <> struct ToF32<DTypeTag::Float16, F16T> {
+  /// @brief Converts @p v to float.
+  /// @param[in] v  Value to convert.
+  /// @return Converted float value.
   static __device__ float convert(F16T v) {
     return f16BitsToF32(__half_as_ushort(v));
   }
 };
 template <> struct ToF32<DTypeTag::BFloat16, BF16T> {
+  /// @brief Converts @p v to float.
+  /// @param[in] v  Value to convert.
+  /// @return Converted float value.
   static __device__ float convert(BF16T v) {
     uint16_t bits = __bfloat16_as_ushort(v);
     if (((bits >> 7U) & 0xFFU) == 0xFFU && (bits & 0x7FU) != 0U &&
@@ -122,11 +168,17 @@ template <> struct ToF32<DTypeTag::BFloat16, BF16T> {
   }
 };
 template <> struct ToF32<DTypeTag::Float8E4M3fn, uint8_t> {
+  /// @brief Converts @p v to float.
+  /// @param[in] v  Value to convert.
+  /// @return Converted float value.
   static __device__ float convert(uint8_t v) {
     return dd::fp8e4m3fn_to_fp32_value(v);
   }
 };
 template <> struct ToF32<DTypeTag::Float8E5M2, uint8_t> {
+  /// @brief Converts @p v to float.
+  /// @param[in] v  Value to convert.
+  /// @return Converted float value.
   static __device__ float convert(uint8_t v) {
     // Widen into the half domain and reuse the F16C-equivalent path:
     // E5M2 shares the FP16 exponent layout exactly.
@@ -135,109 +187,186 @@ template <> struct ToF32<DTypeTag::Float8E5M2, uint8_t> {
   }
 };
 template <> struct ToF32<DTypeTag::Float8E8M0fnu, uint8_t> {
+  /// @brief Converts @p v to float.
+  /// @param[in] v  Value to convert.
+  /// @return Converted float value.
   static __device__ float convert(uint8_t v) {
     return dd::fp8e8m0fnu_to_fp32_value(v);
   }
 };
 template <> struct ToF32<DTypeTag::Signed8, int8_t> {
+  /// @brief Converts @p v to float.
+  /// @param[in] v  Value to convert.
+  /// @return Converted float value.
   static __device__ float convert(int8_t v) { return static_cast<float>(v); }
 };
 template <> struct ToF32<DTypeTag::UnSigned8, uint8_t> {
+  /// @brief Converts @p v to float.
+  /// @param[in] v  Value to convert.
+  /// @return Converted float value.
   static __device__ float convert(uint8_t v) { return static_cast<float>(v); }
 };
 template <> struct ToF32<DTypeTag::Signed16, int16_t> {
+  /// @brief Converts @p v to float.
+  /// @param[in] v  Value to convert.
+  /// @return Converted float value.
   static __device__ float convert(int16_t v) { return static_cast<float>(v); }
 };
 template <> struct ToF32<DTypeTag::UnSigned16, uint16_t> {
+  /// @brief Converts @p v to float.
+  /// @param[in] v  Value to convert.
+  /// @return Converted float value.
   static __device__ float convert(uint16_t v) { return static_cast<float>(v); }
 };
 template <> struct ToF32<DTypeTag::Signed32, int32_t> {
+  /// @brief Converts @p v to float.
+  /// @param[in] v  Value to convert.
+  /// @return Converted float value.
   static __device__ float convert(int32_t v) { return static_cast<float>(v); }
 };
 template <> struct ToF32<DTypeTag::UnSigned32, uint32_t> {
+  /// @brief Converts @p v to float.
+  /// @param[in] v  Value to convert.
+  /// @return Converted float value.
   static __device__ float convert(uint32_t v) { return static_cast<float>(v); }
 };
 template <> struct ToF32<DTypeTag::Signed64, int64_t> {
+  /// @brief Converts @p v to float.
+  /// @param[in] v  Value to convert.
+  /// @return Converted float value.
   static __device__ float convert(int64_t v) { return static_cast<float>(v); }
 };
 template <> struct ToF32<DTypeTag::UnSigned64, uint64_t> {
+  /// @brief Converts @p v to float.
+  /// @param[in] v  Value to convert.
+  /// @return Converted float value.
   static __device__ float convert(uint64_t v) { return static_cast<float>(v); }
 };
 
-/// @brief Source element to float64
+/// @brief Conversion trait from source storage type @p ST to double.
 template <DTypeTag S, typename ST> struct ToF64;
 template <> struct ToF64<DTypeTag::Float32, float> {
+  /// @brief Converts @p v to double.
+  /// @param[in] v  Value to convert.
+  /// @return Converted double value.
   static __device__ double convert(float v) { return static_cast<double>(v); }
 };
 template <> struct ToF64<DTypeTag::Float64, double> {
+  /// @brief Converts @p v to double.
+  /// @param[in] v  Value to convert.
+  /// @return Converted double value.
   static __device__ double convert(double v) { return v; }
 };
 template <> struct ToF64<DTypeTag::Float16, F16T> {
+  /// @brief Converts @p v to double.
+  /// @param[in] v  Value to convert.
+  /// @return Converted double value.
   static __device__ double convert(F16T v) {
     return static_cast<double>(ToF32<DTypeTag::Float16, F16T>::convert(v));
   }
 };
 template <> struct ToF64<DTypeTag::BFloat16, BF16T> {
+  /// @brief Converts @p v to double.
+  /// @param[in] v  Value to convert.
+  /// @return Converted double value.
   static __device__ double convert(BF16T v) {
     return static_cast<double>(ToF32<DTypeTag::BFloat16, BF16T>::convert(v));
   }
 };
 template <> struct ToF64<DTypeTag::Float8E4M3fn, uint8_t> {
+  /// @brief Converts @p v to double.
+  /// @param[in] v  Value to convert.
+  /// @return Converted double value.
   static __device__ double convert(uint8_t v) {
     return static_cast<double>(dd::fp8e4m3fn_to_fp32_value(v));
   }
 };
 template <> struct ToF64<DTypeTag::Float8E5M2, uint8_t> {
+  /// @brief Converts @p v to double.
+  /// @param[in] v  Value to convert.
+  /// @return Converted double value.
   static __device__ double convert(uint8_t v) {
     return static_cast<double>(
         ToF32<DTypeTag::Float8E5M2, uint8_t>::convert(v));
   }
 };
 template <> struct ToF64<DTypeTag::Signed8, int8_t> {
+  /// @brief Converts @p v to double.
+  /// @param[in] v  Value to convert.
+  /// @return Converted double value.
   static __device__ double convert(int8_t v) { return static_cast<double>(v); }
 };
 template <> struct ToF64<DTypeTag::UnSigned8, uint8_t> {
+  /// @brief Converts @p v to double.
+  /// @param[in] v  Value to convert.
+  /// @return Converted double value.
   static __device__ double convert(uint8_t v) { return static_cast<double>(v); }
 };
 template <> struct ToF64<DTypeTag::Signed16, int16_t> {
+  /// @brief Converts @p v to double.
+  /// @param[in] v  Value to convert.
+  /// @return Converted double value.
   static __device__ double convert(int16_t v) { return static_cast<double>(v); }
 };
 template <> struct ToF64<DTypeTag::UnSigned16, uint16_t> {
+  /// @brief Converts @p v to double.
+  /// @param[in] v  Value to convert.
+  /// @return Converted double value.
   static __device__ double convert(uint16_t v) {
     return static_cast<double>(v);
   }
 };
 template <> struct ToF64<DTypeTag::Signed32, int32_t> {
+  /// @brief Converts @p v to double.
+  /// @param[in] v  Value to convert.
+  /// @return Converted double value.
   static __device__ double convert(int32_t v) { return static_cast<double>(v); }
 };
 template <> struct ToF64<DTypeTag::UnSigned32, uint32_t> {
+  /// @brief Converts @p v to double.
+  /// @param[in] v  Value to convert.
+  /// @return Converted double value.
   static __device__ double convert(uint32_t v) {
     return static_cast<double>(v);
   }
 };
 template <> struct ToF64<DTypeTag::Signed64, int64_t> {
+  /// @brief Converts @p v to double.
+  /// @param[in] v  Value to convert.
+  /// @return Converted double value.
   static __device__ double convert(int64_t v) { return static_cast<double>(v); }
 };
 template <> struct ToF64<DTypeTag::UnSigned64, uint64_t> {
+  /// @brief Converts @p v to double.
+  /// @param[in] v  Value to convert.
+  /// @return Converted double value.
   static __device__ double convert(uint64_t v) {
     return static_cast<double>(v);
   }
 };
 
 /**
- * @brief Float32 to destination element.
+ * @brief Conversion trait from float to destination storage type @p DT.
  *
  * NaN maps to zero for integer destinations.
  */
-
 template <DTypeTag D, typename DT> struct FromF32;
 template <> struct FromF32<DTypeTag::Float32, float> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ float convert(float v) { return v; }
 };
 template <> struct FromF32<DTypeTag::Float64, double> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ double convert(float v) { return static_cast<double>(v); }
 };
 template <> struct FromF32<DTypeTag::Float16, F16T> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ F16T convert(float v) {
     const uint32_t w = dd::fp32_to_bits(v);
     if (((w >> 23U) & 0xFFU) == 0xFFU && (w & 0x7FFFFFU) != 0U) {
@@ -256,29 +385,46 @@ template <> struct FromF32<DTypeTag::Float16, F16T> {
   }
 };
 template <> struct FromF32<DTypeTag::BFloat16, BF16T> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ BF16T convert(float v) {
     if (isnan(v)) {
       return __ushort_as_bfloat16(UINT16_C(0x7FC0));
     }
-    return __float2bfloat16_rn(v);
+    const uint32_t bits = __float_as_uint(v);
+    const uint32_t bias = ((bits >> 16U) & 1U) + UINT32_C(0x7FFF);
+    return __ushort_as_bfloat16(static_cast<uint16_t>((bits + bias) >> 16U));
   }
 };
 template <> struct FromF32<DTypeTag::Float8E4M3fn, uint8_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ uint8_t convert(float v) {
     return dd::fp8e4m3fn_from_fp32_value(v);
   }
 };
 template <> struct FromF32<DTypeTag::Float8E5M2, uint8_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ uint8_t convert(float v) {
     return dd::fp8e5m2_from_fp32_value(v);
   }
 };
 template <> struct FromF32<DTypeTag::Float8E8M0fnu, uint8_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ uint8_t convert(float v) {
     return dd::fp8e8m0fnu_from_fp32_value(v);
   }
 };
 template <> struct FromF32<DTypeTag::Signed8, int8_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ int8_t convert(float v) {
     if (isnan(v)) {
       return static_cast<int8_t>(0);
@@ -288,6 +434,9 @@ template <> struct FromF32<DTypeTag::Signed8, int8_t> {
   }
 };
 template <> struct FromF32<DTypeTag::UnSigned8, uint8_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ uint8_t convert(float v) {
     if (isnan(v)) {
       return static_cast<uint8_t>(0);
@@ -297,6 +446,9 @@ template <> struct FromF32<DTypeTag::UnSigned8, uint8_t> {
   }
 };
 template <> struct FromF32<DTypeTag::Signed16, int16_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ int16_t convert(float v) {
     if (isnan(v)) {
       return static_cast<int16_t>(0);
@@ -306,6 +458,9 @@ template <> struct FromF32<DTypeTag::Signed16, int16_t> {
   }
 };
 template <> struct FromF32<DTypeTag::UnSigned16, uint16_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ uint16_t convert(float v) {
     if (isnan(v)) {
       return static_cast<uint16_t>(0);
@@ -315,6 +470,9 @@ template <> struct FromF32<DTypeTag::UnSigned16, uint16_t> {
   }
 };
 template <> struct FromF32<DTypeTag::Signed32, int32_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ int32_t convert(float v) {
     if (isnan(v)) {
       return static_cast<int32_t>(0);
@@ -326,6 +484,9 @@ template <> struct FromF32<DTypeTag::Signed32, int32_t> {
   }
 };
 template <> struct FromF32<DTypeTag::UnSigned32, uint32_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ uint32_t convert(float v) {
     if (isnan(v)) {
       return static_cast<uint32_t>(0);
@@ -335,6 +496,9 @@ template <> struct FromF32<DTypeTag::UnSigned32, uint32_t> {
   }
 };
 template <> struct FromF32<DTypeTag::Signed64, int64_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ int64_t convert(float v) {
     if (isnan(v)) {
       return static_cast<int64_t>(0);
@@ -347,6 +511,9 @@ template <> struct FromF32<DTypeTag::Signed64, int64_t> {
   }
 };
 template <> struct FromF32<DTypeTag::UnSigned64, uint64_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ uint64_t convert(float v) {
     if (isnan(v)) {
       return static_cast<uint64_t>(0);
@@ -359,38 +526,59 @@ template <> struct FromF32<DTypeTag::UnSigned64, uint64_t> {
 };
 
 /**
- * @brief Float64 to destination element.
+ * @brief Conversion trait from double to destination storage type @p DT.
  *
  * Integer destinations clamp at double precision bounds.
  */
 template <DTypeTag D, typename DT> struct FromF64;
 template <> struct FromF64<DTypeTag::Float32, float> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ float convert(double v) { return static_cast<float>(v); }
 };
 template <> struct FromF64<DTypeTag::Float64, double> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ double convert(double v) { return v; }
 };
 template <> struct FromF64<DTypeTag::Float16, F16T> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ F16T convert(double v) {
     return FromF32<DTypeTag::Float16, F16T>::convert(static_cast<float>(v));
   }
 };
 template <> struct FromF64<DTypeTag::BFloat16, BF16T> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ BF16T convert(double v) {
     return FromF32<DTypeTag::BFloat16, BF16T>::convert(static_cast<float>(v));
   }
 };
 template <> struct FromF64<DTypeTag::Float8E4M3fn, uint8_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ uint8_t convert(double v) {
     return dd::fp8e4m3fn_from_fp32_value(static_cast<float>(v));
   }
 };
 template <> struct FromF64<DTypeTag::Float8E5M2, uint8_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ uint8_t convert(double v) {
     return dd::fp8e5m2_from_fp32_value(static_cast<float>(v));
   }
 };
 template <> struct FromF64<DTypeTag::Signed8, int8_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ int8_t convert(double v) {
     if (isnan(v)) {
       return static_cast<int8_t>(0);
@@ -400,6 +588,9 @@ template <> struct FromF64<DTypeTag::Signed8, int8_t> {
   }
 };
 template <> struct FromF64<DTypeTag::UnSigned8, uint8_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ uint8_t convert(double v) {
     if (isnan(v)) {
       return static_cast<uint8_t>(0);
@@ -409,6 +600,9 @@ template <> struct FromF64<DTypeTag::UnSigned8, uint8_t> {
   }
 };
 template <> struct FromF64<DTypeTag::Signed16, int16_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ int16_t convert(double v) {
     if (isnan(v)) {
       return static_cast<int16_t>(0);
@@ -418,6 +612,9 @@ template <> struct FromF64<DTypeTag::Signed16, int16_t> {
   }
 };
 template <> struct FromF64<DTypeTag::UnSigned16, uint16_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ uint16_t convert(double v) {
     if (isnan(v)) {
       return static_cast<uint16_t>(0);
@@ -427,6 +624,9 @@ template <> struct FromF64<DTypeTag::UnSigned16, uint16_t> {
   }
 };
 template <> struct FromF64<DTypeTag::Signed32, int32_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ int32_t convert(double v) {
     if (isnan(v)) {
       return static_cast<int32_t>(0);
@@ -437,6 +637,9 @@ template <> struct FromF64<DTypeTag::Signed32, int32_t> {
   }
 };
 template <> struct FromF64<DTypeTag::UnSigned32, uint32_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ uint32_t convert(double v) {
     if (isnan(v)) {
       return static_cast<uint32_t>(0);
@@ -446,6 +649,9 @@ template <> struct FromF64<DTypeTag::UnSigned32, uint32_t> {
   }
 };
 template <> struct FromF64<DTypeTag::Signed64, int64_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ int64_t convert(double v) {
     if (isnan(v)) {
       return static_cast<int64_t>(0);
@@ -458,6 +664,9 @@ template <> struct FromF64<DTypeTag::Signed64, int64_t> {
   }
 };
 template <> struct FromF64<DTypeTag::UnSigned64, uint64_t> {
+  /// @brief Converts @p v to the destination storage type.
+  /// @param[in] v  Value to convert.
+  /// @return Converted destination value.
   static __device__ uint64_t convert(double v) {
     if (isnan(v)) {
       return static_cast<uint64_t>(0);
@@ -473,6 +682,12 @@ template <> struct FromF64<DTypeTag::UnSigned64, uint64_t> {
  * @brief Integer to integer conversion.
  *
  * Only 8 bit destinations saturate.
+ */
+/**
+ * @brief Converts an integer value using the kernel clamp and truncation policy.
+ *
+ * @param[in] v Source integer value.
+ * @return Destination value, clamped where the pair narrows or changes sign.
  */
 template <DTypeTag D, DTypeTag S, typename DT, typename ST>
 __device__ inline DT intToInt(ST v) {
@@ -503,7 +718,16 @@ __device__ inline DT intToInt(ST v) {
   }
 }
 
-// One element conversion selected by the dtype pair.
+/**
+ * @brief Converts one element selected by the dtype pair @p S to @p D.
+ *
+ * @tparam S   Source dtype tag.
+ * @tparam D   Destination dtype tag.
+ * @tparam ST  Source storage type.
+ * @tparam DT  Destination storage type.
+ * @param[in] v  Source value to convert.
+ * @return Converted destination value.
+ */
 template <DTypeTag S, DTypeTag D, typename ST, typename DT>
 __device__ inline DT convertElem(ST v) {
   if constexpr (isIntDType(S) && isIntDType(D)) {
@@ -517,8 +741,16 @@ __device__ inline DT convertElem(ST v) {
   }
 }
 
-/// Bit reinterpretation between element values and loaded words, so the
-/// vectorized paths never change the bits a scalar conversion would see.
+/**
+ * @brief Reinterprets an element value as its raw storage bits.
+ *
+ * The vectorized paths move elements through raw words, so this bit view
+ * must match the scalar conversion's input exactly.
+ *
+ * @tparam T  Element storage type.
+ * @param[in] v  Element value to inspect.
+ * @return Raw zero-extended bit pattern of @p v.
+ */
 template <typename T> __device__ inline uint64_t bitsOf(T v) {
   if constexpr (sizeof(T) == 8U) {
     if constexpr (std::is_same_v<T, double>) {
@@ -545,6 +777,13 @@ template <typename T> __device__ inline uint64_t bitsOf(T v) {
   }
 }
 
+/**
+ * @brief Reinterprets raw storage bits as element type @p T.
+ *
+ * @tparam T  Element storage type.
+ * @param[in] bits  Raw storage bits to reinterpret.
+ * @return Element value with the given raw bits.
+ */
 template <typename T> __device__ inline T fromBits(uint64_t bits) {
   if constexpr (sizeof(T) == 8U) {
     if constexpr (std::is_same_v<T, double>) {
@@ -572,18 +811,20 @@ template <typename T> __device__ inline T fromBits(uint64_t bits) {
   }
 }
 
-/** @brief Whole transactions for the vectorized paths.
+/**
+ * @brief Loads @p W elements from @p p through whole 16B transactions.
  *
- * @details
- * One grid-stride iteration moves a full chunk through one unrolled
- * load, one unrolled conversion run and one unrolled store. loadChunk
- * and storeChunk each touch only 16B units on the side they own; the
- * callers pair them with the counterpart width (plain: both sides
- * 16B; unpack: 8B load with storeChunk stores; pack: loadChunk loads
- * with a kOut-byte store).
+ * One grid-stride iteration moves a full chunk through one unrolled load,
+ * one unrolled conversion run and one unrolled store. Each helper touches
+ * only 16B units on the side it owns; callers pair it with the counterpart
+ * width (plain: both sides 16B; unpack: 8B load with storeChunk stores;
+ * pack: loadChunk loads with a kOut-byte store).
+ *
+ * @tparam ST  Source storage type.
+ * @tparam W   Number of elements per chunk.
+ * @param[in]  p     Start of the 16B-aligned source chunk.
+ * @param[out] vals  Receives the @p W decoded elements.
  */
-
-/// @brief Pulls W elements from @p p through whole 16B transactions.
 template <typename ST, uint32_t W>
 __device__ inline void loadChunk(const unsigned char *restrict p, ST *vals) {
   constexpr uint32_t kWords = (W * static_cast<uint32_t>(sizeof(ST))) / 4U;
@@ -614,7 +855,14 @@ __device__ inline void loadChunk(const unsigned char *restrict p, ST *vals) {
   }
 }
 
-/// @brief Pushes W elements to @p p through whole 16B transactions.
+/**
+ * @brief Pushes @p W elements to @p p through whole 16B transactions.
+ *
+ * @tparam DT  Destination storage type.
+ * @tparam W   Number of elements per chunk.
+ * @param[out] p     Start of the 16B-aligned destination chunk.
+ * @param[in]  vals  Elements to store.
+ */
 template <typename DT, uint32_t W>
 __device__ inline void storeChunk(unsigned char *restrict p, const DT *vals) {
   constexpr uint32_t kWords = (W * static_cast<uint32_t>(sizeof(DT))) / 4U;
@@ -641,13 +889,22 @@ __device__ inline void storeChunk(unsigned char *restrict p, const DT *vals) {
   }
 }
 
-/** @brief Casts one dtype pair element by element.
+/**
+ * @brief Casts one dtype pair element by element.
  *
  * @details
  * 16B vector chunks when both pointers prove a 16B-aligned run
  * (W = 16 / narrower item elements per chunk); a scalar coarsened
  * grid stride loop covers tails and misaligned pointers, so any grid
  * size and any pointer stay correct.
+ *
+ * @tparam S   Source dtype tag.
+ * @tparam D   Destination dtype tag.
+ * @tparam ST  Source storage type.
+ * @tparam DT  Destination storage type.
+ * @param[in]  src  Dense source array.
+ * @param[out] dst  Dense destination array.
+ * @param[in]  n    Number of elements to convert.
  */
 template <DTypeTag S, DTypeTag D, typename ST, typename DT>
 __global__ void castPlainKernel(const ST *restrict src, DT *restrict dst,
@@ -697,12 +954,19 @@ __global__ void castPlainKernel(const ST *restrict src, DT *restrict dst,
   }
 }
 
-/** @brief Fans each source byte out to two elements.
+/**
+ * @brief Fans each source byte out to two elements.
  *
  * @details
  * The vectorized path expands eight bytes into sixteen elements
  * behind one 8B load and whole 16B stores; the scalar masked loop
  * covers tails and misaligned pointers.
+ *
+ * @tparam D   Destination dtype tag.
+ * @tparam DT  Destination storage type.
+ * @param[in]  src  Dense packed FP4 pair bytes.
+ * @param[out] dst  Dense destination array.
+ * @param[in]  n    Number of packed bytes to unpack.
  */
 template <DTypeTag D, typename DT>
 __global__ void castUnpackKernel(const uint8_t *restrict src, DT *restrict dst,
@@ -740,9 +1004,9 @@ __global__ void castUnpackKernel(const uint8_t *restrict src, DT *restrict dst,
     for (size_t i = (nVec * kIn) + tid; i < n; i += stride) {
       const uint8_t byte = src[i];
       const float lo = dd::fp4e2m1fn_to_fp32_value(
-          static_cast<uint8_t>(byte & UINT8_C(0xF)));
+          static_cast<uint8_t>(static_cast<uint32_t>(byte) & 0x0FU));
       const float hi = dd::fp4e2m1fn_to_fp32_value(
-          static_cast<uint8_t>((byte >> 4U) & UINT8_C(0xF)));
+          static_cast<uint8_t>((static_cast<uint32_t>(byte) >> 4U) & 0x0FU));
       dst[i * 2U] = FromF32<D, DT>::convert(lo);
       dst[(i * 2U) + 1U] = FromF32<D, DT>::convert(hi);
     }
@@ -755,9 +1019,9 @@ __global__ void castUnpackKernel(const uint8_t *restrict src, DT *restrict dst,
       if (i < n) {
         const uint8_t byte = src[i];
         const float lo = dd::fp4e2m1fn_to_fp32_value(
-            static_cast<uint8_t>(byte & UINT8_C(0xF)));
+            static_cast<uint8_t>(static_cast<uint32_t>(byte) & 0x0FU));
         const float hi = dd::fp4e2m1fn_to_fp32_value(
-            static_cast<uint8_t>((byte >> 4U) & UINT8_C(0xF)));
+            static_cast<uint8_t>((static_cast<uint32_t>(byte) >> 4U) & 0x0FU));
         dst[i * 2U] = FromF32<D, DT>::convert(lo);
         dst[(i * 2U) + 1U] = FromF32<D, DT>::convert(hi);
       }
@@ -765,12 +1029,19 @@ __global__ void castUnpackKernel(const uint8_t *restrict src, DT *restrict dst,
   }
 }
 
-/** @brief Folds two elements into one storage byte.
+/**
+ * @brief Folds two elements into one storage byte.
  *
  * @details
  * The vectorized path folds sixteen elements into 8/S bytes behind
  * one 16B load and one narrow store; the scalar masked loop covers
  * tails and misaligned pointers.
+ *
+ * @tparam S   Source dtype tag.
+ * @tparam ST  Source storage type.
+ * @param[in]  src  Dense source element array.
+ * @param[out] dst  Dense packed FP4 pair bytes.
+ * @param[in]  n    Number of packed bytes to produce.
  */
 template <DTypeTag S, typename ST>
 __global__ void castPackKernel(const ST *restrict src, uint8_t *restrict dst,
@@ -806,16 +1077,15 @@ __global__ void castPackKernel(const ST *restrict src, uint8_t *restrict dst,
             static_cast<uint8_t>((nib[(b << 1U) + 1U] << 4U) | nib[b << 1U]);
       }
       if constexpr (kOut == 8U) {
-        const uint2 packed = {
-            .x = static_cast<uint32_t>(bytes[0]) |
-                 (static_cast<uint32_t>(bytes[1]) << 8U) |
-                 (static_cast<uint32_t>(bytes[2]) << 16U) |
-                 (static_cast<uint32_t>(bytes[3]) << 24U),
-            .y = static_cast<uint32_t>(bytes[4]) |
-                 (static_cast<uint32_t>(bytes[5]) << 8U) |
-                 (static_cast<uint32_t>(bytes[6]) << 16U) |
-                 (static_cast<uint32_t>(bytes[7]) << 24U),
-        };
+        const uint2 packed =
+            make_uint2(static_cast<uint32_t>(bytes[0]) |
+                           (static_cast<uint32_t>(bytes[1]) << 8U) |
+                           (static_cast<uint32_t>(bytes[2]) << 16U) |
+                           (static_cast<uint32_t>(bytes[3]) << 24U),
+                       static_cast<uint32_t>(bytes[4]) |
+                           (static_cast<uint32_t>(bytes[5]) << 8U) |
+                           (static_cast<uint32_t>(bytes[6]) << 16U) |
+                           (static_cast<uint32_t>(bytes[7]) << 24U));
         *reinterpret_cast<uint2 *>(db + (c * kOut)) = packed;
       } else if constexpr (kOut == 4U) {
         const uint32_t packed = static_cast<uint32_t>(bytes[0]) |
@@ -852,6 +1122,248 @@ __global__ void castPackKernel(const ST *restrict src, uint8_t *restrict dst,
         const uint8_t hiNib = dd::fp4e2m1fn_from_fp32_value(hi);
         dst[i] = static_cast<uint8_t>((hiNib << 4U) | loNib);
       }
+    }
+  }
+}
+
+/// @brief Active source rank accepted by the multiply-shift strided kernel.
+constexpr uint32_t kCastMagicMaxRank = 4U;
+
+/**
+ * @struct CastStrided32Params
+ * @brief Collapsed source shape and byte strides for a 32-bit N-D cast.
+ */
+struct CastStrided32Params {
+  uint32_t shape[kCastMagicMaxRank] = {}; ///< Active extents, outermost first.
+  size_t stride[kCastMagicMaxRank] = {};  ///< Byte strides per extent.
+  uint32_t rank = 0U;                     ///< Active rank in [2, 4].
+  uint32_t count = 0U;                    ///< Logical source units to visit.
+};
+
+/**
+ * @brief Loads one element from an arbitrary byte address.
+ *
+ * @tparam T  Element storage type.
+ * @param[in] p  Byte address of the element.
+ * @return Loaded element value.
+ */
+template <typename T>
+__device__ __forceinline__ T loadCastElement(const unsigned char *p) {
+  if constexpr (sizeof(T) == 1U) {
+    return fromBits<T>(static_cast<uint64_t>(p[0]));
+  } else if ((reinterpret_cast<uintptr_t>(p) & (sizeof(T) - 1U)) == 0U) {
+    return *reinterpret_cast<const T *>(p);
+  } else {
+    uint64_t bits = 0U;
+    const volatile unsigned char *vp = p;
+#pragma unroll
+    for (uint32_t i = 0U; i < static_cast<uint32_t>(sizeof(T)); ++i) {
+      bits |= static_cast<uint64_t>(vp[i]) << (8U * i);
+    }
+    return fromBits<T>(bits);
+  }
+}
+
+/**
+ * @brief Convert and store one strided source unit.
+ *
+ * @tparam S   Source dtype tag.
+ * @tparam D   Destination dtype tag.
+ * @tparam ST  Source storage type.
+ * @tparam DT  Destination storage type.
+ * @tparam K   Kernel shape of the pair.
+ * @param[in]  src_base  Offset-adjusted source byte base.
+ * @param[out] dst_base  Dense destination byte base.
+ * @param[in]  index     Destination storage-unit index.
+ * @param[in]  src_off0  Source byte offset of the unit (or its first element).
+ * @param[in]  src_off1  Source byte offset of the second packed element.
+ */
+template <DTypeTag S, DTypeTag D, typename ST, typename DT, CastKind K>
+__device__ __forceinline__ void
+castStridedElement(const unsigned char *src_base, unsigned char *dst_base,
+                   size_t index, size_t src_off0, size_t src_off1) {
+  (void)src_off1;
+  if constexpr (K == CastKind::kPlain) {
+    const ST value = loadCastElement<ST>(src_base + src_off0);
+    reinterpret_cast<DT *>(dst_base)[index] = convertElem<S, D, ST, DT>(value);
+  } else if constexpr (K == CastKind::kUnpack) {
+    const uint8_t byte = src_base[src_off0];
+    const float lo = dd::fp4e2m1fn_to_fp32_value(
+        static_cast<uint8_t>(static_cast<uint32_t>(byte) & 0x0FU));
+    const float hi = dd::fp4e2m1fn_to_fp32_value(
+        static_cast<uint8_t>((static_cast<uint32_t>(byte) >> 4U) & 0x0FU));
+    DT *out = reinterpret_cast<DT *>(dst_base);
+    out[index * 2U] = FromF32<D, DT>::convert(lo);
+    out[(index * 2U) + 1U] = FromF32<D, DT>::convert(hi);
+  } else {
+    const ST lo_raw = loadCastElement<ST>(src_base + src_off0);
+    const ST hi_raw = loadCastElement<ST>(src_base + src_off1);
+    const float lo = ToF32<S, ST>::convert(lo_raw);
+    const float hi = ToF32<S, ST>::convert(hi_raw);
+    const uint8_t lo_nib = dd::fp4e2m1fn_from_fp32_value(lo);
+    const uint8_t hi_nib = dd::fp4e2m1fn_from_fp32_value(hi);
+    dst_base[index] = static_cast<uint8_t>((hi_nib << 4U) | lo_nib);
+  }
+}
+
+/**
+ * @brief Decodes a 1-D strided source offset.
+ *
+ * @param[in] index   Logical source element index.
+ * @param[in] stride  Source byte stride.
+ * @return Byte offset of the source element.
+ */
+__device__ __forceinline__ size_t castOffset1D(size_t index, size_t stride) {
+  return index * stride;
+}
+
+/**
+ * @brief Decodes an N-D source offset with multiply-shift reciprocals.
+ *
+ * @param[in] params  Collapsed source shape and byte strides.
+ * @param[in] magic   Precomputed divisor reciprocals.
+ * @param[in] index   Logical source element index.
+ * @return Byte offset of the source element.
+ */
+__device__ __forceinline__ size_t
+castOffset32(const CastStrided32Params &params, const nm::DivMagicSet &magic,
+             uint32_t index) {
+  size_t offset = 0U;
+  uint32_t x = index;
+  for (uint32_t d = params.rank; d-- > 0U;) {
+    const uint32_t extent = params.shape[d];
+    const uint32_t q =
+        nm::packed_div32(magic.mul[d], magic.shift[d], magic.wide[d], x);
+    const uint32_t coord = x - (q * extent);
+    x = q;
+    offset += static_cast<size_t>(coord) * params.stride[d];
+  }
+  return offset;
+}
+
+/**
+ * @brief Decodes an N-D source offset with native size_t division.
+ *
+ * @param[in] view   Collapsed source shape and byte strides.
+ * @param[in] index  Logical source element index.
+ * @return Byte offset of the source element.
+ */
+__device__ __forceinline__ size_t castOffsetGeneric(const CollapsedView &view,
+                                                    size_t index) {
+  size_t rem = index;
+  size_t offset = 0U;
+  for (size_t d = view.ndims; d-- > 0U;) {
+    const size_t extent = view.shape[d];
+    const size_t coord = rem % extent;
+    rem /= extent;
+    offset += coord * view.strides[d];
+  }
+  return offset;
+}
+
+/**
+ * @brief 1-D strided cast kernel.
+ *
+ * @tparam S   Source dtype tag.
+ * @tparam D   Destination dtype tag.
+ * @tparam ST  Source storage type.
+ * @tparam DT  Destination storage type.
+ * @tparam K   Kernel shape of the pair.
+ * @param[in]  src        Offset-adjusted source byte base.
+ * @param[out] dst        Dense destination byte base.
+ * @param[in]  count      Number of destination storage units.
+ * @param[in]  src_stride Source byte stride between logical elements.
+ */
+template <DTypeTag S, DTypeTag D, typename ST, typename DT, CastKind K>
+__global__ void castStrided1DKernel(const unsigned char *restrict src,
+                                    unsigned char *restrict dst, size_t count,
+                                    size_t src_stride) {
+  const size_t tid =
+      static_cast<size_t>(threadIdx.x) +
+      (static_cast<size_t>(blockIdx.x) * static_cast<size_t>(blockDim.x));
+  const size_t step =
+      static_cast<size_t>(blockDim.x) * static_cast<size_t>(gridDim.x);
+  for (size_t i = tid; i < count; i += step) {
+    if constexpr (K == CastKind::kPack) {
+      const size_t lo_index = i * 2U;
+      castStridedElement<S, D, ST, DT, K>(
+          src, dst, i, castOffset1D(lo_index, src_stride),
+          castOffset1D(lo_index + 1U, src_stride));
+    } else {
+      castStridedElement<S, D, ST, DT, K>(src, dst, i,
+                                          castOffset1D(i, src_stride), 0U);
+    }
+  }
+}
+
+/**
+ * @brief N-D strided cast kernel using multiply-shift coordinate decoding.
+ *
+ * @tparam S   Source dtype tag.
+ * @tparam D   Destination dtype tag.
+ * @tparam ST  Source storage type.
+ * @tparam DT  Destination storage type.
+ * @tparam K   Kernel shape of the pair.
+ * @param[in]  src     Offset-adjusted source byte base.
+ * @param[out] dst     Dense destination byte base.
+ * @param[in]  params  Collapsed source shape and byte strides.
+ * @param[in]  magic   Precomputed divisor reciprocals.
+ */
+template <DTypeTag S, DTypeTag D, typename ST, typename DT, CastKind K>
+__global__ void castStrided32Kernel(const unsigned char *restrict src,
+                                    unsigned char *restrict dst,
+                                    CastStrided32Params params,
+                                    nm::DivMagicSet magic) {
+  const size_t tid =
+      static_cast<size_t>(threadIdx.x) +
+      (static_cast<size_t>(blockIdx.x) * static_cast<size_t>(blockDim.x));
+  const size_t step =
+      static_cast<size_t>(blockDim.x) * static_cast<size_t>(gridDim.x);
+  for (size_t idx = tid; idx < static_cast<size_t>(params.count); idx += step) {
+    const uint32_t i = static_cast<uint32_t>(idx);
+    if constexpr (K == CastKind::kPack) {
+      const uint32_t lo_index = i * 2U;
+      castStridedElement<S, D, ST, DT, K>(
+          src, dst, idx, castOffset32(params, magic, lo_index),
+          castOffset32(params, magic, lo_index + 1U));
+    } else {
+      castStridedElement<S, D, ST, DT, K>(src, dst, idx,
+                                          castOffset32(params, magic, i), 0U);
+    }
+  }
+}
+
+/**
+ * @brief Generic size_t-division strided cast fallback.
+ *
+ * @tparam S   Source dtype tag.
+ * @tparam D   Destination dtype tag.
+ * @tparam ST  Source storage type.
+ * @tparam DT  Destination storage type.
+ * @tparam K   Kernel shape of the pair.
+ * @param[in]  src    Offset-adjusted source byte base.
+ * @param[out] dst    Dense destination byte base.
+ * @param[in]  view   Collapsed source shape and byte strides.
+ * @param[in]  count  Number of destination storage units.
+ */
+template <DTypeTag S, DTypeTag D, typename ST, typename DT, CastKind K>
+__global__ void castStridedGenericKernel(const unsigned char *restrict src,
+                                         unsigned char *restrict dst,
+                                         CollapsedView view, size_t count) {
+  const size_t tid =
+      static_cast<size_t>(threadIdx.x) +
+      (static_cast<size_t>(blockIdx.x) * static_cast<size_t>(blockDim.x));
+  const size_t step =
+      static_cast<size_t>(blockDim.x) * static_cast<size_t>(gridDim.x);
+  for (size_t i = tid; i < count; i += step) {
+    if constexpr (K == CastKind::kPack) {
+      const size_t lo_index = i * 2U;
+      castStridedElement<S, D, ST, DT, K>(
+          src, dst, i, castOffsetGeneric(view, lo_index),
+          castOffsetGeneric(view, lo_index + 1U));
+    } else {
+      castStridedElement<S, D, ST, DT, K>(src, dst, i,
+                                          castOffsetGeneric(view, i), 0U);
     }
   }
 }
@@ -1494,68 +2006,3199 @@ template __global__ void
 castPackKernel<DTypeTag::UnSigned64, uint64_t>(const uint64_t *restrict,
                                                uint8_t *restrict, size_t);
 
+// Explicit strided kernel instantiations visible to the device pass.
+template __global__ void
+castStrided1DKernel<DTypeTag::Float4E2M1fn, DTypeTag::Float8E4M3fn, uint8_t,
+                    uint8_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float4E2M1fn, DTypeTag::Float8E4M3fn, uint8_t,
+                    uint8_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float4E2M1fn, DTypeTag::Float8E4M3fn,
+                         uint8_t, uint8_t, CastKind::kUnpack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float4E2M1fn, DTypeTag::Float8E5M2, uint8_t,
+                    uint8_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float4E2M1fn, DTypeTag::Float8E5M2, uint8_t,
+                    uint8_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float4E2M1fn, DTypeTag::Float8E5M2, uint8_t,
+                         uint8_t, CastKind::kUnpack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float4E2M1fn, DTypeTag::Float16, uint8_t, F16T,
+                    CastKind::kUnpack>(const unsigned char *restrict,
+                                       unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float4E2M1fn, DTypeTag::Float16, uint8_t, F16T,
+                    CastKind::kUnpack>(const unsigned char *restrict,
+                                       unsigned char *restrict,
+                                       CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float4E2M1fn, DTypeTag::Float16, uint8_t,
+                         F16T, CastKind::kUnpack>(const unsigned char *restrict,
+                                                  unsigned char *restrict,
+                                                  CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float4E2M1fn, DTypeTag::BFloat16, uint8_t, BF16T,
+                    CastKind::kUnpack>(const unsigned char *restrict,
+                                       unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float4E2M1fn, DTypeTag::BFloat16, uint8_t, BF16T,
+                    CastKind::kUnpack>(const unsigned char *restrict,
+                                       unsigned char *restrict,
+                                       CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float4E2M1fn, DTypeTag::BFloat16, uint8_t,
+                         BF16T, CastKind::kUnpack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float4E2M1fn, DTypeTag::Float32, uint8_t, float,
+                    CastKind::kUnpack>(const unsigned char *restrict,
+                                       unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float4E2M1fn, DTypeTag::Float32, uint8_t, float,
+                    CastKind::kUnpack>(const unsigned char *restrict,
+                                       unsigned char *restrict,
+                                       CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float4E2M1fn, DTypeTag::Float32, uint8_t,
+                         float, CastKind::kUnpack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float4E2M1fn, DTypeTag::Float64, uint8_t, double,
+                    CastKind::kUnpack>(const unsigned char *restrict,
+                                       unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float4E2M1fn, DTypeTag::Float64, uint8_t, double,
+                    CastKind::kUnpack>(const unsigned char *restrict,
+                                       unsigned char *restrict,
+                                       CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float4E2M1fn, DTypeTag::Float64, uint8_t,
+                         double, CastKind::kUnpack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E4M3fn, DTypeTag::Float4E2M1fn, uint8_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict, size_t,
+                                              size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E4M3fn, DTypeTag::Float4E2M1fn, uint8_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict,
+                                              CastStrided32Params,
+                                              nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E4M3fn, DTypeTag::Float4E2M1fn,
+                         uint8_t, uint8_t, CastKind::kPack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E4M3fn, DTypeTag::Float8E5M2, uint8_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E4M3fn, DTypeTag::Float8E5M2, uint8_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E4M3fn, DTypeTag::Float8E5M2, uint8_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E4M3fn, DTypeTag::Float16, uint8_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E4M3fn, DTypeTag::Float16, uint8_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E4M3fn, DTypeTag::Float16, uint8_t,
+                         F16T, CastKind::kPlain>(const unsigned char *restrict,
+                                                 unsigned char *restrict,
+                                                 CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E4M3fn, DTypeTag::BFloat16, uint8_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E4M3fn, DTypeTag::BFloat16, uint8_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E4M3fn, DTypeTag::BFloat16, uint8_t,
+                         BF16T, CastKind::kPlain>(const unsigned char *restrict,
+                                                  unsigned char *restrict,
+                                                  CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E4M3fn, DTypeTag::Float32, uint8_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E4M3fn, DTypeTag::Float32, uint8_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E4M3fn, DTypeTag::Float32, uint8_t,
+                         float, CastKind::kPlain>(const unsigned char *restrict,
+                                                  unsigned char *restrict,
+                                                  CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E4M3fn, DTypeTag::Float64, uint8_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E4M3fn, DTypeTag::Float64, uint8_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E4M3fn, DTypeTag::Float64, uint8_t,
+                         double, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E5M2, DTypeTag::Float4E2M1fn, uint8_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict, size_t,
+                                              size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E5M2, DTypeTag::Float4E2M1fn, uint8_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict,
+                                              CastStrided32Params,
+                                              nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E5M2, DTypeTag::Float4E2M1fn, uint8_t,
+                         uint8_t, CastKind::kPack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E5M2, DTypeTag::Float8E4M3fn, uint8_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E5M2, DTypeTag::Float8E4M3fn, uint8_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E5M2, DTypeTag::Float8E4M3fn, uint8_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E5M2, DTypeTag::Float16, uint8_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E5M2, DTypeTag::Float16, uint8_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E5M2, DTypeTag::Float16, uint8_t, F16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E5M2, DTypeTag::BFloat16, uint8_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E5M2, DTypeTag::BFloat16, uint8_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E5M2, DTypeTag::BFloat16, uint8_t,
+                         BF16T, CastKind::kPlain>(const unsigned char *restrict,
+                                                  unsigned char *restrict,
+                                                  CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E5M2, DTypeTag::Float32, uint8_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E5M2, DTypeTag::Float32, uint8_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E5M2, DTypeTag::Float32, uint8_t,
+                         float, CastKind::kPlain>(const unsigned char *restrict,
+                                                  unsigned char *restrict,
+                                                  CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E5M2, DTypeTag::Float64, uint8_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E5M2, DTypeTag::Float64, uint8_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E5M2, DTypeTag::Float64, uint8_t,
+                         double, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float16, DTypeTag::Float4E2M1fn, F16T, uint8_t,
+                    CastKind::kPack>(const unsigned char *restrict,
+                                     unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float16, DTypeTag::Float4E2M1fn, F16T, uint8_t,
+                    CastKind::kPack>(const unsigned char *restrict,
+                                     unsigned char *restrict,
+                                     CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float16, DTypeTag::Float4E2M1fn, F16T,
+                         uint8_t, CastKind::kPack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float16, DTypeTag::Float8E4M3fn, F16T, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float16, DTypeTag::Float8E4M3fn, F16T, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float16, DTypeTag::Float8E4M3fn, F16T,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float16, DTypeTag::Float8E5M2, F16T, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float16, DTypeTag::Float8E5M2, F16T, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float16, DTypeTag::Float8E5M2, F16T, uint8_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float16, DTypeTag::Float32, F16T, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float16, DTypeTag::Float32, F16T, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float16, DTypeTag::Float32, F16T, float,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float16, DTypeTag::Float64, F16T, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float16, DTypeTag::Float64, F16T, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float16, DTypeTag::Float64, F16T, double,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float16, DTypeTag::BFloat16, F16T, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float16, DTypeTag::BFloat16, F16T, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float16, DTypeTag::BFloat16, F16T, BF16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float32, DTypeTag::Float4E2M1fn, float, uint8_t,
+                    CastKind::kPack>(const unsigned char *restrict,
+                                     unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float32, DTypeTag::Float4E2M1fn, float, uint8_t,
+                    CastKind::kPack>(const unsigned char *restrict,
+                                     unsigned char *restrict,
+                                     CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float32, DTypeTag::Float4E2M1fn, float,
+                         uint8_t, CastKind::kPack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float32, DTypeTag::Float8E4M3fn, float, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float32, DTypeTag::Float8E4M3fn, float, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float32, DTypeTag::Float8E4M3fn, float,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float32, DTypeTag::Float8E5M2, float, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float32, DTypeTag::Float8E5M2, float, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float32, DTypeTag::Float8E5M2, float,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float32, DTypeTag::Float16, float, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float32, DTypeTag::Float16, float, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float32, DTypeTag::Float16, float, F16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float32, DTypeTag::Float64, float, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float32, DTypeTag::Float64, float, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float32, DTypeTag::Float64, float, double,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float32, DTypeTag::BFloat16, float, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float32, DTypeTag::BFloat16, float, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float32, DTypeTag::BFloat16, float, BF16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::BFloat16, DTypeTag::Float4E2M1fn, BF16T, uint8_t,
+                    CastKind::kPack>(const unsigned char *restrict,
+                                     unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::BFloat16, DTypeTag::Float4E2M1fn, BF16T, uint8_t,
+                    CastKind::kPack>(const unsigned char *restrict,
+                                     unsigned char *restrict,
+                                     CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::BFloat16, DTypeTag::Float4E2M1fn, BF16T,
+                         uint8_t, CastKind::kPack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::BFloat16, DTypeTag::Float8E4M3fn, BF16T, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::BFloat16, DTypeTag::Float8E4M3fn, BF16T, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::BFloat16, DTypeTag::Float8E4M3fn, BF16T,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::BFloat16, DTypeTag::Float8E5M2, BF16T, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::BFloat16, DTypeTag::Float8E5M2, BF16T, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::BFloat16, DTypeTag::Float8E5M2, BF16T,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::BFloat16, DTypeTag::Float16, BF16T, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::BFloat16, DTypeTag::Float16, BF16T, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::BFloat16, DTypeTag::Float16, BF16T, F16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::BFloat16, DTypeTag::Float32, BF16T, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::BFloat16, DTypeTag::Float32, BF16T, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::BFloat16, DTypeTag::Float32, BF16T, float,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::BFloat16, DTypeTag::Float64, BF16T, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::BFloat16, DTypeTag::Float64, BF16T, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::BFloat16, DTypeTag::Float64, BF16T, double,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float64, DTypeTag::Float4E2M1fn, double, uint8_t,
+                    CastKind::kPack>(const unsigned char *restrict,
+                                     unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float64, DTypeTag::Float4E2M1fn, double, uint8_t,
+                    CastKind::kPack>(const unsigned char *restrict,
+                                     unsigned char *restrict,
+                                     CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float64, DTypeTag::Float4E2M1fn, double,
+                         uint8_t, CastKind::kPack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float64, DTypeTag::Float8E4M3fn, double, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float64, DTypeTag::Float8E4M3fn, double, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float64, DTypeTag::Float8E4M3fn, double,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float64, DTypeTag::Float8E5M2, double, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float64, DTypeTag::Float8E5M2, double, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float64, DTypeTag::Float8E5M2, double,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float64, DTypeTag::Float16, double, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float64, DTypeTag::Float16, double, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float64, DTypeTag::Float16, double, F16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float64, DTypeTag::Float32, double, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float64, DTypeTag::Float32, double, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float64, DTypeTag::Float32, double, float,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float64, DTypeTag::BFloat16, double, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float64, DTypeTag::BFloat16, double, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float64, DTypeTag::BFloat16, double, BF16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float32, DTypeTag::Float8E8M0fnu, float, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float32, DTypeTag::Float8E8M0fnu, float, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float32, DTypeTag::Float8E8M0fnu, float,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E8M0fnu, DTypeTag::Float32, uint8_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E8M0fnu, DTypeTag::Float32, uint8_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E8M0fnu, DTypeTag::Float32, uint8_t,
+                         float, CastKind::kPlain>(const unsigned char *restrict,
+                                                  unsigned char *restrict,
+                                                  CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float4E2M1fn, DTypeTag::Signed8, uint8_t, int8_t,
+                    CastKind::kUnpack>(const unsigned char *restrict,
+                                       unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float4E2M1fn, DTypeTag::Signed8, uint8_t, int8_t,
+                    CastKind::kUnpack>(const unsigned char *restrict,
+                                       unsigned char *restrict,
+                                       CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float4E2M1fn, DTypeTag::Signed8, uint8_t,
+                         int8_t, CastKind::kUnpack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float4E2M1fn, DTypeTag::Signed16, uint8_t,
+                    int16_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float4E2M1fn, DTypeTag::Signed16, uint8_t,
+                    int16_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float4E2M1fn, DTypeTag::Signed16, uint8_t,
+                         int16_t, CastKind::kUnpack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float4E2M1fn, DTypeTag::Signed32, uint8_t,
+                    int32_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float4E2M1fn, DTypeTag::Signed32, uint8_t,
+                    int32_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float4E2M1fn, DTypeTag::Signed32, uint8_t,
+                         int32_t, CastKind::kUnpack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float4E2M1fn, DTypeTag::Signed64, uint8_t,
+                    int64_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float4E2M1fn, DTypeTag::Signed64, uint8_t,
+                    int64_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float4E2M1fn, DTypeTag::Signed64, uint8_t,
+                         int64_t, CastKind::kUnpack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E4M3fn, DTypeTag::Signed8, uint8_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E4M3fn, DTypeTag::Signed8, uint8_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E4M3fn, DTypeTag::Signed8, uint8_t,
+                         int8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E4M3fn, DTypeTag::Signed16, uint8_t,
+                    int16_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E4M3fn, DTypeTag::Signed16, uint8_t,
+                    int16_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E4M3fn, DTypeTag::Signed16, uint8_t,
+                         int16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E4M3fn, DTypeTag::Signed32, uint8_t,
+                    int32_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E4M3fn, DTypeTag::Signed32, uint8_t,
+                    int32_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E4M3fn, DTypeTag::Signed32, uint8_t,
+                         int32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E4M3fn, DTypeTag::Signed64, uint8_t,
+                    int64_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E4M3fn, DTypeTag::Signed64, uint8_t,
+                    int64_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E4M3fn, DTypeTag::Signed64, uint8_t,
+                         int64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E5M2, DTypeTag::Signed8, uint8_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E5M2, DTypeTag::Signed8, uint8_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E5M2, DTypeTag::Signed8, uint8_t,
+                         int8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E5M2, DTypeTag::Signed16, uint8_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E5M2, DTypeTag::Signed16, uint8_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E5M2, DTypeTag::Signed16, uint8_t,
+                         int16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E5M2, DTypeTag::Signed32, uint8_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E5M2, DTypeTag::Signed32, uint8_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E5M2, DTypeTag::Signed32, uint8_t,
+                         int32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E5M2, DTypeTag::Signed64, uint8_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E5M2, DTypeTag::Signed64, uint8_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E5M2, DTypeTag::Signed64, uint8_t,
+                         int64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float16, DTypeTag::Signed8, F16T, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float16, DTypeTag::Signed8, F16T, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float16, DTypeTag::Signed8, F16T, int8_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float16, DTypeTag::Signed16, F16T, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float16, DTypeTag::Signed16, F16T, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float16, DTypeTag::Signed16, F16T, int16_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float16, DTypeTag::Signed32, F16T, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float16, DTypeTag::Signed32, F16T, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float16, DTypeTag::Signed32, F16T, int32_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float16, DTypeTag::Signed64, F16T, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float16, DTypeTag::Signed64, F16T, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float16, DTypeTag::Signed64, F16T, int64_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float32, DTypeTag::Signed8, float, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float32, DTypeTag::Signed8, float, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float32, DTypeTag::Signed8, float, int8_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float32, DTypeTag::Signed16, float, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float32, DTypeTag::Signed16, float, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float32, DTypeTag::Signed16, float, int16_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float32, DTypeTag::Signed32, float, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float32, DTypeTag::Signed32, float, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float32, DTypeTag::Signed32, float, int32_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float32, DTypeTag::Signed64, float, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float32, DTypeTag::Signed64, float, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float32, DTypeTag::Signed64, float, int64_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::BFloat16, DTypeTag::Signed8, BF16T, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::BFloat16, DTypeTag::Signed8, BF16T, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::BFloat16, DTypeTag::Signed8, BF16T, int8_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::BFloat16, DTypeTag::Signed16, BF16T, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::BFloat16, DTypeTag::Signed16, BF16T, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::BFloat16, DTypeTag::Signed16, BF16T, int16_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::BFloat16, DTypeTag::Signed32, BF16T, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::BFloat16, DTypeTag::Signed32, BF16T, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::BFloat16, DTypeTag::Signed32, BF16T, int32_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::BFloat16, DTypeTag::Signed64, BF16T, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::BFloat16, DTypeTag::Signed64, BF16T, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::BFloat16, DTypeTag::Signed64, BF16T, int64_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float64, DTypeTag::Signed8, double, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float64, DTypeTag::Signed8, double, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float64, DTypeTag::Signed8, double, int8_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float64, DTypeTag::Signed16, double, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float64, DTypeTag::Signed16, double, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float64, DTypeTag::Signed16, double, int16_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float64, DTypeTag::Signed32, double, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float64, DTypeTag::Signed32, double, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float64, DTypeTag::Signed32, double, int32_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float64, DTypeTag::Signed64, double, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float64, DTypeTag::Signed64, double, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float64, DTypeTag::Signed64, double, int64_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned8, uint8_t,
+                    uint8_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned8, uint8_t,
+                    uint8_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned8, uint8_t,
+                         uint8_t, CastKind::kUnpack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned16, uint8_t,
+                    uint16_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                 unsigned char *restrict,
+                                                 size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned16, uint8_t,
+                    uint16_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                 unsigned char *restrict,
+                                                 CastStrided32Params,
+                                                 nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned16, uint8_t,
+                         uint16_t, CastKind::kUnpack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned32, uint8_t,
+                    uint32_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                 unsigned char *restrict,
+                                                 size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned32, uint8_t,
+                    uint32_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                 unsigned char *restrict,
+                                                 CastStrided32Params,
+                                                 nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned32, uint8_t,
+                         uint32_t, CastKind::kUnpack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned64, uint8_t,
+                    uint64_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                 unsigned char *restrict,
+                                                 size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned64, uint8_t,
+                    uint64_t, CastKind::kUnpack>(const unsigned char *restrict,
+                                                 unsigned char *restrict,
+                                                 CastStrided32Params,
+                                                 nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned64, uint8_t,
+                         uint64_t, CastKind::kUnpack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned8, uint8_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned8, uint8_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned8, uint8_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned16, uint8_t,
+                    uint16_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned16, uint8_t,
+                    uint16_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned16, uint8_t,
+                         uint16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned32, uint8_t,
+                    uint32_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned32, uint8_t,
+                    uint32_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned32, uint8_t,
+                         uint32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned64, uint8_t,
+                    uint64_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned64, uint8_t,
+                    uint64_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned64, uint8_t,
+                         uint64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E5M2, DTypeTag::UnSigned8, uint8_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E5M2, DTypeTag::UnSigned8, uint8_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E5M2, DTypeTag::UnSigned8, uint8_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E5M2, DTypeTag::UnSigned16, uint8_t,
+                    uint16_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E5M2, DTypeTag::UnSigned16, uint8_t,
+                    uint16_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E5M2, DTypeTag::UnSigned16, uint8_t,
+                         uint16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E5M2, DTypeTag::UnSigned32, uint8_t,
+                    uint32_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E5M2, DTypeTag::UnSigned32, uint8_t,
+                    uint32_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E5M2, DTypeTag::UnSigned32, uint8_t,
+                         uint32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float8E5M2, DTypeTag::UnSigned64, uint8_t,
+                    uint64_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float8E5M2, DTypeTag::UnSigned64, uint8_t,
+                    uint64_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float8E5M2, DTypeTag::UnSigned64, uint8_t,
+                         uint64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float16, DTypeTag::UnSigned8, F16T, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float16, DTypeTag::UnSigned8, F16T, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float16, DTypeTag::UnSigned8, F16T, uint8_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float16, DTypeTag::UnSigned16, F16T, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float16, DTypeTag::UnSigned16, F16T, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float16, DTypeTag::UnSigned16, F16T,
+                         uint16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float16, DTypeTag::UnSigned32, F16T, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float16, DTypeTag::UnSigned32, F16T, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float16, DTypeTag::UnSigned32, F16T,
+                         uint32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float16, DTypeTag::UnSigned64, F16T, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float16, DTypeTag::UnSigned64, F16T, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float16, DTypeTag::UnSigned64, F16T,
+                         uint64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float32, DTypeTag::UnSigned8, float, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float32, DTypeTag::UnSigned8, float, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float32, DTypeTag::UnSigned8, float, uint8_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float32, DTypeTag::UnSigned16, float, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float32, DTypeTag::UnSigned16, float, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float32, DTypeTag::UnSigned16, float,
+                         uint16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float32, DTypeTag::UnSigned32, float, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float32, DTypeTag::UnSigned32, float, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float32, DTypeTag::UnSigned32, float,
+                         uint32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float32, DTypeTag::UnSigned64, float, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float32, DTypeTag::UnSigned64, float, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float32, DTypeTag::UnSigned64, float,
+                         uint64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::BFloat16, DTypeTag::UnSigned8, BF16T, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::BFloat16, DTypeTag::UnSigned8, BF16T, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::BFloat16, DTypeTag::UnSigned8, BF16T,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::BFloat16, DTypeTag::UnSigned16, BF16T, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::BFloat16, DTypeTag::UnSigned16, BF16T, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::BFloat16, DTypeTag::UnSigned16, BF16T,
+                         uint16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::BFloat16, DTypeTag::UnSigned32, BF16T, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::BFloat16, DTypeTag::UnSigned32, BF16T, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::BFloat16, DTypeTag::UnSigned32, BF16T,
+                         uint32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::BFloat16, DTypeTag::UnSigned64, BF16T, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::BFloat16, DTypeTag::UnSigned64, BF16T, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::BFloat16, DTypeTag::UnSigned64, BF16T,
+                         uint64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float64, DTypeTag::UnSigned8, double, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float64, DTypeTag::UnSigned8, double, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float64, DTypeTag::UnSigned8, double,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float64, DTypeTag::UnSigned16, double, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float64, DTypeTag::UnSigned16, double, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float64, DTypeTag::UnSigned16, double,
+                         uint16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float64, DTypeTag::UnSigned32, double, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float64, DTypeTag::UnSigned32, double, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float64, DTypeTag::UnSigned32, double,
+                         uint32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Float64, DTypeTag::UnSigned64, double, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Float64, DTypeTag::UnSigned64, double, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Float64, DTypeTag::UnSigned64, double,
+                         uint64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed8, DTypeTag::Float4E2M1fn, int8_t, uint8_t,
+                    CastKind::kPack>(const unsigned char *restrict,
+                                     unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed8, DTypeTag::Float4E2M1fn, int8_t, uint8_t,
+                    CastKind::kPack>(const unsigned char *restrict,
+                                     unsigned char *restrict,
+                                     CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed8, DTypeTag::Float4E2M1fn, int8_t,
+                         uint8_t, CastKind::kPack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed8, DTypeTag::Float8E4M3fn, int8_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed8, DTypeTag::Float8E4M3fn, int8_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed8, DTypeTag::Float8E4M3fn, int8_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed8, DTypeTag::Float8E5M2, int8_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed8, DTypeTag::Float8E5M2, int8_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed8, DTypeTag::Float8E5M2, int8_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed8, DTypeTag::Float16, int8_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed8, DTypeTag::Float16, int8_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed8, DTypeTag::Float16, int8_t, F16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed8, DTypeTag::BFloat16, int8_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed8, DTypeTag::BFloat16, int8_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed8, DTypeTag::BFloat16, int8_t, BF16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed8, DTypeTag::Float32, int8_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed8, DTypeTag::Float32, int8_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed8, DTypeTag::Float32, int8_t, float,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed8, DTypeTag::Float64, int8_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed8, DTypeTag::Float64, int8_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed8, DTypeTag::Float64, int8_t, double,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed16, DTypeTag::Float4E2M1fn, int16_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict, size_t,
+                                              size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed16, DTypeTag::Float4E2M1fn, int16_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict,
+                                              CastStrided32Params,
+                                              nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed16, DTypeTag::Float4E2M1fn, int16_t,
+                         uint8_t, CastKind::kPack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed16, DTypeTag::Float8E4M3fn, int16_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed16, DTypeTag::Float8E4M3fn, int16_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed16, DTypeTag::Float8E4M3fn, int16_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed16, DTypeTag::Float8E5M2, int16_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed16, DTypeTag::Float8E5M2, int16_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed16, DTypeTag::Float8E5M2, int16_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed16, DTypeTag::Float16, int16_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed16, DTypeTag::Float16, int16_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed16, DTypeTag::Float16, int16_t, F16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed16, DTypeTag::BFloat16, int16_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed16, DTypeTag::BFloat16, int16_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed16, DTypeTag::BFloat16, int16_t, BF16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed16, DTypeTag::Float32, int16_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed16, DTypeTag::Float32, int16_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed16, DTypeTag::Float32, int16_t, float,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed16, DTypeTag::Float64, int16_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed16, DTypeTag::Float64, int16_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed16, DTypeTag::Float64, int16_t, double,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed32, DTypeTag::Float4E2M1fn, int32_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict, size_t,
+                                              size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed32, DTypeTag::Float4E2M1fn, int32_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict,
+                                              CastStrided32Params,
+                                              nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed32, DTypeTag::Float4E2M1fn, int32_t,
+                         uint8_t, CastKind::kPack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed32, DTypeTag::Float8E4M3fn, int32_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed32, DTypeTag::Float8E4M3fn, int32_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed32, DTypeTag::Float8E4M3fn, int32_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed32, DTypeTag::Float8E5M2, int32_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed32, DTypeTag::Float8E5M2, int32_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed32, DTypeTag::Float8E5M2, int32_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed32, DTypeTag::Float16, int32_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed32, DTypeTag::Float16, int32_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed32, DTypeTag::Float16, int32_t, F16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed32, DTypeTag::BFloat16, int32_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed32, DTypeTag::BFloat16, int32_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed32, DTypeTag::BFloat16, int32_t, BF16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed32, DTypeTag::Float32, int32_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed32, DTypeTag::Float32, int32_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed32, DTypeTag::Float32, int32_t, float,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed32, DTypeTag::Float64, int32_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed32, DTypeTag::Float64, int32_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed32, DTypeTag::Float64, int32_t, double,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed64, DTypeTag::Float4E2M1fn, int64_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict, size_t,
+                                              size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed64, DTypeTag::Float4E2M1fn, int64_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict,
+                                              CastStrided32Params,
+                                              nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed64, DTypeTag::Float4E2M1fn, int64_t,
+                         uint8_t, CastKind::kPack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed64, DTypeTag::Float8E4M3fn, int64_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed64, DTypeTag::Float8E4M3fn, int64_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed64, DTypeTag::Float8E4M3fn, int64_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed64, DTypeTag::Float8E5M2, int64_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed64, DTypeTag::Float8E5M2, int64_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed64, DTypeTag::Float8E5M2, int64_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed64, DTypeTag::Float16, int64_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed64, DTypeTag::Float16, int64_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed64, DTypeTag::Float16, int64_t, F16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed64, DTypeTag::BFloat16, int64_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed64, DTypeTag::BFloat16, int64_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed64, DTypeTag::BFloat16, int64_t, BF16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed64, DTypeTag::Float32, int64_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed64, DTypeTag::Float32, int64_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed64, DTypeTag::Float32, int64_t, float,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed64, DTypeTag::Float64, int64_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed64, DTypeTag::Float64, int64_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed64, DTypeTag::Float64, int64_t, double,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed8, DTypeTag::Signed16, int8_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed8, DTypeTag::Signed16, int8_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed8, DTypeTag::Signed16, int8_t, int16_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed8, DTypeTag::Signed32, int8_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed8, DTypeTag::Signed32, int8_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed8, DTypeTag::Signed32, int8_t, int32_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed8, DTypeTag::Signed64, int8_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed8, DTypeTag::Signed64, int8_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed8, DTypeTag::Signed64, int8_t, int64_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed16, DTypeTag::Signed8, int16_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed16, DTypeTag::Signed8, int16_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed16, DTypeTag::Signed8, int16_t, int8_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed16, DTypeTag::Signed32, int16_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed16, DTypeTag::Signed32, int16_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed16, DTypeTag::Signed32, int16_t,
+                         int32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed16, DTypeTag::Signed64, int16_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed16, DTypeTag::Signed64, int16_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed16, DTypeTag::Signed64, int16_t,
+                         int64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed32, DTypeTag::Signed8, int32_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed32, DTypeTag::Signed8, int32_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed32, DTypeTag::Signed8, int32_t, int8_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed32, DTypeTag::Signed16, int32_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed32, DTypeTag::Signed16, int32_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed32, DTypeTag::Signed16, int32_t,
+                         int16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed32, DTypeTag::Signed64, int32_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed32, DTypeTag::Signed64, int32_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed32, DTypeTag::Signed64, int32_t,
+                         int64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed64, DTypeTag::Signed8, int64_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed64, DTypeTag::Signed8, int64_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed64, DTypeTag::Signed8, int64_t, int8_t,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed64, DTypeTag::Signed16, int64_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed64, DTypeTag::Signed16, int64_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed64, DTypeTag::Signed16, int64_t,
+                         int16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed64, DTypeTag::Signed32, int64_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed64, DTypeTag::Signed32, int64_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed64, DTypeTag::Signed32, int64_t,
+                         int32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed8, DTypeTag::UnSigned8, int8_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed8, DTypeTag::UnSigned8, int8_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed8, DTypeTag::UnSigned8, int8_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed8, DTypeTag::UnSigned16, int8_t, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed8, DTypeTag::UnSigned16, int8_t, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed8, DTypeTag::UnSigned16, int8_t,
+                         uint16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed8, DTypeTag::UnSigned32, int8_t, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed8, DTypeTag::UnSigned32, int8_t, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed8, DTypeTag::UnSigned32, int8_t,
+                         uint32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed8, DTypeTag::UnSigned64, int8_t, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed8, DTypeTag::UnSigned64, int8_t, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed8, DTypeTag::UnSigned64, int8_t,
+                         uint64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed16, DTypeTag::UnSigned8, int16_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed16, DTypeTag::UnSigned8, int16_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed16, DTypeTag::UnSigned8, int16_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed16, DTypeTag::UnSigned16, int16_t, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed16, DTypeTag::UnSigned16, int16_t, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed16, DTypeTag::UnSigned16, int16_t,
+                         uint16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed16, DTypeTag::UnSigned32, int16_t, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed16, DTypeTag::UnSigned32, int16_t, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed16, DTypeTag::UnSigned32, int16_t,
+                         uint32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed16, DTypeTag::UnSigned64, int16_t, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed16, DTypeTag::UnSigned64, int16_t, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed16, DTypeTag::UnSigned64, int16_t,
+                         uint64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed32, DTypeTag::UnSigned8, int32_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed32, DTypeTag::UnSigned8, int32_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed32, DTypeTag::UnSigned8, int32_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed32, DTypeTag::UnSigned16, int32_t, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed32, DTypeTag::UnSigned16, int32_t, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed32, DTypeTag::UnSigned16, int32_t,
+                         uint16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed32, DTypeTag::UnSigned32, int32_t, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed32, DTypeTag::UnSigned32, int32_t, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed32, DTypeTag::UnSigned32, int32_t,
+                         uint32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed32, DTypeTag::UnSigned64, int32_t, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed32, DTypeTag::UnSigned64, int32_t, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed32, DTypeTag::UnSigned64, int32_t,
+                         uint64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed64, DTypeTag::UnSigned8, int64_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed64, DTypeTag::UnSigned8, int64_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed64, DTypeTag::UnSigned8, int64_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed64, DTypeTag::UnSigned16, int64_t, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed64, DTypeTag::UnSigned16, int64_t, uint16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed64, DTypeTag::UnSigned16, int64_t,
+                         uint16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed64, DTypeTag::UnSigned32, int64_t, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed64, DTypeTag::UnSigned32, int64_t, uint32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed64, DTypeTag::UnSigned32, int64_t,
+                         uint32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::Signed64, DTypeTag::UnSigned64, int64_t, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::Signed64, DTypeTag::UnSigned64, int64_t, uint64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::Signed64, DTypeTag::UnSigned64, int64_t,
+                         uint64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned8, DTypeTag::Float4E2M1fn, uint8_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict, size_t,
+                                              size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned8, DTypeTag::Float4E2M1fn, uint8_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict,
+                                              CastStrided32Params,
+                                              nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned8, DTypeTag::Float4E2M1fn, uint8_t,
+                         uint8_t, CastKind::kPack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned8, DTypeTag::Float8E4M3fn, uint8_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned8, DTypeTag::Float8E4M3fn, uint8_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned8, DTypeTag::Float8E4M3fn, uint8_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned8, DTypeTag::Float8E5M2, uint8_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned8, DTypeTag::Float8E5M2, uint8_t, uint8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned8, DTypeTag::Float8E5M2, uint8_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned8, DTypeTag::Float16, uint8_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned8, DTypeTag::Float16, uint8_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned8, DTypeTag::Float16, uint8_t, F16T,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned8, DTypeTag::BFloat16, uint8_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned8, DTypeTag::BFloat16, uint8_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned8, DTypeTag::BFloat16, uint8_t,
+                         BF16T, CastKind::kPlain>(const unsigned char *restrict,
+                                                  unsigned char *restrict,
+                                                  CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned8, DTypeTag::Float32, uint8_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned8, DTypeTag::Float32, uint8_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned8, DTypeTag::Float32, uint8_t, float,
+                         CastKind::kPlain>(const unsigned char *restrict,
+                                           unsigned char *restrict,
+                                           CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned8, DTypeTag::Float64, uint8_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned8, DTypeTag::Float64, uint8_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned8, DTypeTag::Float64, uint8_t,
+                         double, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned16, DTypeTag::Float4E2M1fn, uint16_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict, size_t,
+                                              size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned16, DTypeTag::Float4E2M1fn, uint16_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict,
+                                              CastStrided32Params,
+                                              nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned16, DTypeTag::Float4E2M1fn, uint16_t,
+                         uint8_t, CastKind::kPack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned16, DTypeTag::Float8E4M3fn, uint16_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned16, DTypeTag::Float8E4M3fn, uint16_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned16, DTypeTag::Float8E4M3fn, uint16_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned16, DTypeTag::Float8E5M2, uint16_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned16, DTypeTag::Float8E5M2, uint16_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned16, DTypeTag::Float8E5M2, uint16_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned16, DTypeTag::Float16, uint16_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned16, DTypeTag::Float16, uint16_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned16, DTypeTag::Float16, uint16_t,
+                         F16T, CastKind::kPlain>(const unsigned char *restrict,
+                                                 unsigned char *restrict,
+                                                 CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned16, DTypeTag::BFloat16, uint16_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned16, DTypeTag::BFloat16, uint16_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned16, DTypeTag::BFloat16, uint16_t,
+                         BF16T, CastKind::kPlain>(const unsigned char *restrict,
+                                                  unsigned char *restrict,
+                                                  CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned16, DTypeTag::Float32, uint16_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned16, DTypeTag::Float32, uint16_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned16, DTypeTag::Float32, uint16_t,
+                         float, CastKind::kPlain>(const unsigned char *restrict,
+                                                  unsigned char *restrict,
+                                                  CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned16, DTypeTag::Float64, uint16_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned16, DTypeTag::Float64, uint16_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned16, DTypeTag::Float64, uint16_t,
+                         double, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned32, DTypeTag::Float4E2M1fn, uint32_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict, size_t,
+                                              size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned32, DTypeTag::Float4E2M1fn, uint32_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict,
+                                              CastStrided32Params,
+                                              nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned32, DTypeTag::Float4E2M1fn, uint32_t,
+                         uint8_t, CastKind::kPack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned32, DTypeTag::Float8E4M3fn, uint32_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned32, DTypeTag::Float8E4M3fn, uint32_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned32, DTypeTag::Float8E4M3fn, uint32_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned32, DTypeTag::Float8E5M2, uint32_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned32, DTypeTag::Float8E5M2, uint32_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned32, DTypeTag::Float8E5M2, uint32_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned32, DTypeTag::Float16, uint32_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned32, DTypeTag::Float16, uint32_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned32, DTypeTag::Float16, uint32_t,
+                         F16T, CastKind::kPlain>(const unsigned char *restrict,
+                                                 unsigned char *restrict,
+                                                 CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned32, DTypeTag::BFloat16, uint32_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned32, DTypeTag::BFloat16, uint32_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned32, DTypeTag::BFloat16, uint32_t,
+                         BF16T, CastKind::kPlain>(const unsigned char *restrict,
+                                                  unsigned char *restrict,
+                                                  CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned32, DTypeTag::Float32, uint32_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned32, DTypeTag::Float32, uint32_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned32, DTypeTag::Float32, uint32_t,
+                         float, CastKind::kPlain>(const unsigned char *restrict,
+                                                  unsigned char *restrict,
+                                                  CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned32, DTypeTag::Float64, uint32_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned32, DTypeTag::Float64, uint32_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned32, DTypeTag::Float64, uint32_t,
+                         double, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned64, DTypeTag::Float4E2M1fn, uint64_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict, size_t,
+                                              size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned64, DTypeTag::Float4E2M1fn, uint64_t,
+                    uint8_t, CastKind::kPack>(const unsigned char *restrict,
+                                              unsigned char *restrict,
+                                              CastStrided32Params,
+                                              nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned64, DTypeTag::Float4E2M1fn, uint64_t,
+                         uint8_t, CastKind::kPack>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned64, DTypeTag::Float8E4M3fn, uint64_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned64, DTypeTag::Float8E4M3fn, uint64_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned64, DTypeTag::Float8E4M3fn, uint64_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned64, DTypeTag::Float8E5M2, uint64_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned64, DTypeTag::Float8E5M2, uint64_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned64, DTypeTag::Float8E5M2, uint64_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned64, DTypeTag::Float16, uint64_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned64, DTypeTag::Float16, uint64_t, F16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned64, DTypeTag::Float16, uint64_t,
+                         F16T, CastKind::kPlain>(const unsigned char *restrict,
+                                                 unsigned char *restrict,
+                                                 CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned64, DTypeTag::BFloat16, uint64_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned64, DTypeTag::BFloat16, uint64_t, BF16T,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned64, DTypeTag::BFloat16, uint64_t,
+                         BF16T, CastKind::kPlain>(const unsigned char *restrict,
+                                                  unsigned char *restrict,
+                                                  CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned64, DTypeTag::Float32, uint64_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned64, DTypeTag::Float32, uint64_t, float,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned64, DTypeTag::Float32, uint64_t,
+                         float, CastKind::kPlain>(const unsigned char *restrict,
+                                                  unsigned char *restrict,
+                                                  CollapsedView, size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned64, DTypeTag::Float64, uint64_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned64, DTypeTag::Float64, uint64_t, double,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned64, DTypeTag::Float64, uint64_t,
+                         double, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned8, DTypeTag::Signed8, uint8_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned8, DTypeTag::Signed8, uint8_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned8, DTypeTag::Signed8, uint8_t,
+                         int8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned8, DTypeTag::Signed16, uint8_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned8, DTypeTag::Signed16, uint8_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned8, DTypeTag::Signed16, uint8_t,
+                         int16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned8, DTypeTag::Signed32, uint8_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned8, DTypeTag::Signed32, uint8_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned8, DTypeTag::Signed32, uint8_t,
+                         int32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned8, DTypeTag::Signed64, uint8_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned8, DTypeTag::Signed64, uint8_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned8, DTypeTag::Signed64, uint8_t,
+                         int64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned16, DTypeTag::Signed8, uint16_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned16, DTypeTag::Signed8, uint16_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned16, DTypeTag::Signed8, uint16_t,
+                         int8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned16, DTypeTag::Signed16, uint16_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned16, DTypeTag::Signed16, uint16_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned16, DTypeTag::Signed16, uint16_t,
+                         int16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned16, DTypeTag::Signed32, uint16_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned16, DTypeTag::Signed32, uint16_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned16, DTypeTag::Signed32, uint16_t,
+                         int32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned16, DTypeTag::Signed64, uint16_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned16, DTypeTag::Signed64, uint16_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned16, DTypeTag::Signed64, uint16_t,
+                         int64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned32, DTypeTag::Signed8, uint32_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned32, DTypeTag::Signed8, uint32_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned32, DTypeTag::Signed8, uint32_t,
+                         int8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned32, DTypeTag::Signed16, uint32_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned32, DTypeTag::Signed16, uint32_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned32, DTypeTag::Signed16, uint32_t,
+                         int16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned32, DTypeTag::Signed32, uint32_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned32, DTypeTag::Signed32, uint32_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned32, DTypeTag::Signed32, uint32_t,
+                         int32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned32, DTypeTag::Signed64, uint32_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned32, DTypeTag::Signed64, uint32_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned32, DTypeTag::Signed64, uint32_t,
+                         int64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned64, DTypeTag::Signed8, uint64_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned64, DTypeTag::Signed8, uint64_t, int8_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned64, DTypeTag::Signed8, uint64_t,
+                         int8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned64, DTypeTag::Signed16, uint64_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned64, DTypeTag::Signed16, uint64_t, int16_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned64, DTypeTag::Signed16, uint64_t,
+                         int16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned64, DTypeTag::Signed32, uint64_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned64, DTypeTag::Signed32, uint64_t, int32_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned64, DTypeTag::Signed32, uint64_t,
+                         int32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned64, DTypeTag::Signed64, uint64_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict, size_t, size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned64, DTypeTag::Signed64, uint64_t, int64_t,
+                    CastKind::kPlain>(const unsigned char *restrict,
+                                      unsigned char *restrict,
+                                      CastStrided32Params, nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned64, DTypeTag::Signed64, uint64_t,
+                         int64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned8, DTypeTag::UnSigned16, uint8_t,
+                    uint16_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned8, DTypeTag::UnSigned16, uint8_t,
+                    uint16_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned8, DTypeTag::UnSigned16, uint8_t,
+                         uint16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned8, DTypeTag::UnSigned32, uint8_t,
+                    uint32_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned8, DTypeTag::UnSigned32, uint8_t,
+                    uint32_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned8, DTypeTag::UnSigned32, uint8_t,
+                         uint32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned8, DTypeTag::UnSigned64, uint8_t,
+                    uint64_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned8, DTypeTag::UnSigned64, uint8_t,
+                    uint64_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned8, DTypeTag::UnSigned64, uint8_t,
+                         uint64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned16, DTypeTag::UnSigned8, uint16_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned16, DTypeTag::UnSigned8, uint16_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned16, DTypeTag::UnSigned8, uint16_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned16, DTypeTag::UnSigned32, uint16_t,
+                    uint32_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned16, DTypeTag::UnSigned32, uint16_t,
+                    uint32_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned16, DTypeTag::UnSigned32, uint16_t,
+                         uint32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned16, DTypeTag::UnSigned64, uint16_t,
+                    uint64_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned16, DTypeTag::UnSigned64, uint16_t,
+                    uint64_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned16, DTypeTag::UnSigned64, uint16_t,
+                         uint64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned32, DTypeTag::UnSigned8, uint32_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned32, DTypeTag::UnSigned8, uint32_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned32, DTypeTag::UnSigned8, uint32_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned32, DTypeTag::UnSigned16, uint32_t,
+                    uint16_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned32, DTypeTag::UnSigned16, uint32_t,
+                    uint16_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned32, DTypeTag::UnSigned16, uint32_t,
+                         uint16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned32, DTypeTag::UnSigned64, uint32_t,
+                    uint64_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned32, DTypeTag::UnSigned64, uint32_t,
+                    uint64_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned32, DTypeTag::UnSigned64, uint32_t,
+                         uint64_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned64, DTypeTag::UnSigned8, uint64_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict, size_t,
+                                               size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned64, DTypeTag::UnSigned8, uint64_t,
+                    uint8_t, CastKind::kPlain>(const unsigned char *restrict,
+                                               unsigned char *restrict,
+                                               CastStrided32Params,
+                                               nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned64, DTypeTag::UnSigned8, uint64_t,
+                         uint8_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned64, DTypeTag::UnSigned16, uint64_t,
+                    uint16_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned64, DTypeTag::UnSigned16, uint64_t,
+                    uint16_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned64, DTypeTag::UnSigned16, uint64_t,
+                         uint16_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+template __global__ void
+castStrided1DKernel<DTypeTag::UnSigned64, DTypeTag::UnSigned32, uint64_t,
+                    uint32_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict, size_t,
+                                                size_t);
+template __global__ void
+castStrided32Kernel<DTypeTag::UnSigned64, DTypeTag::UnSigned32, uint64_t,
+                    uint32_t, CastKind::kPlain>(const unsigned char *restrict,
+                                                unsigned char *restrict,
+                                                CastStrided32Params,
+                                                nm::DivMagicSet);
+template __global__ void
+castStridedGenericKernel<DTypeTag::UnSigned64, DTypeTag::UnSigned32, uint64_t,
+                         uint32_t, CastKind::kPlain>(
+    const unsigned char *restrict, unsigned char *restrict, CollapsedView,
+    size_t);
+
 #ifndef __CUDA_ARCH__
 
-inline uint32_t castKey(DTypeTag src, DTypeTag dst) {
-  return (static_cast<uint32_t>(src) << 8U) | static_cast<uint32_t>(dst);
-}
-
+/// @brief Backend launcher stored in the dense cast dispatch table.
 using Launcher = novaStatus_t (*)(const Tensor *restrict, Tensor *restrict,
                                   cudaStream_t);
 
-/// Per pair launcher: shape check, launch sizing, kernel launch.
-
-/// Compiled facts of one cast kernel, cached by function pointer.
-inline hk::KernelAttrs kernelAttrsFor(const void *fn) {
-  thread_local std::array<std::pair<const void *, hk::KernelAttrs>, 8> cache{};
-  thread_local size_t n = 0;
-  for (size_t i = 0; i < n; ++i) {
-    if (cache[i].first == fn) {
-      return cache[i].second;
-    }
+/**
+ * @brief Queries compiled facts of one concrete cast kernel.
+ *
+ * @param[in] fn  Device function pointer to query.
+ * @return Compiled register, shared-memory and thread-limit facts.
+ */
+inline hk::KernelAttrs queryKernelAttrs(const void *fn) {
+  hk::KernelAttrs attrs{};
+  cudaFuncAttributes query{};
+  if (cudaFuncGetAttributes(&query, fn) == cudaSuccess) {
+    attrs.regsPerThread = static_cast<uint32_t>(query.numRegs);
+    attrs.staticSmemBytes = query.sharedSizeBytes;
+    attrs.maxThreadsPerBlockKernel =
+        static_cast<uint32_t>(query.maxThreadsPerBlock);
   }
-  hk::KernelAttrs a{};
-  cudaFuncAttributes q{};
-  if (cudaFuncGetAttributes(&q, fn) == cudaSuccess) {
-    a.regsPerThread = static_cast<uint32_t>(q.numRegs);
-    a.staticSmemBytes = static_cast<size_t>(q.sharedSizeBytes);
-    a.maxThreadsPerBlockKernel = static_cast<uint32_t>(q.maxThreadsPerBlock);
-  }
-  if (n < cache.size()) {
-    cache[n].first = fn;
-    cache[n].second = a;
-    ++n;
-  }
-  return a;
+  return attrs;
 }
 
+/// @brief One persistent per-pair kernel-attribute cache slot.
+struct KernelAttrSlot {
+  hk::KernelAttrs attrs{}; ///< Cached compiled facts.
+  int32_t device = -1;     ///< Ordinal the facts were queried on.
+  bool ready = false;      ///< True after the first successful query.
+};
+
+/**
+ * @brief Resolves the active GPU ordinal with the historical zero fallback.
+ *
+ * @return Active GPU ordinal, or @c 0 when none is selected.
+ */
+inline int32_t activeCastDevice() {
+  const int32_t device = get_device_id();
+  return device >= 0 ? device : 0;
+}
+
+/**
+ * @brief Returns cached kernel attributes, refreshing when @p slot is stale.
+ *
+ * @param[in]     fn      Device function pointer to query on refresh.
+ * @param[in,out] slot    Per-thread cache slot.
+ * @param[in]     device  Active GPU ordinal the attributes apply to.
+ * @return Cached or refreshed kernel attributes.
+ */
+inline hk::KernelAttrs cachedKernelAttrs(const void *fn, KernelAttrSlot &slot,
+                                         int32_t device) {
+  if (!slot.ready || slot.device != device) {
+    slot.attrs = queryKernelAttrs(fn);
+    slot.device = device;
+    slot.ready = true;
+  }
+  return slot.attrs;
+}
+
+/**
+ * @brief Maps the pending CUDA launch error into a cast status.
+ *
+ * @return @ref novaSuccess when no launch error is pending, otherwise
+ *         @ref novaKernelLaunchError with the runtime message.
+ */
+inline novaStatus_t checkCastLaunch() {
+  const cudaError_t err = cudaGetLastError();
+  if (err != cudaSuccess) {
+    return error(novaKernelLaunchError, cudaGetErrorString(err));
+  }
+  return ok();
+}
+
+/**
+ * @brief Collapses the source layout and drops non-contributing size-one dims.
+ *
+ * @param[in] src  Source tensor whose layout is inspected.
+ * @return Collapsed source layout without size-one dimensions.
+ */
+inline CollapsedView activeCastLayout(const Tensor *src) {
+  const CollapsedView raw = collapse(src);
+  CollapsedView view{};
+  for (size_t i = 0U; i < raw.ndims; ++i) {
+    if (raw.shape[i] == 1U) {
+      continue;
+    }
+    view.shape[view.ndims] = raw.shape[i];
+    view.strides[view.ndims] = raw.strides[i];
+    view.ndims += 1U;
+  }
+  return view;
+}
+
+/**
+ * @brief Per-pair launcher for a dense source.
+ *
+ * @tparam S   Source dtype tag.
+ * @tparam D   Destination dtype tag.
+ * @tparam ST  Source storage type.
+ * @tparam DT  Destination storage type.
+ * @tparam K   Kernel shape of the pair.
+ * @param[in]  src      Dense source tensor.
+ * @param[out] dst      Dense destination tensor.
+ * @param[in]  stream   CUDA stream receiving the launch.
+ * @return @ref novaSuccess or the launch failure status.
+ */
 template <DTypeTag S, DTypeTag D, typename ST, typename DT, CastKind K>
 novaStatus_t launchCast(const Tensor *restrict src, Tensor *restrict dst,
                         cudaStream_t stream) {
   size_t n = 0U;
-  if constexpr (K == CastKind::kPlain) {
-    if (src->size != dst->size) {
-      return error(novaShapeMismatch, nullptr);
-    }
-    n = src->size;
-  } else if constexpr (K == CastKind::kUnpack) {
-    if (dst->size != src->size * 2U) {
-      return error(novaShapeMismatch, nullptr);
-    }
+  if constexpr (K == CastKind::kPlain || K == CastKind::kUnpack) {
     n = src->size;
   } else {
-    if (src->size != dst->size * 2U) {
-      return error(novaShapeMismatch, nullptr);
-    }
     n = dst->size;
   }
 
-  if (n == 0U) {
-    return ok();
-  }
-
+  const int32_t device = activeCastDevice();
   novaStatus_t status{};
-  auto properties = getCudaDeviceProperties(&status);
+  auto properties = getCudaDeviceProperties(device, &status);
   if (status.err != novaSuccess) {
     return status;
   }
@@ -1585,7 +5228,8 @@ novaStatus_t launchCast(const Tensor *restrict src, Tensor *restrict dst,
   } else {
     kernelPtr = reinterpret_cast<const void *>(&castPackKernel<S, ST>);
   }
-  hp.kernel = kernelAttrsFor(kernelPtr);
+  thread_local KernelAttrSlot attrSlot;
+  hp.kernel = cachedKernelAttrs(kernelPtr, attrSlot, device);
   thread_local hk::FullConfigCache cache;
   const hk::LaunchConfig cfg = hk::resolveLaunchConfig(hp, &cache);
 
@@ -1601,653 +5245,1196 @@ novaStatus_t launchCast(const Tensor *restrict src, Tensor *restrict dst,
   } else {
     castPackKernel<S, ST><<<grid, threads, 0, stream>>>(s, d, n);
   }
-  const cudaError_t launchErr = cudaGetLastError();
-  if (launchErr != cudaSuccess) {
-    return error(novaKernelLaunchError, cudaGetErrorString(launchErr));
-  }
-  return ok();
+  return checkCastLaunch();
 }
 
-const std::unordered_map<uint32_t, Launcher> &castMap() {
-  static const std::unordered_map<uint32_t, Launcher> kMap = {
-      {castKey(DTypeTag::Float32, DTypeTag::Float64),
-       &launchCast<DTypeTag::Float32, DTypeTag::Float64, float, double,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float32, DTypeTag::Float16),
-       &launchCast<DTypeTag::Float32, DTypeTag::Float16, float, F16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float32, DTypeTag::BFloat16),
-       &launchCast<DTypeTag::Float32, DTypeTag::BFloat16, float, BF16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float32, DTypeTag::Float8E4M3fn),
-       &launchCast<DTypeTag::Float32, DTypeTag::Float8E4M3fn, float, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float32, DTypeTag::Float8E5M2),
-       &launchCast<DTypeTag::Float32, DTypeTag::Float8E5M2, float, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float32, DTypeTag::Signed8),
-       &launchCast<DTypeTag::Float32, DTypeTag::Signed8, float, int8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float32, DTypeTag::UnSigned8),
-       &launchCast<DTypeTag::Float32, DTypeTag::UnSigned8, float, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float32, DTypeTag::Signed16),
-       &launchCast<DTypeTag::Float32, DTypeTag::Signed16, float, int16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float32, DTypeTag::UnSigned16),
-       &launchCast<DTypeTag::Float32, DTypeTag::UnSigned16, float, uint16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float32, DTypeTag::Signed32),
-       &launchCast<DTypeTag::Float32, DTypeTag::Signed32, float, int32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float32, DTypeTag::UnSigned32),
-       &launchCast<DTypeTag::Float32, DTypeTag::UnSigned32, float, uint32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float32, DTypeTag::Signed64),
-       &launchCast<DTypeTag::Float32, DTypeTag::Signed64, float, int64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float32, DTypeTag::UnSigned64),
-       &launchCast<DTypeTag::Float32, DTypeTag::UnSigned64, float, uint64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float64, DTypeTag::Float32),
-       &launchCast<DTypeTag::Float64, DTypeTag::Float32, double, float,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float64, DTypeTag::Float16),
-       &launchCast<DTypeTag::Float64, DTypeTag::Float16, double, F16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float64, DTypeTag::BFloat16),
-       &launchCast<DTypeTag::Float64, DTypeTag::BFloat16, double, BF16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float64, DTypeTag::Float8E4M3fn),
-       &launchCast<DTypeTag::Float64, DTypeTag::Float8E4M3fn, double, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float64, DTypeTag::Float8E5M2),
-       &launchCast<DTypeTag::Float64, DTypeTag::Float8E5M2, double, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float64, DTypeTag::Signed8),
-       &launchCast<DTypeTag::Float64, DTypeTag::Signed8, double, int8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float64, DTypeTag::UnSigned8),
-       &launchCast<DTypeTag::Float64, DTypeTag::UnSigned8, double, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float64, DTypeTag::Signed16),
-       &launchCast<DTypeTag::Float64, DTypeTag::Signed16, double, int16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float64, DTypeTag::UnSigned16),
-       &launchCast<DTypeTag::Float64, DTypeTag::UnSigned16, double, uint16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float64, DTypeTag::Signed32),
-       &launchCast<DTypeTag::Float64, DTypeTag::Signed32, double, int32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float64, DTypeTag::UnSigned32),
-       &launchCast<DTypeTag::Float64, DTypeTag::UnSigned32, double, uint32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float64, DTypeTag::Signed64),
-       &launchCast<DTypeTag::Float64, DTypeTag::Signed64, double, int64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float64, DTypeTag::UnSigned64),
-       &launchCast<DTypeTag::Float64, DTypeTag::UnSigned64, double, uint64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float16, DTypeTag::Float32),
-       &launchCast<DTypeTag::Float16, DTypeTag::Float32, F16T, float,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float16, DTypeTag::Float64),
-       &launchCast<DTypeTag::Float16, DTypeTag::Float64, F16T, double,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float16, DTypeTag::BFloat16),
-       &launchCast<DTypeTag::Float16, DTypeTag::BFloat16, F16T, BF16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float16, DTypeTag::Float8E4M3fn),
-       &launchCast<DTypeTag::Float16, DTypeTag::Float8E4M3fn, F16T, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float16, DTypeTag::Float8E5M2),
-       &launchCast<DTypeTag::Float16, DTypeTag::Float8E5M2, F16T, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float16, DTypeTag::Signed8),
-       &launchCast<DTypeTag::Float16, DTypeTag::Signed8, F16T, int8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float16, DTypeTag::UnSigned8),
-       &launchCast<DTypeTag::Float16, DTypeTag::UnSigned8, F16T, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float16, DTypeTag::Signed16),
-       &launchCast<DTypeTag::Float16, DTypeTag::Signed16, F16T, int16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float16, DTypeTag::UnSigned16),
-       &launchCast<DTypeTag::Float16, DTypeTag::UnSigned16, F16T, uint16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float16, DTypeTag::Signed32),
-       &launchCast<DTypeTag::Float16, DTypeTag::Signed32, F16T, int32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float16, DTypeTag::UnSigned32),
-       &launchCast<DTypeTag::Float16, DTypeTag::UnSigned32, F16T, uint32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float16, DTypeTag::Signed64),
-       &launchCast<DTypeTag::Float16, DTypeTag::Signed64, F16T, int64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float16, DTypeTag::UnSigned64),
-       &launchCast<DTypeTag::Float16, DTypeTag::UnSigned64, F16T, uint64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::BFloat16, DTypeTag::Float32),
-       &launchCast<DTypeTag::BFloat16, DTypeTag::Float32, BF16T, float,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::BFloat16, DTypeTag::Float64),
-       &launchCast<DTypeTag::BFloat16, DTypeTag::Float64, BF16T, double,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::BFloat16, DTypeTag::Float16),
-       &launchCast<DTypeTag::BFloat16, DTypeTag::Float16, BF16T, F16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::BFloat16, DTypeTag::Float8E4M3fn),
-       &launchCast<DTypeTag::BFloat16, DTypeTag::Float8E4M3fn, BF16T, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::BFloat16, DTypeTag::Float8E5M2),
-       &launchCast<DTypeTag::BFloat16, DTypeTag::Float8E5M2, BF16T, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::BFloat16, DTypeTag::Signed8),
-       &launchCast<DTypeTag::BFloat16, DTypeTag::Signed8, BF16T, int8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::BFloat16, DTypeTag::UnSigned8),
-       &launchCast<DTypeTag::BFloat16, DTypeTag::UnSigned8, BF16T, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::BFloat16, DTypeTag::Signed16),
-       &launchCast<DTypeTag::BFloat16, DTypeTag::Signed16, BF16T, int16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::BFloat16, DTypeTag::UnSigned16),
-       &launchCast<DTypeTag::BFloat16, DTypeTag::UnSigned16, BF16T, uint16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::BFloat16, DTypeTag::Signed32),
-       &launchCast<DTypeTag::BFloat16, DTypeTag::Signed32, BF16T, int32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::BFloat16, DTypeTag::UnSigned32),
-       &launchCast<DTypeTag::BFloat16, DTypeTag::UnSigned32, BF16T, uint32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::BFloat16, DTypeTag::Signed64),
-       &launchCast<DTypeTag::BFloat16, DTypeTag::Signed64, BF16T, int64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::BFloat16, DTypeTag::UnSigned64),
-       &launchCast<DTypeTag::BFloat16, DTypeTag::UnSigned64, BF16T, uint64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E4M3fn, DTypeTag::Float32),
-       &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Float32, uint8_t, float,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E4M3fn, DTypeTag::Float64),
-       &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Float64, uint8_t, double,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E4M3fn, DTypeTag::Float16),
-       &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Float16, uint8_t, F16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E4M3fn, DTypeTag::BFloat16),
-       &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::BFloat16, uint8_t, BF16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E4M3fn, DTypeTag::Float8E5M2),
-       &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Float8E5M2, uint8_t,
-                   uint8_t, CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E4M3fn, DTypeTag::Signed8),
-       &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Signed8, uint8_t, int8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E4M3fn, DTypeTag::UnSigned8),
-       &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned8, uint8_t,
-                   uint8_t, CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E4M3fn, DTypeTag::Signed16),
-       &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Signed16, uint8_t, int16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E4M3fn, DTypeTag::UnSigned16),
-       &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned16, uint8_t,
-                   uint16_t, CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E4M3fn, DTypeTag::Signed32),
-       &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Signed32, uint8_t, int32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E4M3fn, DTypeTag::UnSigned32),
-       &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned32, uint8_t,
-                   uint32_t, CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E4M3fn, DTypeTag::Signed64),
-       &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Signed64, uint8_t, int64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E4M3fn, DTypeTag::UnSigned64),
-       &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned64, uint8_t,
-                   uint64_t, CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E5M2, DTypeTag::Float32),
-       &launchCast<DTypeTag::Float8E5M2, DTypeTag::Float32, uint8_t, float,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E5M2, DTypeTag::Float64),
-       &launchCast<DTypeTag::Float8E5M2, DTypeTag::Float64, uint8_t, double,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E5M2, DTypeTag::Float16),
-       &launchCast<DTypeTag::Float8E5M2, DTypeTag::Float16, uint8_t, F16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E5M2, DTypeTag::BFloat16),
-       &launchCast<DTypeTag::Float8E5M2, DTypeTag::BFloat16, uint8_t, BF16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E5M2, DTypeTag::Float8E4M3fn),
-       &launchCast<DTypeTag::Float8E5M2, DTypeTag::Float8E4M3fn, uint8_t,
-                   uint8_t, CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E5M2, DTypeTag::Signed8),
-       &launchCast<DTypeTag::Float8E5M2, DTypeTag::Signed8, uint8_t, int8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E5M2, DTypeTag::UnSigned8),
-       &launchCast<DTypeTag::Float8E5M2, DTypeTag::UnSigned8, uint8_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E5M2, DTypeTag::Signed16),
-       &launchCast<DTypeTag::Float8E5M2, DTypeTag::Signed16, uint8_t, int16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E5M2, DTypeTag::UnSigned16),
-       &launchCast<DTypeTag::Float8E5M2, DTypeTag::UnSigned16, uint8_t,
-                   uint16_t, CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E5M2, DTypeTag::Signed32),
-       &launchCast<DTypeTag::Float8E5M2, DTypeTag::Signed32, uint8_t, int32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E5M2, DTypeTag::UnSigned32),
-       &launchCast<DTypeTag::Float8E5M2, DTypeTag::UnSigned32, uint8_t,
-                   uint32_t, CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E5M2, DTypeTag::Signed64),
-       &launchCast<DTypeTag::Float8E5M2, DTypeTag::Signed64, uint8_t, int64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E5M2, DTypeTag::UnSigned64),
-       &launchCast<DTypeTag::Float8E5M2, DTypeTag::UnSigned64, uint8_t,
-                   uint64_t, CastKind::kPlain>},
-      {castKey(DTypeTag::Float32, DTypeTag::Float8E8M0fnu),
-       &launchCast<DTypeTag::Float32, DTypeTag::Float8E8M0fnu, float, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float8E8M0fnu, DTypeTag::Float32),
-       &launchCast<DTypeTag::Float8E8M0fnu, DTypeTag::Float32, uint8_t, float,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed8, DTypeTag::Float32),
-       &launchCast<DTypeTag::Signed8, DTypeTag::Float32, int8_t, float,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed8, DTypeTag::Float64),
-       &launchCast<DTypeTag::Signed8, DTypeTag::Float64, int8_t, double,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed8, DTypeTag::Float16),
-       &launchCast<DTypeTag::Signed8, DTypeTag::Float16, int8_t, F16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed8, DTypeTag::BFloat16),
-       &launchCast<DTypeTag::Signed8, DTypeTag::BFloat16, int8_t, BF16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed8, DTypeTag::Float8E4M3fn),
-       &launchCast<DTypeTag::Signed8, DTypeTag::Float8E4M3fn, int8_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed8, DTypeTag::Float8E5M2),
-       &launchCast<DTypeTag::Signed8, DTypeTag::Float8E5M2, int8_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed8, DTypeTag::UnSigned8),
-       &launchCast<DTypeTag::Signed8, DTypeTag::UnSigned8, int8_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed8, DTypeTag::Signed16),
-       &launchCast<DTypeTag::Signed8, DTypeTag::Signed16, int8_t, int16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed8, DTypeTag::UnSigned16),
-       &launchCast<DTypeTag::Signed8, DTypeTag::UnSigned16, int8_t, uint16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed8, DTypeTag::Signed32),
-       &launchCast<DTypeTag::Signed8, DTypeTag::Signed32, int8_t, int32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed8, DTypeTag::UnSigned32),
-       &launchCast<DTypeTag::Signed8, DTypeTag::UnSigned32, int8_t, uint32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed8, DTypeTag::Signed64),
-       &launchCast<DTypeTag::Signed8, DTypeTag::Signed64, int8_t, int64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed8, DTypeTag::UnSigned64),
-       &launchCast<DTypeTag::Signed8, DTypeTag::UnSigned64, int8_t, uint64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned8, DTypeTag::Float32),
-       &launchCast<DTypeTag::UnSigned8, DTypeTag::Float32, uint8_t, float,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned8, DTypeTag::Float64),
-       &launchCast<DTypeTag::UnSigned8, DTypeTag::Float64, uint8_t, double,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned8, DTypeTag::Float16),
-       &launchCast<DTypeTag::UnSigned8, DTypeTag::Float16, uint8_t, F16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned8, DTypeTag::BFloat16),
-       &launchCast<DTypeTag::UnSigned8, DTypeTag::BFloat16, uint8_t, BF16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned8, DTypeTag::Float8E4M3fn),
-       &launchCast<DTypeTag::UnSigned8, DTypeTag::Float8E4M3fn, uint8_t,
-                   uint8_t, CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned8, DTypeTag::Float8E5M2),
-       &launchCast<DTypeTag::UnSigned8, DTypeTag::Float8E5M2, uint8_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned8, DTypeTag::Signed8),
-       &launchCast<DTypeTag::UnSigned8, DTypeTag::Signed8, uint8_t, int8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned8, DTypeTag::Signed16),
-       &launchCast<DTypeTag::UnSigned8, DTypeTag::Signed16, uint8_t, int16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned8, DTypeTag::UnSigned16),
-       &launchCast<DTypeTag::UnSigned8, DTypeTag::UnSigned16, uint8_t, uint16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned8, DTypeTag::Signed32),
-       &launchCast<DTypeTag::UnSigned8, DTypeTag::Signed32, uint8_t, int32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned8, DTypeTag::UnSigned32),
-       &launchCast<DTypeTag::UnSigned8, DTypeTag::UnSigned32, uint8_t, uint32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned8, DTypeTag::Signed64),
-       &launchCast<DTypeTag::UnSigned8, DTypeTag::Signed64, uint8_t, int64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned8, DTypeTag::UnSigned64),
-       &launchCast<DTypeTag::UnSigned8, DTypeTag::UnSigned64, uint8_t, uint64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed16, DTypeTag::Float32),
-       &launchCast<DTypeTag::Signed16, DTypeTag::Float32, int16_t, float,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed16, DTypeTag::Float64),
-       &launchCast<DTypeTag::Signed16, DTypeTag::Float64, int16_t, double,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed16, DTypeTag::Float16),
-       &launchCast<DTypeTag::Signed16, DTypeTag::Float16, int16_t, F16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed16, DTypeTag::BFloat16),
-       &launchCast<DTypeTag::Signed16, DTypeTag::BFloat16, int16_t, BF16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed16, DTypeTag::Float8E4M3fn),
-       &launchCast<DTypeTag::Signed16, DTypeTag::Float8E4M3fn, int16_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed16, DTypeTag::Float8E5M2),
-       &launchCast<DTypeTag::Signed16, DTypeTag::Float8E5M2, int16_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed16, DTypeTag::Signed8),
-       &launchCast<DTypeTag::Signed16, DTypeTag::Signed8, int16_t, int8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed16, DTypeTag::UnSigned8),
-       &launchCast<DTypeTag::Signed16, DTypeTag::UnSigned8, int16_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed16, DTypeTag::UnSigned16),
-       &launchCast<DTypeTag::Signed16, DTypeTag::UnSigned16, int16_t, uint16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed16, DTypeTag::Signed32),
-       &launchCast<DTypeTag::Signed16, DTypeTag::Signed32, int16_t, int32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed16, DTypeTag::UnSigned32),
-       &launchCast<DTypeTag::Signed16, DTypeTag::UnSigned32, int16_t, uint32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed16, DTypeTag::Signed64),
-       &launchCast<DTypeTag::Signed16, DTypeTag::Signed64, int16_t, int64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed16, DTypeTag::UnSigned64),
-       &launchCast<DTypeTag::Signed16, DTypeTag::UnSigned64, int16_t, uint64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned16, DTypeTag::Float32),
-       &launchCast<DTypeTag::UnSigned16, DTypeTag::Float32, uint16_t, float,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned16, DTypeTag::Float64),
-       &launchCast<DTypeTag::UnSigned16, DTypeTag::Float64, uint16_t, double,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned16, DTypeTag::Float16),
-       &launchCast<DTypeTag::UnSigned16, DTypeTag::Float16, uint16_t, F16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned16, DTypeTag::BFloat16),
-       &launchCast<DTypeTag::UnSigned16, DTypeTag::BFloat16, uint16_t, BF16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned16, DTypeTag::Float8E4M3fn),
-       &launchCast<DTypeTag::UnSigned16, DTypeTag::Float8E4M3fn, uint16_t,
-                   uint8_t, CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned16, DTypeTag::Float8E5M2),
-       &launchCast<DTypeTag::UnSigned16, DTypeTag::Float8E5M2, uint16_t,
-                   uint8_t, CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned16, DTypeTag::Signed8),
-       &launchCast<DTypeTag::UnSigned16, DTypeTag::Signed8, uint16_t, int8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned16, DTypeTag::UnSigned8),
-       &launchCast<DTypeTag::UnSigned16, DTypeTag::UnSigned8, uint16_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned16, DTypeTag::Signed16),
-       &launchCast<DTypeTag::UnSigned16, DTypeTag::Signed16, uint16_t, int16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned16, DTypeTag::Signed32),
-       &launchCast<DTypeTag::UnSigned16, DTypeTag::Signed32, uint16_t, int32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned16, DTypeTag::UnSigned32),
-       &launchCast<DTypeTag::UnSigned16, DTypeTag::UnSigned32, uint16_t,
-                   uint32_t, CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned16, DTypeTag::Signed64),
-       &launchCast<DTypeTag::UnSigned16, DTypeTag::Signed64, uint16_t, int64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned16, DTypeTag::UnSigned64),
-       &launchCast<DTypeTag::UnSigned16, DTypeTag::UnSigned64, uint16_t,
-                   uint64_t, CastKind::kPlain>},
-      {castKey(DTypeTag::Signed32, DTypeTag::Float32),
-       &launchCast<DTypeTag::Signed32, DTypeTag::Float32, int32_t, float,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed32, DTypeTag::Float64),
-       &launchCast<DTypeTag::Signed32, DTypeTag::Float64, int32_t, double,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed32, DTypeTag::Float16),
-       &launchCast<DTypeTag::Signed32, DTypeTag::Float16, int32_t, F16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed32, DTypeTag::BFloat16),
-       &launchCast<DTypeTag::Signed32, DTypeTag::BFloat16, int32_t, BF16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed32, DTypeTag::Float8E4M3fn),
-       &launchCast<DTypeTag::Signed32, DTypeTag::Float8E4M3fn, int32_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed32, DTypeTag::Float8E5M2),
-       &launchCast<DTypeTag::Signed32, DTypeTag::Float8E5M2, int32_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed32, DTypeTag::Signed8),
-       &launchCast<DTypeTag::Signed32, DTypeTag::Signed8, int32_t, int8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed32, DTypeTag::UnSigned8),
-       &launchCast<DTypeTag::Signed32, DTypeTag::UnSigned8, int32_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed32, DTypeTag::Signed16),
-       &launchCast<DTypeTag::Signed32, DTypeTag::Signed16, int32_t, int16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed32, DTypeTag::UnSigned16),
-       &launchCast<DTypeTag::Signed32, DTypeTag::UnSigned16, int32_t, uint16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed32, DTypeTag::UnSigned32),
-       &launchCast<DTypeTag::Signed32, DTypeTag::UnSigned32, int32_t, uint32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed32, DTypeTag::Signed64),
-       &launchCast<DTypeTag::Signed32, DTypeTag::Signed64, int32_t, int64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed32, DTypeTag::UnSigned64),
-       &launchCast<DTypeTag::Signed32, DTypeTag::UnSigned64, int32_t, uint64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned32, DTypeTag::Float32),
-       &launchCast<DTypeTag::UnSigned32, DTypeTag::Float32, uint32_t, float,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned32, DTypeTag::Float64),
-       &launchCast<DTypeTag::UnSigned32, DTypeTag::Float64, uint32_t, double,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned32, DTypeTag::Float16),
-       &launchCast<DTypeTag::UnSigned32, DTypeTag::Float16, uint32_t, F16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned32, DTypeTag::BFloat16),
-       &launchCast<DTypeTag::UnSigned32, DTypeTag::BFloat16, uint32_t, BF16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned32, DTypeTag::Float8E4M3fn),
-       &launchCast<DTypeTag::UnSigned32, DTypeTag::Float8E4M3fn, uint32_t,
-                   uint8_t, CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned32, DTypeTag::Float8E5M2),
-       &launchCast<DTypeTag::UnSigned32, DTypeTag::Float8E5M2, uint32_t,
-                   uint8_t, CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned32, DTypeTag::Signed8),
-       &launchCast<DTypeTag::UnSigned32, DTypeTag::Signed8, uint32_t, int8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned32, DTypeTag::UnSigned8),
-       &launchCast<DTypeTag::UnSigned32, DTypeTag::UnSigned8, uint32_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned32, DTypeTag::Signed16),
-       &launchCast<DTypeTag::UnSigned32, DTypeTag::Signed16, uint32_t, int16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned32, DTypeTag::UnSigned16),
-       &launchCast<DTypeTag::UnSigned32, DTypeTag::UnSigned16, uint32_t,
-                   uint16_t, CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned32, DTypeTag::Signed32),
-       &launchCast<DTypeTag::UnSigned32, DTypeTag::Signed32, uint32_t, int32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned32, DTypeTag::Signed64),
-       &launchCast<DTypeTag::UnSigned32, DTypeTag::Signed64, uint32_t, int64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned32, DTypeTag::UnSigned64),
-       &launchCast<DTypeTag::UnSigned32, DTypeTag::UnSigned64, uint32_t,
-                   uint64_t, CastKind::kPlain>},
-      {castKey(DTypeTag::Signed64, DTypeTag::Float32),
-       &launchCast<DTypeTag::Signed64, DTypeTag::Float32, int64_t, float,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed64, DTypeTag::Float64),
-       &launchCast<DTypeTag::Signed64, DTypeTag::Float64, int64_t, double,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed64, DTypeTag::Float16),
-       &launchCast<DTypeTag::Signed64, DTypeTag::Float16, int64_t, F16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed64, DTypeTag::BFloat16),
-       &launchCast<DTypeTag::Signed64, DTypeTag::BFloat16, int64_t, BF16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed64, DTypeTag::Float8E4M3fn),
-       &launchCast<DTypeTag::Signed64, DTypeTag::Float8E4M3fn, int64_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed64, DTypeTag::Float8E5M2),
-       &launchCast<DTypeTag::Signed64, DTypeTag::Float8E5M2, int64_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed64, DTypeTag::Signed8),
-       &launchCast<DTypeTag::Signed64, DTypeTag::Signed8, int64_t, int8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed64, DTypeTag::UnSigned8),
-       &launchCast<DTypeTag::Signed64, DTypeTag::UnSigned8, int64_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed64, DTypeTag::Signed16),
-       &launchCast<DTypeTag::Signed64, DTypeTag::Signed16, int64_t, int16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed64, DTypeTag::UnSigned16),
-       &launchCast<DTypeTag::Signed64, DTypeTag::UnSigned16, int64_t, uint16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed64, DTypeTag::Signed32),
-       &launchCast<DTypeTag::Signed64, DTypeTag::Signed32, int64_t, int32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed64, DTypeTag::UnSigned32),
-       &launchCast<DTypeTag::Signed64, DTypeTag::UnSigned32, int64_t, uint32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Signed64, DTypeTag::UnSigned64),
-       &launchCast<DTypeTag::Signed64, DTypeTag::UnSigned64, int64_t, uint64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned64, DTypeTag::Float32),
-       &launchCast<DTypeTag::UnSigned64, DTypeTag::Float32, uint64_t, float,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned64, DTypeTag::Float64),
-       &launchCast<DTypeTag::UnSigned64, DTypeTag::Float64, uint64_t, double,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned64, DTypeTag::Float16),
-       &launchCast<DTypeTag::UnSigned64, DTypeTag::Float16, uint64_t, F16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned64, DTypeTag::BFloat16),
-       &launchCast<DTypeTag::UnSigned64, DTypeTag::BFloat16, uint64_t, BF16T,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned64, DTypeTag::Float8E4M3fn),
-       &launchCast<DTypeTag::UnSigned64, DTypeTag::Float8E4M3fn, uint64_t,
-                   uint8_t, CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned64, DTypeTag::Float8E5M2),
-       &launchCast<DTypeTag::UnSigned64, DTypeTag::Float8E5M2, uint64_t,
-                   uint8_t, CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned64, DTypeTag::Signed8),
-       &launchCast<DTypeTag::UnSigned64, DTypeTag::Signed8, uint64_t, int8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned64, DTypeTag::UnSigned8),
-       &launchCast<DTypeTag::UnSigned64, DTypeTag::UnSigned8, uint64_t, uint8_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned64, DTypeTag::Signed16),
-       &launchCast<DTypeTag::UnSigned64, DTypeTag::Signed16, uint64_t, int16_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned64, DTypeTag::UnSigned16),
-       &launchCast<DTypeTag::UnSigned64, DTypeTag::UnSigned16, uint64_t,
-                   uint16_t, CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned64, DTypeTag::Signed32),
-       &launchCast<DTypeTag::UnSigned64, DTypeTag::Signed32, uint64_t, int32_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned64, DTypeTag::UnSigned32),
-       &launchCast<DTypeTag::UnSigned64, DTypeTag::UnSigned32, uint64_t,
-                   uint32_t, CastKind::kPlain>},
-      {castKey(DTypeTag::UnSigned64, DTypeTag::Signed64),
-       &launchCast<DTypeTag::UnSigned64, DTypeTag::Signed64, uint64_t, int64_t,
-                   CastKind::kPlain>},
-      {castKey(DTypeTag::Float4E2M1fn, DTypeTag::Float32),
-       &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Float32, uint8_t, float,
-                   CastKind::kUnpack>},
-      {castKey(DTypeTag::Float4E2M1fn, DTypeTag::Float64),
-       &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Float64, uint8_t, double,
-                   CastKind::kUnpack>},
-      {castKey(DTypeTag::Float4E2M1fn, DTypeTag::Float16),
-       &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Float16, uint8_t, F16T,
-                   CastKind::kUnpack>},
-      {castKey(DTypeTag::Float4E2M1fn, DTypeTag::BFloat16),
-       &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::BFloat16, uint8_t, BF16T,
-                   CastKind::kUnpack>},
-      {castKey(DTypeTag::Float4E2M1fn, DTypeTag::Float8E4M3fn),
-       &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Float8E4M3fn, uint8_t,
-                   uint8_t, CastKind::kUnpack>},
-      {castKey(DTypeTag::Float4E2M1fn, DTypeTag::Float8E5M2),
-       &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Float8E5M2, uint8_t,
-                   uint8_t, CastKind::kUnpack>},
-      {castKey(DTypeTag::Float4E2M1fn, DTypeTag::Signed8),
-       &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Signed8, uint8_t, int8_t,
-                   CastKind::kUnpack>},
-      {castKey(DTypeTag::Float4E2M1fn, DTypeTag::UnSigned8),
-       &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned8, uint8_t,
-                   uint8_t, CastKind::kUnpack>},
-      {castKey(DTypeTag::Float4E2M1fn, DTypeTag::Signed16),
-       &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Signed16, uint8_t, int16_t,
-                   CastKind::kUnpack>},
-      {castKey(DTypeTag::Float4E2M1fn, DTypeTag::UnSigned16),
-       &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned16, uint8_t,
-                   uint16_t, CastKind::kUnpack>},
-      {castKey(DTypeTag::Float4E2M1fn, DTypeTag::Signed32),
-       &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Signed32, uint8_t, int32_t,
-                   CastKind::kUnpack>},
-      {castKey(DTypeTag::Float4E2M1fn, DTypeTag::UnSigned32),
-       &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned32, uint8_t,
-                   uint32_t, CastKind::kUnpack>},
-      {castKey(DTypeTag::Float4E2M1fn, DTypeTag::Signed64),
-       &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Signed64, uint8_t, int64_t,
-                   CastKind::kUnpack>},
-      {castKey(DTypeTag::Float4E2M1fn, DTypeTag::UnSigned64),
-       &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned64, uint8_t,
-                   uint64_t, CastKind::kUnpack>},
-      {castKey(DTypeTag::Float32, DTypeTag::Float4E2M1fn),
-       &launchCast<DTypeTag::Float32, DTypeTag::Float4E2M1fn, float, uint8_t,
-                   CastKind::kPack>},
-      {castKey(DTypeTag::Float64, DTypeTag::Float4E2M1fn),
-       &launchCast<DTypeTag::Float64, DTypeTag::Float4E2M1fn, double, uint8_t,
-                   CastKind::kPack>},
-      {castKey(DTypeTag::Float16, DTypeTag::Float4E2M1fn),
-       &launchCast<DTypeTag::Float16, DTypeTag::Float4E2M1fn, F16T, uint8_t,
-                   CastKind::kPack>},
-      {castKey(DTypeTag::BFloat16, DTypeTag::Float4E2M1fn),
-       &launchCast<DTypeTag::BFloat16, DTypeTag::Float4E2M1fn, BF16T, uint8_t,
-                   CastKind::kPack>},
-      {castKey(DTypeTag::Float8E4M3fn, DTypeTag::Float4E2M1fn),
-       &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Float4E2M1fn, uint8_t,
-                   uint8_t, CastKind::kPack>},
-      {castKey(DTypeTag::Float8E5M2, DTypeTag::Float4E2M1fn),
-       &launchCast<DTypeTag::Float8E5M2, DTypeTag::Float4E2M1fn, uint8_t,
-                   uint8_t, CastKind::kPack>},
-      {castKey(DTypeTag::Signed8, DTypeTag::Float4E2M1fn),
-       &launchCast<DTypeTag::Signed8, DTypeTag::Float4E2M1fn, int8_t, uint8_t,
-                   CastKind::kPack>},
-      {castKey(DTypeTag::UnSigned8, DTypeTag::Float4E2M1fn),
-       &launchCast<DTypeTag::UnSigned8, DTypeTag::Float4E2M1fn, uint8_t,
-                   uint8_t, CastKind::kPack>},
-      {castKey(DTypeTag::Signed16, DTypeTag::Float4E2M1fn),
-       &launchCast<DTypeTag::Signed16, DTypeTag::Float4E2M1fn, int16_t, uint8_t,
-                   CastKind::kPack>},
-      {castKey(DTypeTag::UnSigned16, DTypeTag::Float4E2M1fn),
-       &launchCast<DTypeTag::UnSigned16, DTypeTag::Float4E2M1fn, uint16_t,
-                   uint8_t, CastKind::kPack>},
-      {castKey(DTypeTag::Signed32, DTypeTag::Float4E2M1fn),
-       &launchCast<DTypeTag::Signed32, DTypeTag::Float4E2M1fn, int32_t, uint8_t,
-                   CastKind::kPack>},
-      {castKey(DTypeTag::UnSigned32, DTypeTag::Float4E2M1fn),
-       &launchCast<DTypeTag::UnSigned32, DTypeTag::Float4E2M1fn, uint32_t,
-                   uint8_t, CastKind::kPack>},
-      {castKey(DTypeTag::Signed64, DTypeTag::Float4E2M1fn),
-       &launchCast<DTypeTag::Signed64, DTypeTag::Float4E2M1fn, int64_t, uint8_t,
-                   CastKind::kPack>},
-      {castKey(DTypeTag::UnSigned64, DTypeTag::Float4E2M1fn),
-       &launchCast<DTypeTag::UnSigned64, DTypeTag::Float4E2M1fn, uint64_t,
-                   uint8_t, CastKind::kPack>},
-  };
-  return kMap;
+/**
+ * @brief Per-pair launcher for a strided source.
+ *
+ * @tparam S   Source dtype tag.
+ * @tparam D   Destination dtype tag.
+ * @tparam ST  Source storage type.
+ * @tparam DT  Destination storage type.
+ * @tparam K   Kernel shape of the pair.
+ * @param[in]  src      Source tensor with arbitrary layout.
+ * @param[out] dst      Dense destination tensor.
+ * @param[in]  stream   CUDA stream receiving the launch.
+ * @return @ref novaSuccess or the launch failure status.
+ */
+template <DTypeTag S, DTypeTag D, typename ST, typename DT, CastKind K>
+novaStatus_t launchStridedCast(const Tensor *restrict src, Tensor *restrict dst,
+                               cudaStream_t stream) {
+  const CollapsedView view = activeCastLayout(src);
+  const size_t count = (K == CastKind::kPack) ? dst->size : src->size;
+  const unsigned char *srcBase = src->data.data + src->offset;
+  unsigned char *dstBase = dst->data.data;
+
+  const int32_t device = activeCastDevice();
+  novaStatus_t status{};
+  auto properties = getCudaDeviceProperties(device, &status);
+  if (status.err != novaSuccess) {
+    return status;
+  }
+  hk::ElementWiseParams hp{};
+  hp.device = hk::capsFromDetected(properties);
+  hp.numElements = static_cast<uint64_t>(count);
+  hp.packedElemsPerUnit = (K == CastKind::kPlain) ? 1U : 2U;
+  hp.inputItemSize = static_cast<uint32_t>(src->item_size);
+  hp.outputItemSize = static_cast<uint32_t>(dst->item_size);
+  hp.inputAlignBytes = hk::pointerAlign(srcBase);
+  hp.outputAlignBytes = hk::pointerAlign(dstBase);
+  hp.inputContiguous = false;
+  hp.outputContiguous = true;
+  hp.numInputs = 1U;
+  hp.arithmeticIntensity = 0.0F;
+  hp.reuseAfter = false;
+  thread_local hk::FullConfigCache cache;
+
+  if (view.ndims == 1U) {
+    thread_local KernelAttrSlot slot1d;
+    hk::ElementWiseParams p = hp;
+    p.kernel = cachedKernelAttrs(
+        reinterpret_cast<const void *>(&castStrided1DKernel<S, D, ST, DT, K>),
+        slot1d, device);
+    const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p, &cache);
+    castStrided1DKernel<S, D, ST, DT, K>
+        <<<dim3(cfg.blocks.x, 1U, 1U), dim3(cfg.threads.x, 1U, 1U), 0,
+           stream>>>(srcBase, dstBase, count, view.strides[0]);
+    return checkCastLaunch();
+  }
+
+  bool magicOk = view.ndims >= 2U && view.ndims <= kCastMagicMaxRank &&
+                 src->size < (1ULL << 32U) && count < (1ULL << 32U);
+  CastStrided32Params params{};
+  nm::DivMagicSet magic{};
+  if (magicOk) {
+    nm::DivMagic table[nm::MAGIC_MAX_NDIMS] = {};
+    for (size_t i = 0U; i < view.ndims; ++i) {
+      if (view.shape[i] >= (1ULL << 32U)) {
+        magicOk = false;
+        break;
+      }
+      table[i] = nm::make_magic_divisor(static_cast<uint32_t>(view.shape[i]));
+      if (table[i].valid == 0U) {
+        magicOk = false;
+        break;
+      }
+      params.shape[i] = static_cast<uint32_t>(view.shape[i]);
+      params.stride[i] = view.strides[i];
+    }
+    if (magicOk) {
+      params.rank = static_cast<uint32_t>(view.ndims);
+      params.count = static_cast<uint32_t>(count);
+      magicOk = nm::pack_magic_set(&magic, table, params.rank);
+    }
+  }
+  if (magicOk) {
+    thread_local KernelAttrSlot slot32;
+    hk::ElementWiseParams p = hp;
+    p.kernel = cachedKernelAttrs(
+        reinterpret_cast<const void *>(&castStrided32Kernel<S, D, ST, DT, K>),
+        slot32, device);
+    const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p, &cache);
+    castStrided32Kernel<S, D, ST, DT, K>
+        <<<dim3(cfg.blocks.x, 1U, 1U), dim3(cfg.threads.x, 1U, 1U), 0,
+           stream>>>(srcBase, dstBase, params, magic);
+    return checkCastLaunch();
+  }
+
+  thread_local KernelAttrSlot slotGeneric;
+  hk::ElementWiseParams p = hp;
+  p.kernel = cachedKernelAttrs(reinterpret_cast<const void *>(
+                                   &castStridedGenericKernel<S, D, ST, DT, K>),
+                               slotGeneric, device);
+  const hk::LaunchConfig cfg = hk::resolveLaunchConfig(p, &cache);
+  castStridedGenericKernel<S, D, ST, DT, K>
+      <<<dim3(cfg.blocks.x, 1U, 1U), dim3(cfg.threads.x, 1U, 1U), 0, stream>>>(
+          srcBase, dstBase, view, count);
+  return checkCastLaunch();
+}
+
+/// @brief One dense device dispatch entry.
+struct CastEntry {
+  Launcher dense = nullptr;         ///< Dense-source launcher.
+  Launcher strided = nullptr;       ///< Strided-source launcher.
+  CastKind kind = CastKind::kPlain; ///< Kernel shape of the pair.
+};
+
+/// @brief Dense `[src][dst]` cast launcher table.
+using CastTable = std::array<std::array<CastEntry, NUM_DTYPES>, NUM_DTYPES>;
+
+/// @brief Return the static dense cast launcher table.
+const CastTable &castTable() {
+  static const CastTable kTable = [] {
+    CastTable table{};
+    auto set = [&table](DTypeTag src, DTypeTag dst, CastKind kind,
+                        Launcher dense, Launcher strided) {
+      table[static_cast<size_t>(src)][static_cast<size_t>(dst)] =
+          CastEntry{.dense = dense, .strided = strided, .kind = kind};
+    };
+    set(DTypeTag::Float4E2M1fn, DTypeTag::Float8E4M3fn, CastKind::kUnpack,
+        &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Float8E4M3fn, uint8_t,
+                    uint8_t, CastKind::kUnpack>,
+        &launchStridedCast<DTypeTag::Float4E2M1fn, DTypeTag::Float8E4M3fn,
+                           uint8_t, uint8_t, CastKind::kUnpack>);
+    set(DTypeTag::Float4E2M1fn, DTypeTag::Float8E5M2, CastKind::kUnpack,
+        &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Float8E5M2, uint8_t,
+                    uint8_t, CastKind::kUnpack>,
+        &launchStridedCast<DTypeTag::Float4E2M1fn, DTypeTag::Float8E5M2,
+                           uint8_t, uint8_t, CastKind::kUnpack>);
+    set(DTypeTag::Float4E2M1fn, DTypeTag::Float16, CastKind::kUnpack,
+        &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Float16, uint8_t, F16T,
+                    CastKind::kUnpack>,
+        &launchStridedCast<DTypeTag::Float4E2M1fn, DTypeTag::Float16, uint8_t,
+                           F16T, CastKind::kUnpack>);
+    set(DTypeTag::Float4E2M1fn, DTypeTag::BFloat16, CastKind::kUnpack,
+        &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::BFloat16, uint8_t, BF16T,
+                    CastKind::kUnpack>,
+        &launchStridedCast<DTypeTag::Float4E2M1fn, DTypeTag::BFloat16, uint8_t,
+                           BF16T, CastKind::kUnpack>);
+    set(DTypeTag::Float4E2M1fn, DTypeTag::Float32, CastKind::kUnpack,
+        &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Float32, uint8_t, float,
+                    CastKind::kUnpack>,
+        &launchStridedCast<DTypeTag::Float4E2M1fn, DTypeTag::Float32, uint8_t,
+                           float, CastKind::kUnpack>);
+    set(DTypeTag::Float4E2M1fn, DTypeTag::Float64, CastKind::kUnpack,
+        &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Float64, uint8_t, double,
+                    CastKind::kUnpack>,
+        &launchStridedCast<DTypeTag::Float4E2M1fn, DTypeTag::Float64, uint8_t,
+                           double, CastKind::kUnpack>);
+    set(DTypeTag::Float8E4M3fn, DTypeTag::Float4E2M1fn, CastKind::kPack,
+        &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Float4E2M1fn, uint8_t,
+                    uint8_t, CastKind::kPack>,
+        &launchStridedCast<DTypeTag::Float8E4M3fn, DTypeTag::Float4E2M1fn,
+                           uint8_t, uint8_t, CastKind::kPack>);
+    set(DTypeTag::Float8E4M3fn, DTypeTag::Float8E5M2, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Float8E5M2, uint8_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E4M3fn, DTypeTag::Float8E5M2,
+                           uint8_t, uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E4M3fn, DTypeTag::Float16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Float16, uint8_t, F16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E4M3fn, DTypeTag::Float16, uint8_t,
+                           F16T, CastKind::kPlain>);
+    set(DTypeTag::Float8E4M3fn, DTypeTag::BFloat16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::BFloat16, uint8_t, BF16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E4M3fn, DTypeTag::BFloat16, uint8_t,
+                           BF16T, CastKind::kPlain>);
+    set(DTypeTag::Float8E4M3fn, DTypeTag::Float32, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Float32, uint8_t, float,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E4M3fn, DTypeTag::Float32, uint8_t,
+                           float, CastKind::kPlain>);
+    set(DTypeTag::Float8E4M3fn, DTypeTag::Float64, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Float64, uint8_t, double,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E4M3fn, DTypeTag::Float64, uint8_t,
+                           double, CastKind::kPlain>);
+    set(DTypeTag::Float8E5M2, DTypeTag::Float4E2M1fn, CastKind::kPack,
+        &launchCast<DTypeTag::Float8E5M2, DTypeTag::Float4E2M1fn, uint8_t,
+                    uint8_t, CastKind::kPack>,
+        &launchStridedCast<DTypeTag::Float8E5M2, DTypeTag::Float4E2M1fn,
+                           uint8_t, uint8_t, CastKind::kPack>);
+    set(DTypeTag::Float8E5M2, DTypeTag::Float8E4M3fn, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E5M2, DTypeTag::Float8E4M3fn, uint8_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E5M2, DTypeTag::Float8E4M3fn,
+                           uint8_t, uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E5M2, DTypeTag::Float16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E5M2, DTypeTag::Float16, uint8_t, F16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E5M2, DTypeTag::Float16, uint8_t,
+                           F16T, CastKind::kPlain>);
+    set(DTypeTag::Float8E5M2, DTypeTag::BFloat16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E5M2, DTypeTag::BFloat16, uint8_t, BF16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E5M2, DTypeTag::BFloat16, uint8_t,
+                           BF16T, CastKind::kPlain>);
+    set(DTypeTag::Float8E5M2, DTypeTag::Float32, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E5M2, DTypeTag::Float32, uint8_t, float,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E5M2, DTypeTag::Float32, uint8_t,
+                           float, CastKind::kPlain>);
+    set(DTypeTag::Float8E5M2, DTypeTag::Float64, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E5M2, DTypeTag::Float64, uint8_t, double,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E5M2, DTypeTag::Float64, uint8_t,
+                           double, CastKind::kPlain>);
+    set(DTypeTag::Float16, DTypeTag::Float4E2M1fn, CastKind::kPack,
+        &launchCast<DTypeTag::Float16, DTypeTag::Float4E2M1fn, F16T, uint8_t,
+                    CastKind::kPack>,
+        &launchStridedCast<DTypeTag::Float16, DTypeTag::Float4E2M1fn, F16T,
+                           uint8_t, CastKind::kPack>);
+    set(DTypeTag::Float16, DTypeTag::Float8E4M3fn, CastKind::kPlain,
+        &launchCast<DTypeTag::Float16, DTypeTag::Float8E4M3fn, F16T, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float16, DTypeTag::Float8E4M3fn, F16T,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Float16, DTypeTag::Float8E5M2, CastKind::kPlain,
+        &launchCast<DTypeTag::Float16, DTypeTag::Float8E5M2, F16T, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float16, DTypeTag::Float8E5M2, F16T,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Float16, DTypeTag::Float32, CastKind::kPlain,
+        &launchCast<DTypeTag::Float16, DTypeTag::Float32, F16T, float,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float16, DTypeTag::Float32, F16T, float,
+                           CastKind::kPlain>);
+    set(DTypeTag::Float16, DTypeTag::Float64, CastKind::kPlain,
+        &launchCast<DTypeTag::Float16, DTypeTag::Float64, F16T, double,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float16, DTypeTag::Float64, F16T, double,
+                           CastKind::kPlain>);
+    set(DTypeTag::Float16, DTypeTag::BFloat16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float16, DTypeTag::BFloat16, F16T, BF16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float16, DTypeTag::BFloat16, F16T, BF16T,
+                           CastKind::kPlain>);
+    set(DTypeTag::Float32, DTypeTag::Float4E2M1fn, CastKind::kPack,
+        &launchCast<DTypeTag::Float32, DTypeTag::Float4E2M1fn, float, uint8_t,
+                    CastKind::kPack>,
+        &launchStridedCast<DTypeTag::Float32, DTypeTag::Float4E2M1fn, float,
+                           uint8_t, CastKind::kPack>);
+    set(DTypeTag::Float32, DTypeTag::Float8E4M3fn, CastKind::kPlain,
+        &launchCast<DTypeTag::Float32, DTypeTag::Float8E4M3fn, float, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float32, DTypeTag::Float8E4M3fn, float,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Float32, DTypeTag::Float8E5M2, CastKind::kPlain,
+        &launchCast<DTypeTag::Float32, DTypeTag::Float8E5M2, float, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float32, DTypeTag::Float8E5M2, float,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Float32, DTypeTag::Float16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float32, DTypeTag::Float16, float, F16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float32, DTypeTag::Float16, float, F16T,
+                           CastKind::kPlain>);
+    set(DTypeTag::Float32, DTypeTag::Float64, CastKind::kPlain,
+        &launchCast<DTypeTag::Float32, DTypeTag::Float64, float, double,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float32, DTypeTag::Float64, float, double,
+                           CastKind::kPlain>);
+    set(DTypeTag::Float32, DTypeTag::BFloat16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float32, DTypeTag::BFloat16, float, BF16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float32, DTypeTag::BFloat16, float, BF16T,
+                           CastKind::kPlain>);
+    set(DTypeTag::BFloat16, DTypeTag::Float4E2M1fn, CastKind::kPack,
+        &launchCast<DTypeTag::BFloat16, DTypeTag::Float4E2M1fn, BF16T, uint8_t,
+                    CastKind::kPack>,
+        &launchStridedCast<DTypeTag::BFloat16, DTypeTag::Float4E2M1fn, BF16T,
+                           uint8_t, CastKind::kPack>);
+    set(DTypeTag::BFloat16, DTypeTag::Float8E4M3fn, CastKind::kPlain,
+        &launchCast<DTypeTag::BFloat16, DTypeTag::Float8E4M3fn, BF16T, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::BFloat16, DTypeTag::Float8E4M3fn, BF16T,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::BFloat16, DTypeTag::Float8E5M2, CastKind::kPlain,
+        &launchCast<DTypeTag::BFloat16, DTypeTag::Float8E5M2, BF16T, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::BFloat16, DTypeTag::Float8E5M2, BF16T,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::BFloat16, DTypeTag::Float16, CastKind::kPlain,
+        &launchCast<DTypeTag::BFloat16, DTypeTag::Float16, BF16T, F16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::BFloat16, DTypeTag::Float16, BF16T, F16T,
+                           CastKind::kPlain>);
+    set(DTypeTag::BFloat16, DTypeTag::Float32, CastKind::kPlain,
+        &launchCast<DTypeTag::BFloat16, DTypeTag::Float32, BF16T, float,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::BFloat16, DTypeTag::Float32, BF16T, float,
+                           CastKind::kPlain>);
+    set(DTypeTag::BFloat16, DTypeTag::Float64, CastKind::kPlain,
+        &launchCast<DTypeTag::BFloat16, DTypeTag::Float64, BF16T, double,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::BFloat16, DTypeTag::Float64, BF16T, double,
+                           CastKind::kPlain>);
+    set(DTypeTag::Float64, DTypeTag::Float4E2M1fn, CastKind::kPack,
+        &launchCast<DTypeTag::Float64, DTypeTag::Float4E2M1fn, double, uint8_t,
+                    CastKind::kPack>,
+        &launchStridedCast<DTypeTag::Float64, DTypeTag::Float4E2M1fn, double,
+                           uint8_t, CastKind::kPack>);
+    set(DTypeTag::Float64, DTypeTag::Float8E4M3fn, CastKind::kPlain,
+        &launchCast<DTypeTag::Float64, DTypeTag::Float8E4M3fn, double, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float64, DTypeTag::Float8E4M3fn, double,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Float64, DTypeTag::Float8E5M2, CastKind::kPlain,
+        &launchCast<DTypeTag::Float64, DTypeTag::Float8E5M2, double, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float64, DTypeTag::Float8E5M2, double,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Float64, DTypeTag::Float16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float64, DTypeTag::Float16, double, F16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float64, DTypeTag::Float16, double, F16T,
+                           CastKind::kPlain>);
+    set(DTypeTag::Float64, DTypeTag::Float32, CastKind::kPlain,
+        &launchCast<DTypeTag::Float64, DTypeTag::Float32, double, float,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float64, DTypeTag::Float32, double, float,
+                           CastKind::kPlain>);
+    set(DTypeTag::Float64, DTypeTag::BFloat16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float64, DTypeTag::BFloat16, double, BF16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float64, DTypeTag::BFloat16, double, BF16T,
+                           CastKind::kPlain>);
+    set(DTypeTag::Float32, DTypeTag::Float8E8M0fnu, CastKind::kPlain,
+        &launchCast<DTypeTag::Float32, DTypeTag::Float8E8M0fnu, float, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float32, DTypeTag::Float8E8M0fnu, float,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E8M0fnu, DTypeTag::Float32, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E8M0fnu, DTypeTag::Float32, uint8_t, float,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E8M0fnu, DTypeTag::Float32, uint8_t,
+                           float, CastKind::kPlain>);
+    set(DTypeTag::Float4E2M1fn, DTypeTag::Signed8, CastKind::kUnpack,
+        &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Signed8, uint8_t, int8_t,
+                    CastKind::kUnpack>,
+        &launchStridedCast<DTypeTag::Float4E2M1fn, DTypeTag::Signed8, uint8_t,
+                           int8_t, CastKind::kUnpack>);
+    set(DTypeTag::Float4E2M1fn, DTypeTag::Signed16, CastKind::kUnpack,
+        &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Signed16, uint8_t,
+                    int16_t, CastKind::kUnpack>,
+        &launchStridedCast<DTypeTag::Float4E2M1fn, DTypeTag::Signed16, uint8_t,
+                           int16_t, CastKind::kUnpack>);
+    set(DTypeTag::Float4E2M1fn, DTypeTag::Signed32, CastKind::kUnpack,
+        &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Signed32, uint8_t,
+                    int32_t, CastKind::kUnpack>,
+        &launchStridedCast<DTypeTag::Float4E2M1fn, DTypeTag::Signed32, uint8_t,
+                           int32_t, CastKind::kUnpack>);
+    set(DTypeTag::Float4E2M1fn, DTypeTag::Signed64, CastKind::kUnpack,
+        &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::Signed64, uint8_t,
+                    int64_t, CastKind::kUnpack>,
+        &launchStridedCast<DTypeTag::Float4E2M1fn, DTypeTag::Signed64, uint8_t,
+                           int64_t, CastKind::kUnpack>);
+    set(DTypeTag::Float8E4M3fn, DTypeTag::Signed8, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Signed8, uint8_t, int8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E4M3fn, DTypeTag::Signed8, uint8_t,
+                           int8_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E4M3fn, DTypeTag::Signed16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Signed16, uint8_t,
+                    int16_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E4M3fn, DTypeTag::Signed16, uint8_t,
+                           int16_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E4M3fn, DTypeTag::Signed32, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Signed32, uint8_t,
+                    int32_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E4M3fn, DTypeTag::Signed32, uint8_t,
+                           int32_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E4M3fn, DTypeTag::Signed64, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::Signed64, uint8_t,
+                    int64_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E4M3fn, DTypeTag::Signed64, uint8_t,
+                           int64_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E5M2, DTypeTag::Signed8, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E5M2, DTypeTag::Signed8, uint8_t, int8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E5M2, DTypeTag::Signed8, uint8_t,
+                           int8_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E5M2, DTypeTag::Signed16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E5M2, DTypeTag::Signed16, uint8_t, int16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E5M2, DTypeTag::Signed16, uint8_t,
+                           int16_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E5M2, DTypeTag::Signed32, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E5M2, DTypeTag::Signed32, uint8_t, int32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E5M2, DTypeTag::Signed32, uint8_t,
+                           int32_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E5M2, DTypeTag::Signed64, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E5M2, DTypeTag::Signed64, uint8_t, int64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E5M2, DTypeTag::Signed64, uint8_t,
+                           int64_t, CastKind::kPlain>);
+    set(DTypeTag::Float16, DTypeTag::Signed8, CastKind::kPlain,
+        &launchCast<DTypeTag::Float16, DTypeTag::Signed8, F16T, int8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float16, DTypeTag::Signed8, F16T, int8_t,
+                           CastKind::kPlain>);
+    set(DTypeTag::Float16, DTypeTag::Signed16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float16, DTypeTag::Signed16, F16T, int16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float16, DTypeTag::Signed16, F16T, int16_t,
+                           CastKind::kPlain>);
+    set(DTypeTag::Float16, DTypeTag::Signed32, CastKind::kPlain,
+        &launchCast<DTypeTag::Float16, DTypeTag::Signed32, F16T, int32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float16, DTypeTag::Signed32, F16T, int32_t,
+                           CastKind::kPlain>);
+    set(DTypeTag::Float16, DTypeTag::Signed64, CastKind::kPlain,
+        &launchCast<DTypeTag::Float16, DTypeTag::Signed64, F16T, int64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float16, DTypeTag::Signed64, F16T, int64_t,
+                           CastKind::kPlain>);
+    set(DTypeTag::Float32, DTypeTag::Signed8, CastKind::kPlain,
+        &launchCast<DTypeTag::Float32, DTypeTag::Signed8, float, int8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float32, DTypeTag::Signed8, float, int8_t,
+                           CastKind::kPlain>);
+    set(DTypeTag::Float32, DTypeTag::Signed16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float32, DTypeTag::Signed16, float, int16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float32, DTypeTag::Signed16, float,
+                           int16_t, CastKind::kPlain>);
+    set(DTypeTag::Float32, DTypeTag::Signed32, CastKind::kPlain,
+        &launchCast<DTypeTag::Float32, DTypeTag::Signed32, float, int32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float32, DTypeTag::Signed32, float,
+                           int32_t, CastKind::kPlain>);
+    set(DTypeTag::Float32, DTypeTag::Signed64, CastKind::kPlain,
+        &launchCast<DTypeTag::Float32, DTypeTag::Signed64, float, int64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float32, DTypeTag::Signed64, float,
+                           int64_t, CastKind::kPlain>);
+    set(DTypeTag::BFloat16, DTypeTag::Signed8, CastKind::kPlain,
+        &launchCast<DTypeTag::BFloat16, DTypeTag::Signed8, BF16T, int8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::BFloat16, DTypeTag::Signed8, BF16T, int8_t,
+                           CastKind::kPlain>);
+    set(DTypeTag::BFloat16, DTypeTag::Signed16, CastKind::kPlain,
+        &launchCast<DTypeTag::BFloat16, DTypeTag::Signed16, BF16T, int16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::BFloat16, DTypeTag::Signed16, BF16T,
+                           int16_t, CastKind::kPlain>);
+    set(DTypeTag::BFloat16, DTypeTag::Signed32, CastKind::kPlain,
+        &launchCast<DTypeTag::BFloat16, DTypeTag::Signed32, BF16T, int32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::BFloat16, DTypeTag::Signed32, BF16T,
+                           int32_t, CastKind::kPlain>);
+    set(DTypeTag::BFloat16, DTypeTag::Signed64, CastKind::kPlain,
+        &launchCast<DTypeTag::BFloat16, DTypeTag::Signed64, BF16T, int64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::BFloat16, DTypeTag::Signed64, BF16T,
+                           int64_t, CastKind::kPlain>);
+    set(DTypeTag::Float64, DTypeTag::Signed8, CastKind::kPlain,
+        &launchCast<DTypeTag::Float64, DTypeTag::Signed8, double, int8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float64, DTypeTag::Signed8, double, int8_t,
+                           CastKind::kPlain>);
+    set(DTypeTag::Float64, DTypeTag::Signed16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float64, DTypeTag::Signed16, double, int16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float64, DTypeTag::Signed16, double,
+                           int16_t, CastKind::kPlain>);
+    set(DTypeTag::Float64, DTypeTag::Signed32, CastKind::kPlain,
+        &launchCast<DTypeTag::Float64, DTypeTag::Signed32, double, int32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float64, DTypeTag::Signed32, double,
+                           int32_t, CastKind::kPlain>);
+    set(DTypeTag::Float64, DTypeTag::Signed64, CastKind::kPlain,
+        &launchCast<DTypeTag::Float64, DTypeTag::Signed64, double, int64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float64, DTypeTag::Signed64, double,
+                           int64_t, CastKind::kPlain>);
+    set(DTypeTag::Float4E2M1fn, DTypeTag::UnSigned8, CastKind::kUnpack,
+        &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned8, uint8_t,
+                    uint8_t, CastKind::kUnpack>,
+        &launchStridedCast<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned8, uint8_t,
+                           uint8_t, CastKind::kUnpack>);
+    set(DTypeTag::Float4E2M1fn, DTypeTag::UnSigned16, CastKind::kUnpack,
+        &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned16, uint8_t,
+                    uint16_t, CastKind::kUnpack>,
+        &launchStridedCast<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned16,
+                           uint8_t, uint16_t, CastKind::kUnpack>);
+    set(DTypeTag::Float4E2M1fn, DTypeTag::UnSigned32, CastKind::kUnpack,
+        &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned32, uint8_t,
+                    uint32_t, CastKind::kUnpack>,
+        &launchStridedCast<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned32,
+                           uint8_t, uint32_t, CastKind::kUnpack>);
+    set(DTypeTag::Float4E2M1fn, DTypeTag::UnSigned64, CastKind::kUnpack,
+        &launchCast<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned64, uint8_t,
+                    uint64_t, CastKind::kUnpack>,
+        &launchStridedCast<DTypeTag::Float4E2M1fn, DTypeTag::UnSigned64,
+                           uint8_t, uint64_t, CastKind::kUnpack>);
+    set(DTypeTag::Float8E4M3fn, DTypeTag::UnSigned8, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned8, uint8_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned8, uint8_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E4M3fn, DTypeTag::UnSigned16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned16, uint8_t,
+                    uint16_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned16,
+                           uint8_t, uint16_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E4M3fn, DTypeTag::UnSigned32, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned32, uint8_t,
+                    uint32_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned32,
+                           uint8_t, uint32_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E4M3fn, DTypeTag::UnSigned64, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned64, uint8_t,
+                    uint64_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E4M3fn, DTypeTag::UnSigned64,
+                           uint8_t, uint64_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E5M2, DTypeTag::UnSigned8, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E5M2, DTypeTag::UnSigned8, uint8_t, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E5M2, DTypeTag::UnSigned8, uint8_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E5M2, DTypeTag::UnSigned16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E5M2, DTypeTag::UnSigned16, uint8_t,
+                    uint16_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E5M2, DTypeTag::UnSigned16, uint8_t,
+                           uint16_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E5M2, DTypeTag::UnSigned32, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E5M2, DTypeTag::UnSigned32, uint8_t,
+                    uint32_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E5M2, DTypeTag::UnSigned32, uint8_t,
+                           uint32_t, CastKind::kPlain>);
+    set(DTypeTag::Float8E5M2, DTypeTag::UnSigned64, CastKind::kPlain,
+        &launchCast<DTypeTag::Float8E5M2, DTypeTag::UnSigned64, uint8_t,
+                    uint64_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float8E5M2, DTypeTag::UnSigned64, uint8_t,
+                           uint64_t, CastKind::kPlain>);
+    set(DTypeTag::Float16, DTypeTag::UnSigned8, CastKind::kPlain,
+        &launchCast<DTypeTag::Float16, DTypeTag::UnSigned8, F16T, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float16, DTypeTag::UnSigned8, F16T,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Float16, DTypeTag::UnSigned16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float16, DTypeTag::UnSigned16, F16T, uint16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float16, DTypeTag::UnSigned16, F16T,
+                           uint16_t, CastKind::kPlain>);
+    set(DTypeTag::Float16, DTypeTag::UnSigned32, CastKind::kPlain,
+        &launchCast<DTypeTag::Float16, DTypeTag::UnSigned32, F16T, uint32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float16, DTypeTag::UnSigned32, F16T,
+                           uint32_t, CastKind::kPlain>);
+    set(DTypeTag::Float16, DTypeTag::UnSigned64, CastKind::kPlain,
+        &launchCast<DTypeTag::Float16, DTypeTag::UnSigned64, F16T, uint64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float16, DTypeTag::UnSigned64, F16T,
+                           uint64_t, CastKind::kPlain>);
+    set(DTypeTag::Float32, DTypeTag::UnSigned8, CastKind::kPlain,
+        &launchCast<DTypeTag::Float32, DTypeTag::UnSigned8, float, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float32, DTypeTag::UnSigned8, float,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Float32, DTypeTag::UnSigned16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float32, DTypeTag::UnSigned16, float, uint16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float32, DTypeTag::UnSigned16, float,
+                           uint16_t, CastKind::kPlain>);
+    set(DTypeTag::Float32, DTypeTag::UnSigned32, CastKind::kPlain,
+        &launchCast<DTypeTag::Float32, DTypeTag::UnSigned32, float, uint32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float32, DTypeTag::UnSigned32, float,
+                           uint32_t, CastKind::kPlain>);
+    set(DTypeTag::Float32, DTypeTag::UnSigned64, CastKind::kPlain,
+        &launchCast<DTypeTag::Float32, DTypeTag::UnSigned64, float, uint64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float32, DTypeTag::UnSigned64, float,
+                           uint64_t, CastKind::kPlain>);
+    set(DTypeTag::BFloat16, DTypeTag::UnSigned8, CastKind::kPlain,
+        &launchCast<DTypeTag::BFloat16, DTypeTag::UnSigned8, BF16T, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::BFloat16, DTypeTag::UnSigned8, BF16T,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::BFloat16, DTypeTag::UnSigned16, CastKind::kPlain,
+        &launchCast<DTypeTag::BFloat16, DTypeTag::UnSigned16, BF16T, uint16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::BFloat16, DTypeTag::UnSigned16, BF16T,
+                           uint16_t, CastKind::kPlain>);
+    set(DTypeTag::BFloat16, DTypeTag::UnSigned32, CastKind::kPlain,
+        &launchCast<DTypeTag::BFloat16, DTypeTag::UnSigned32, BF16T, uint32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::BFloat16, DTypeTag::UnSigned32, BF16T,
+                           uint32_t, CastKind::kPlain>);
+    set(DTypeTag::BFloat16, DTypeTag::UnSigned64, CastKind::kPlain,
+        &launchCast<DTypeTag::BFloat16, DTypeTag::UnSigned64, BF16T, uint64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::BFloat16, DTypeTag::UnSigned64, BF16T,
+                           uint64_t, CastKind::kPlain>);
+    set(DTypeTag::Float64, DTypeTag::UnSigned8, CastKind::kPlain,
+        &launchCast<DTypeTag::Float64, DTypeTag::UnSigned8, double, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float64, DTypeTag::UnSigned8, double,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Float64, DTypeTag::UnSigned16, CastKind::kPlain,
+        &launchCast<DTypeTag::Float64, DTypeTag::UnSigned16, double, uint16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float64, DTypeTag::UnSigned16, double,
+                           uint16_t, CastKind::kPlain>);
+    set(DTypeTag::Float64, DTypeTag::UnSigned32, CastKind::kPlain,
+        &launchCast<DTypeTag::Float64, DTypeTag::UnSigned32, double, uint32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float64, DTypeTag::UnSigned32, double,
+                           uint32_t, CastKind::kPlain>);
+    set(DTypeTag::Float64, DTypeTag::UnSigned64, CastKind::kPlain,
+        &launchCast<DTypeTag::Float64, DTypeTag::UnSigned64, double, uint64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Float64, DTypeTag::UnSigned64, double,
+                           uint64_t, CastKind::kPlain>);
+    set(DTypeTag::Signed8, DTypeTag::Float4E2M1fn, CastKind::kPack,
+        &launchCast<DTypeTag::Signed8, DTypeTag::Float4E2M1fn, int8_t, uint8_t,
+                    CastKind::kPack>,
+        &launchStridedCast<DTypeTag::Signed8, DTypeTag::Float4E2M1fn, int8_t,
+                           uint8_t, CastKind::kPack>);
+    set(DTypeTag::Signed8, DTypeTag::Float8E4M3fn, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed8, DTypeTag::Float8E4M3fn, int8_t, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed8, DTypeTag::Float8E4M3fn, int8_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Signed8, DTypeTag::Float8E5M2, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed8, DTypeTag::Float8E5M2, int8_t, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed8, DTypeTag::Float8E5M2, int8_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Signed8, DTypeTag::Float16, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed8, DTypeTag::Float16, int8_t, F16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed8, DTypeTag::Float16, int8_t, F16T,
+                           CastKind::kPlain>);
+    set(DTypeTag::Signed8, DTypeTag::BFloat16, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed8, DTypeTag::BFloat16, int8_t, BF16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed8, DTypeTag::BFloat16, int8_t, BF16T,
+                           CastKind::kPlain>);
+    set(DTypeTag::Signed8, DTypeTag::Float32, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed8, DTypeTag::Float32, int8_t, float,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed8, DTypeTag::Float32, int8_t, float,
+                           CastKind::kPlain>);
+    set(DTypeTag::Signed8, DTypeTag::Float64, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed8, DTypeTag::Float64, int8_t, double,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed8, DTypeTag::Float64, int8_t, double,
+                           CastKind::kPlain>);
+    set(DTypeTag::Signed16, DTypeTag::Float4E2M1fn, CastKind::kPack,
+        &launchCast<DTypeTag::Signed16, DTypeTag::Float4E2M1fn, int16_t,
+                    uint8_t, CastKind::kPack>,
+        &launchStridedCast<DTypeTag::Signed16, DTypeTag::Float4E2M1fn, int16_t,
+                           uint8_t, CastKind::kPack>);
+    set(DTypeTag::Signed16, DTypeTag::Float8E4M3fn, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed16, DTypeTag::Float8E4M3fn, int16_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed16, DTypeTag::Float8E4M3fn, int16_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Signed16, DTypeTag::Float8E5M2, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed16, DTypeTag::Float8E5M2, int16_t, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed16, DTypeTag::Float8E5M2, int16_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Signed16, DTypeTag::Float16, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed16, DTypeTag::Float16, int16_t, F16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed16, DTypeTag::Float16, int16_t, F16T,
+                           CastKind::kPlain>);
+    set(DTypeTag::Signed16, DTypeTag::BFloat16, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed16, DTypeTag::BFloat16, int16_t, BF16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed16, DTypeTag::BFloat16, int16_t,
+                           BF16T, CastKind::kPlain>);
+    set(DTypeTag::Signed16, DTypeTag::Float32, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed16, DTypeTag::Float32, int16_t, float,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed16, DTypeTag::Float32, int16_t,
+                           float, CastKind::kPlain>);
+    set(DTypeTag::Signed16, DTypeTag::Float64, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed16, DTypeTag::Float64, int16_t, double,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed16, DTypeTag::Float64, int16_t,
+                           double, CastKind::kPlain>);
+    set(DTypeTag::Signed32, DTypeTag::Float4E2M1fn, CastKind::kPack,
+        &launchCast<DTypeTag::Signed32, DTypeTag::Float4E2M1fn, int32_t,
+                    uint8_t, CastKind::kPack>,
+        &launchStridedCast<DTypeTag::Signed32, DTypeTag::Float4E2M1fn, int32_t,
+                           uint8_t, CastKind::kPack>);
+    set(DTypeTag::Signed32, DTypeTag::Float8E4M3fn, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed32, DTypeTag::Float8E4M3fn, int32_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed32, DTypeTag::Float8E4M3fn, int32_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Signed32, DTypeTag::Float8E5M2, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed32, DTypeTag::Float8E5M2, int32_t, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed32, DTypeTag::Float8E5M2, int32_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Signed32, DTypeTag::Float16, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed32, DTypeTag::Float16, int32_t, F16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed32, DTypeTag::Float16, int32_t, F16T,
+                           CastKind::kPlain>);
+    set(DTypeTag::Signed32, DTypeTag::BFloat16, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed32, DTypeTag::BFloat16, int32_t, BF16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed32, DTypeTag::BFloat16, int32_t,
+                           BF16T, CastKind::kPlain>);
+    set(DTypeTag::Signed32, DTypeTag::Float32, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed32, DTypeTag::Float32, int32_t, float,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed32, DTypeTag::Float32, int32_t,
+                           float, CastKind::kPlain>);
+    set(DTypeTag::Signed32, DTypeTag::Float64, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed32, DTypeTag::Float64, int32_t, double,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed32, DTypeTag::Float64, int32_t,
+                           double, CastKind::kPlain>);
+    set(DTypeTag::Signed64, DTypeTag::Float4E2M1fn, CastKind::kPack,
+        &launchCast<DTypeTag::Signed64, DTypeTag::Float4E2M1fn, int64_t,
+                    uint8_t, CastKind::kPack>,
+        &launchStridedCast<DTypeTag::Signed64, DTypeTag::Float4E2M1fn, int64_t,
+                           uint8_t, CastKind::kPack>);
+    set(DTypeTag::Signed64, DTypeTag::Float8E4M3fn, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed64, DTypeTag::Float8E4M3fn, int64_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed64, DTypeTag::Float8E4M3fn, int64_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Signed64, DTypeTag::Float8E5M2, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed64, DTypeTag::Float8E5M2, int64_t, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed64, DTypeTag::Float8E5M2, int64_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Signed64, DTypeTag::Float16, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed64, DTypeTag::Float16, int64_t, F16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed64, DTypeTag::Float16, int64_t, F16T,
+                           CastKind::kPlain>);
+    set(DTypeTag::Signed64, DTypeTag::BFloat16, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed64, DTypeTag::BFloat16, int64_t, BF16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed64, DTypeTag::BFloat16, int64_t,
+                           BF16T, CastKind::kPlain>);
+    set(DTypeTag::Signed64, DTypeTag::Float32, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed64, DTypeTag::Float32, int64_t, float,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed64, DTypeTag::Float32, int64_t,
+                           float, CastKind::kPlain>);
+    set(DTypeTag::Signed64, DTypeTag::Float64, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed64, DTypeTag::Float64, int64_t, double,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed64, DTypeTag::Float64, int64_t,
+                           double, CastKind::kPlain>);
+    set(DTypeTag::Signed8, DTypeTag::Signed16, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed8, DTypeTag::Signed16, int8_t, int16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed8, DTypeTag::Signed16, int8_t,
+                           int16_t, CastKind::kPlain>);
+    set(DTypeTag::Signed8, DTypeTag::Signed32, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed8, DTypeTag::Signed32, int8_t, int32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed8, DTypeTag::Signed32, int8_t,
+                           int32_t, CastKind::kPlain>);
+    set(DTypeTag::Signed8, DTypeTag::Signed64, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed8, DTypeTag::Signed64, int8_t, int64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed8, DTypeTag::Signed64, int8_t,
+                           int64_t, CastKind::kPlain>);
+    set(DTypeTag::Signed16, DTypeTag::Signed8, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed16, DTypeTag::Signed8, int16_t, int8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed16, DTypeTag::Signed8, int16_t,
+                           int8_t, CastKind::kPlain>);
+    set(DTypeTag::Signed16, DTypeTag::Signed32, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed16, DTypeTag::Signed32, int16_t, int32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed16, DTypeTag::Signed32, int16_t,
+                           int32_t, CastKind::kPlain>);
+    set(DTypeTag::Signed16, DTypeTag::Signed64, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed16, DTypeTag::Signed64, int16_t, int64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed16, DTypeTag::Signed64, int16_t,
+                           int64_t, CastKind::kPlain>);
+    set(DTypeTag::Signed32, DTypeTag::Signed8, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed32, DTypeTag::Signed8, int32_t, int8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed32, DTypeTag::Signed8, int32_t,
+                           int8_t, CastKind::kPlain>);
+    set(DTypeTag::Signed32, DTypeTag::Signed16, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed32, DTypeTag::Signed16, int32_t, int16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed32, DTypeTag::Signed16, int32_t,
+                           int16_t, CastKind::kPlain>);
+    set(DTypeTag::Signed32, DTypeTag::Signed64, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed32, DTypeTag::Signed64, int32_t, int64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed32, DTypeTag::Signed64, int32_t,
+                           int64_t, CastKind::kPlain>);
+    set(DTypeTag::Signed64, DTypeTag::Signed8, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed64, DTypeTag::Signed8, int64_t, int8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed64, DTypeTag::Signed8, int64_t,
+                           int8_t, CastKind::kPlain>);
+    set(DTypeTag::Signed64, DTypeTag::Signed16, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed64, DTypeTag::Signed16, int64_t, int16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed64, DTypeTag::Signed16, int64_t,
+                           int16_t, CastKind::kPlain>);
+    set(DTypeTag::Signed64, DTypeTag::Signed32, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed64, DTypeTag::Signed32, int64_t, int32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed64, DTypeTag::Signed32, int64_t,
+                           int32_t, CastKind::kPlain>);
+    set(DTypeTag::Signed8, DTypeTag::UnSigned8, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed8, DTypeTag::UnSigned8, int8_t, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed8, DTypeTag::UnSigned8, int8_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Signed8, DTypeTag::UnSigned16, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed8, DTypeTag::UnSigned16, int8_t, uint16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed8, DTypeTag::UnSigned16, int8_t,
+                           uint16_t, CastKind::kPlain>);
+    set(DTypeTag::Signed8, DTypeTag::UnSigned32, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed8, DTypeTag::UnSigned32, int8_t, uint32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed8, DTypeTag::UnSigned32, int8_t,
+                           uint32_t, CastKind::kPlain>);
+    set(DTypeTag::Signed8, DTypeTag::UnSigned64, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed8, DTypeTag::UnSigned64, int8_t, uint64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed8, DTypeTag::UnSigned64, int8_t,
+                           uint64_t, CastKind::kPlain>);
+    set(DTypeTag::Signed16, DTypeTag::UnSigned8, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed16, DTypeTag::UnSigned8, int16_t, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed16, DTypeTag::UnSigned8, int16_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Signed16, DTypeTag::UnSigned16, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed16, DTypeTag::UnSigned16, int16_t, uint16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed16, DTypeTag::UnSigned16, int16_t,
+                           uint16_t, CastKind::kPlain>);
+    set(DTypeTag::Signed16, DTypeTag::UnSigned32, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed16, DTypeTag::UnSigned32, int16_t, uint32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed16, DTypeTag::UnSigned32, int16_t,
+                           uint32_t, CastKind::kPlain>);
+    set(DTypeTag::Signed16, DTypeTag::UnSigned64, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed16, DTypeTag::UnSigned64, int16_t, uint64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed16, DTypeTag::UnSigned64, int16_t,
+                           uint64_t, CastKind::kPlain>);
+    set(DTypeTag::Signed32, DTypeTag::UnSigned8, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed32, DTypeTag::UnSigned8, int32_t, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed32, DTypeTag::UnSigned8, int32_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Signed32, DTypeTag::UnSigned16, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed32, DTypeTag::UnSigned16, int32_t, uint16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed32, DTypeTag::UnSigned16, int32_t,
+                           uint16_t, CastKind::kPlain>);
+    set(DTypeTag::Signed32, DTypeTag::UnSigned32, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed32, DTypeTag::UnSigned32, int32_t, uint32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed32, DTypeTag::UnSigned32, int32_t,
+                           uint32_t, CastKind::kPlain>);
+    set(DTypeTag::Signed32, DTypeTag::UnSigned64, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed32, DTypeTag::UnSigned64, int32_t, uint64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed32, DTypeTag::UnSigned64, int32_t,
+                           uint64_t, CastKind::kPlain>);
+    set(DTypeTag::Signed64, DTypeTag::UnSigned8, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed64, DTypeTag::UnSigned8, int64_t, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed64, DTypeTag::UnSigned8, int64_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::Signed64, DTypeTag::UnSigned16, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed64, DTypeTag::UnSigned16, int64_t, uint16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed64, DTypeTag::UnSigned16, int64_t,
+                           uint16_t, CastKind::kPlain>);
+    set(DTypeTag::Signed64, DTypeTag::UnSigned32, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed64, DTypeTag::UnSigned32, int64_t, uint32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed64, DTypeTag::UnSigned32, int64_t,
+                           uint32_t, CastKind::kPlain>);
+    set(DTypeTag::Signed64, DTypeTag::UnSigned64, CastKind::kPlain,
+        &launchCast<DTypeTag::Signed64, DTypeTag::UnSigned64, int64_t, uint64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::Signed64, DTypeTag::UnSigned64, int64_t,
+                           uint64_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned8, DTypeTag::Float4E2M1fn, CastKind::kPack,
+        &launchCast<DTypeTag::UnSigned8, DTypeTag::Float4E2M1fn, uint8_t,
+                    uint8_t, CastKind::kPack>,
+        &launchStridedCast<DTypeTag::UnSigned8, DTypeTag::Float4E2M1fn, uint8_t,
+                           uint8_t, CastKind::kPack>);
+    set(DTypeTag::UnSigned8, DTypeTag::Float8E4M3fn, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned8, DTypeTag::Float8E4M3fn, uint8_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned8, DTypeTag::Float8E4M3fn, uint8_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned8, DTypeTag::Float8E5M2, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned8, DTypeTag::Float8E5M2, uint8_t, uint8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned8, DTypeTag::Float8E5M2, uint8_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned8, DTypeTag::Float16, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned8, DTypeTag::Float16, uint8_t, F16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned8, DTypeTag::Float16, uint8_t,
+                           F16T, CastKind::kPlain>);
+    set(DTypeTag::UnSigned8, DTypeTag::BFloat16, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned8, DTypeTag::BFloat16, uint8_t, BF16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned8, DTypeTag::BFloat16, uint8_t,
+                           BF16T, CastKind::kPlain>);
+    set(DTypeTag::UnSigned8, DTypeTag::Float32, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned8, DTypeTag::Float32, uint8_t, float,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned8, DTypeTag::Float32, uint8_t,
+                           float, CastKind::kPlain>);
+    set(DTypeTag::UnSigned8, DTypeTag::Float64, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned8, DTypeTag::Float64, uint8_t, double,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned8, DTypeTag::Float64, uint8_t,
+                           double, CastKind::kPlain>);
+    set(DTypeTag::UnSigned16, DTypeTag::Float4E2M1fn, CastKind::kPack,
+        &launchCast<DTypeTag::UnSigned16, DTypeTag::Float4E2M1fn, uint16_t,
+                    uint8_t, CastKind::kPack>,
+        &launchStridedCast<DTypeTag::UnSigned16, DTypeTag::Float4E2M1fn,
+                           uint16_t, uint8_t, CastKind::kPack>);
+    set(DTypeTag::UnSigned16, DTypeTag::Float8E4M3fn, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned16, DTypeTag::Float8E4M3fn, uint16_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned16, DTypeTag::Float8E4M3fn,
+                           uint16_t, uint8_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned16, DTypeTag::Float8E5M2, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned16, DTypeTag::Float8E5M2, uint16_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned16, DTypeTag::Float8E5M2, uint16_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned16, DTypeTag::Float16, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned16, DTypeTag::Float16, uint16_t, F16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned16, DTypeTag::Float16, uint16_t,
+                           F16T, CastKind::kPlain>);
+    set(DTypeTag::UnSigned16, DTypeTag::BFloat16, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned16, DTypeTag::BFloat16, uint16_t, BF16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned16, DTypeTag::BFloat16, uint16_t,
+                           BF16T, CastKind::kPlain>);
+    set(DTypeTag::UnSigned16, DTypeTag::Float32, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned16, DTypeTag::Float32, uint16_t, float,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned16, DTypeTag::Float32, uint16_t,
+                           float, CastKind::kPlain>);
+    set(DTypeTag::UnSigned16, DTypeTag::Float64, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned16, DTypeTag::Float64, uint16_t, double,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned16, DTypeTag::Float64, uint16_t,
+                           double, CastKind::kPlain>);
+    set(DTypeTag::UnSigned32, DTypeTag::Float4E2M1fn, CastKind::kPack,
+        &launchCast<DTypeTag::UnSigned32, DTypeTag::Float4E2M1fn, uint32_t,
+                    uint8_t, CastKind::kPack>,
+        &launchStridedCast<DTypeTag::UnSigned32, DTypeTag::Float4E2M1fn,
+                           uint32_t, uint8_t, CastKind::kPack>);
+    set(DTypeTag::UnSigned32, DTypeTag::Float8E4M3fn, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned32, DTypeTag::Float8E4M3fn, uint32_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned32, DTypeTag::Float8E4M3fn,
+                           uint32_t, uint8_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned32, DTypeTag::Float8E5M2, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned32, DTypeTag::Float8E5M2, uint32_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned32, DTypeTag::Float8E5M2, uint32_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned32, DTypeTag::Float16, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned32, DTypeTag::Float16, uint32_t, F16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned32, DTypeTag::Float16, uint32_t,
+                           F16T, CastKind::kPlain>);
+    set(DTypeTag::UnSigned32, DTypeTag::BFloat16, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned32, DTypeTag::BFloat16, uint32_t, BF16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned32, DTypeTag::BFloat16, uint32_t,
+                           BF16T, CastKind::kPlain>);
+    set(DTypeTag::UnSigned32, DTypeTag::Float32, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned32, DTypeTag::Float32, uint32_t, float,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned32, DTypeTag::Float32, uint32_t,
+                           float, CastKind::kPlain>);
+    set(DTypeTag::UnSigned32, DTypeTag::Float64, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned32, DTypeTag::Float64, uint32_t, double,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned32, DTypeTag::Float64, uint32_t,
+                           double, CastKind::kPlain>);
+    set(DTypeTag::UnSigned64, DTypeTag::Float4E2M1fn, CastKind::kPack,
+        &launchCast<DTypeTag::UnSigned64, DTypeTag::Float4E2M1fn, uint64_t,
+                    uint8_t, CastKind::kPack>,
+        &launchStridedCast<DTypeTag::UnSigned64, DTypeTag::Float4E2M1fn,
+                           uint64_t, uint8_t, CastKind::kPack>);
+    set(DTypeTag::UnSigned64, DTypeTag::Float8E4M3fn, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned64, DTypeTag::Float8E4M3fn, uint64_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned64, DTypeTag::Float8E4M3fn,
+                           uint64_t, uint8_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned64, DTypeTag::Float8E5M2, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned64, DTypeTag::Float8E5M2, uint64_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned64, DTypeTag::Float8E5M2, uint64_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned64, DTypeTag::Float16, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned64, DTypeTag::Float16, uint64_t, F16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned64, DTypeTag::Float16, uint64_t,
+                           F16T, CastKind::kPlain>);
+    set(DTypeTag::UnSigned64, DTypeTag::BFloat16, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned64, DTypeTag::BFloat16, uint64_t, BF16T,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned64, DTypeTag::BFloat16, uint64_t,
+                           BF16T, CastKind::kPlain>);
+    set(DTypeTag::UnSigned64, DTypeTag::Float32, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned64, DTypeTag::Float32, uint64_t, float,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned64, DTypeTag::Float32, uint64_t,
+                           float, CastKind::kPlain>);
+    set(DTypeTag::UnSigned64, DTypeTag::Float64, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned64, DTypeTag::Float64, uint64_t, double,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned64, DTypeTag::Float64, uint64_t,
+                           double, CastKind::kPlain>);
+    set(DTypeTag::UnSigned8, DTypeTag::Signed8, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned8, DTypeTag::Signed8, uint8_t, int8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned8, DTypeTag::Signed8, uint8_t,
+                           int8_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned8, DTypeTag::Signed16, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned8, DTypeTag::Signed16, uint8_t, int16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned8, DTypeTag::Signed16, uint8_t,
+                           int16_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned8, DTypeTag::Signed32, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned8, DTypeTag::Signed32, uint8_t, int32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned8, DTypeTag::Signed32, uint8_t,
+                           int32_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned8, DTypeTag::Signed64, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned8, DTypeTag::Signed64, uint8_t, int64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned8, DTypeTag::Signed64, uint8_t,
+                           int64_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned16, DTypeTag::Signed8, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned16, DTypeTag::Signed8, uint16_t, int8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned16, DTypeTag::Signed8, uint16_t,
+                           int8_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned16, DTypeTag::Signed16, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned16, DTypeTag::Signed16, uint16_t, int16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned16, DTypeTag::Signed16, uint16_t,
+                           int16_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned16, DTypeTag::Signed32, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned16, DTypeTag::Signed32, uint16_t, int32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned16, DTypeTag::Signed32, uint16_t,
+                           int32_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned16, DTypeTag::Signed64, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned16, DTypeTag::Signed64, uint16_t, int64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned16, DTypeTag::Signed64, uint16_t,
+                           int64_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned32, DTypeTag::Signed8, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned32, DTypeTag::Signed8, uint32_t, int8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned32, DTypeTag::Signed8, uint32_t,
+                           int8_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned32, DTypeTag::Signed16, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned32, DTypeTag::Signed16, uint32_t, int16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned32, DTypeTag::Signed16, uint32_t,
+                           int16_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned32, DTypeTag::Signed32, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned32, DTypeTag::Signed32, uint32_t, int32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned32, DTypeTag::Signed32, uint32_t,
+                           int32_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned32, DTypeTag::Signed64, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned32, DTypeTag::Signed64, uint32_t, int64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned32, DTypeTag::Signed64, uint32_t,
+                           int64_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned64, DTypeTag::Signed8, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned64, DTypeTag::Signed8, uint64_t, int8_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned64, DTypeTag::Signed8, uint64_t,
+                           int8_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned64, DTypeTag::Signed16, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned64, DTypeTag::Signed16, uint64_t, int16_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned64, DTypeTag::Signed16, uint64_t,
+                           int16_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned64, DTypeTag::Signed32, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned64, DTypeTag::Signed32, uint64_t, int32_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned64, DTypeTag::Signed32, uint64_t,
+                           int32_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned64, DTypeTag::Signed64, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned64, DTypeTag::Signed64, uint64_t, int64_t,
+                    CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned64, DTypeTag::Signed64, uint64_t,
+                           int64_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned8, DTypeTag::UnSigned16, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned8, DTypeTag::UnSigned16, uint8_t,
+                    uint16_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned8, DTypeTag::UnSigned16, uint8_t,
+                           uint16_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned8, DTypeTag::UnSigned32, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned8, DTypeTag::UnSigned32, uint8_t,
+                    uint32_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned8, DTypeTag::UnSigned32, uint8_t,
+                           uint32_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned8, DTypeTag::UnSigned64, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned8, DTypeTag::UnSigned64, uint8_t,
+                    uint64_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned8, DTypeTag::UnSigned64, uint8_t,
+                           uint64_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned16, DTypeTag::UnSigned8, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned16, DTypeTag::UnSigned8, uint16_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned16, DTypeTag::UnSigned8, uint16_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned16, DTypeTag::UnSigned32, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned16, DTypeTag::UnSigned32, uint16_t,
+                    uint32_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned16, DTypeTag::UnSigned32, uint16_t,
+                           uint32_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned16, DTypeTag::UnSigned64, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned16, DTypeTag::UnSigned64, uint16_t,
+                    uint64_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned16, DTypeTag::UnSigned64, uint16_t,
+                           uint64_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned32, DTypeTag::UnSigned8, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned32, DTypeTag::UnSigned8, uint32_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned32, DTypeTag::UnSigned8, uint32_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned32, DTypeTag::UnSigned16, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned32, DTypeTag::UnSigned16, uint32_t,
+                    uint16_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned32, DTypeTag::UnSigned16, uint32_t,
+                           uint16_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned32, DTypeTag::UnSigned64, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned32, DTypeTag::UnSigned64, uint32_t,
+                    uint64_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned32, DTypeTag::UnSigned64, uint32_t,
+                           uint64_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned64, DTypeTag::UnSigned8, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned64, DTypeTag::UnSigned8, uint64_t,
+                    uint8_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned64, DTypeTag::UnSigned8, uint64_t,
+                           uint8_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned64, DTypeTag::UnSigned16, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned64, DTypeTag::UnSigned16, uint64_t,
+                    uint16_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned64, DTypeTag::UnSigned16, uint64_t,
+                           uint16_t, CastKind::kPlain>);
+    set(DTypeTag::UnSigned64, DTypeTag::UnSigned32, CastKind::kPlain,
+        &launchCast<DTypeTag::UnSigned64, DTypeTag::UnSigned32, uint64_t,
+                    uint32_t, CastKind::kPlain>,
+        &launchStridedCast<DTypeTag::UnSigned64, DTypeTag::UnSigned32, uint64_t,
+                           uint32_t, CastKind::kPlain>);
+    return table;
+  }();
+  return kTable;
 }
 
 #endif
@@ -2260,40 +6447,40 @@ const std::unordered_map<uint32_t, Launcher> &castMap() {
  *
  * @details
  * Backend-specific entry point called by @ref launchDtypeCastingKernel.
- * Selects the conversion from the runtime dtype pair through a lookup
- * table covering all 212 supported pairs, sizes the grid with
+ * Selects the conversion from the runtime dtype pair through a dense
+ * `[src][dst]` table covering all 212 supported pairs, chooses the dense
+ * or strided source launcher, sizes the grid with
  * @ref ncore::heuristics::kernels::resolveLaunchConfig() from the
  * detected device properties, then launches the respective kernel.
  * Grid-stride loops keep every grid size correct; the helper only
  * tunes how the work spreads across the machine.
  *
  * @param[in]  src  Source tensor.  Must reside in CUDA device memory
- *                  with a supported source dtype.
- * @param[in,out] dst  Destination tensor.  Must reside in CUDA device
- *                     memory, have the target dtype, and match
- *                     @p src in shape.
+ *                  with a supported source dtype; may be strided, a
+ *                  broadcast view, or carry a byte offset.
+ * @param[in,out] dst  Dense row-major destination tensor.  Must reside
+ *                     in CUDA device memory, have the target dtype, and
+ *                     match @p src in logical shape.
  * @param[in]     stream  CUDA stream that receives the launch, normally
  *                        the device engine stream.
  *
- * @return @ref novaSuccess on success, or an error status if device
- *         properties cannot be queried.
+ * @return @ref novaSuccess on success, or an error status if the shape
+ *         or device properties cannot be resolved.
  *
  * @pre  Both @p src and @p dst must be allocated on the CUDA device.
- * @pre  @p src and @p dst must have identical shapes.
+ * @pre  The source and destination dtype pair must be supported.
+ * @pre  @p dst must be dense, contiguous, and have no byte offset.
  * @post On success, @p dst contains the casted elements.
  *
  * @see launchDtypeCastingKernel()  Device-agnostic dispatch entry point.
  */
 novaStatus_t launchCudaDtypeCastingKernel(const Tensor *src, Tensor *dst,
                                           cudaStream_t stream) {
-  const uint32_t key = castKey(src->dtype.tag, dst->dtype.tag);
-  const auto &table = castMap();
-  const auto found = table.find(key);
-  if (found == table.end()) {
-    return error(novaCastNotSupported, nullptr);
-  }
-  const bool srcPacked = src->dtype.tag == DTypeTag::Float4E2M1fn;
-  const bool dstPacked = dst->dtype.tag == DTypeTag::Float4E2M1fn;
+  const unsigned srcTag = static_cast<unsigned>(src->dtype.tag);
+  const unsigned dstTag = static_cast<unsigned>(dst->dtype.tag);
+  const CastEntry &entry = castTable()[srcTag][dstTag];
+  const bool srcPacked = entry.kind == CastKind::kUnpack;
+  const bool dstPacked = entry.kind == CastKind::kPack;
   bool shapeMatches = false;
   if (srcPacked && !dstPacked) {
     shapeMatches = src->size <= std::numeric_limits<size_t>::max() / 2U &&
@@ -2310,7 +6497,10 @@ novaStatus_t launchCudaDtypeCastingKernel(const Tensor *src, Tensor *dst,
   if (src->size == 0U || dst->size == 0U) {
     return ok();
   }
-  return found->second(src, dst, stream);
+  if (is_contiguous(src) && (src->offset % src->item_size) == 0U) {
+    return entry.dense(src, dst, stream);
+  }
+  return entry.strided(src, dst, stream);
 }
 
 #endif

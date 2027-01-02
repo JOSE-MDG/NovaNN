@@ -1,0 +1,584 @@
+{#-
+  Body emitters for the scalar, strided and SIMD dtype-cast maps.
+-#}
+{%- from "utils/DTypes.jinja" import c_type -%}
+{%- from "utils/dtype_casting/CastTypes.jinja" import cast_expr, gen_clamp,
+    gen_integer_clamp, is_float_src, is_integer_dst with context -%}
+
+{%- macro emit_status_epilogue() -%}
+  *status = ok();
+{%- endmacro -%}
+
+{%- macro emit_convert_helpers(fn, sig, src_abbr, dst_abbr, from_float,
+    to_float, is_float_source, is_packed) -%}
+  {%- set src_c = c_type(src_abbr) -%}
+  {%- set dst_c = c_type(dst_abbr) -%}
+  {%- set src_bf16 = src_abbr == "bf16" -%}
+  {%- set dst_bf16 = dst_abbr == "bf16" -%}
+  {%- set do_saturate = sig.saturate | default(false) and is_integer_dst(dst_abbr) -%}
+  {%- set nan_check_only = sig.nan_check_only | default(false) -%}
+  {%- set do_su8_clamp = sig.su8_downcast_clamp | default(false) -%}
+  {%- set nan_r = 0 -%}
+  {%- if is_packed %}
+    {%- if dst_bf16 %}
+/**
+ * @brief Unpack one packed FP4 byte into two raw BF16 bit patterns.
+ *
+ * @param[in]  in     Packed FP4 pair byte.
+ * @param[out] lo_out Receives the low-nibble BF16 pattern.
+ * @param[out] hi_out Receives the high-nibble BF16 pattern.
+ */
+static inline void {{ fn }}_unpack(uint8_t in, uint16_t *lo_out,
+                                   uint16_t *hi_out) {
+  float lo, hi;
+  {{ sig.to_float_signature }}(in, &lo, &hi);
+  *lo_out = bf16_bits_from_float(lo);
+  *hi_out = bf16_bits_from_float(hi);
+}
+    {%- else %}
+/**
+ * @brief Unpack one packed FP4 byte into two {{ dst_c }} values.
+ *
+ * @param[in]  in     Packed FP4 pair byte.
+ * @param[out] lo_out Receives the low-nibble value.
+ * @param[out] hi_out Receives the high-nibble value.
+ */
+static inline void {{ fn }}_unpack(uint8_t in, {{ dst_c }} *lo_out,
+                                   {{ dst_c }} *hi_out) {
+  float lo, hi;
+  {{ sig.to_float_signature }}(in, &lo, &hi);
+      {%- if do_saturate or nan_check_only %}
+  lo = {{ gen_clamp("lo", dst_abbr, src_abbr, nan_r) }};
+  hi = {{ gen_clamp("hi", dst_abbr, src_abbr, nan_r) }};
+  *lo_out = {{ cast_expr(dst_abbr) }}lo;
+  *hi_out = {{ cast_expr(dst_abbr) }}hi;
+      {%- elif from_float %}
+  *lo_out = {{ sig.from_float_signature }}(lo);
+  *hi_out = {{ sig.from_float_signature }}(hi);
+      {%- elif cast_expr(dst_abbr) != "(float)" %}
+  *lo_out = {{ cast_expr(dst_abbr) }}lo;
+  *hi_out = {{ cast_expr(dst_abbr) }}hi;
+      {%- else %}
+  *lo_out = lo;
+  *hi_out = hi;
+      {%- endif %}
+}
+    {%- endif %}
+  {%- elif dst_abbr == "fp4e2m1" %}
+    {%- if src_bf16 %}
+/**
+ * @brief Pack two raw BF16 bit patterns into one packed FP4 byte.
+ *
+ * @param[in] lo Low-nibble BF16 pattern.
+ * @param[in] hi High-nibble BF16 pattern.
+ * @return Packed FP4 pair byte.
+ */
+static inline uint8_t {{ fn }}_pack(uint16_t lo, uint16_t hi) {
+  return fp4e2m1x2_from_floats(bf16_float_from_bits(lo),
+                               bf16_float_from_bits(hi));
+}
+    {%- else %}
+/**
+ * @brief Pack two {{ src_c }} values into one packed FP4 byte.
+ *
+ * @param[in] lo Low-nibble value.
+ * @param[in] hi High-nibble value.
+ * @return Packed FP4 pair byte.
+ */
+static inline uint8_t {{ fn }}_pack({{ src_c }} lo, {{ src_c }} hi) {
+      {%- if from_float and to_float %}
+  return {{ sig.from_float_signature }}({{ sig.to_float_signature }}(lo),
+                                        {{ sig.to_float_signature }}(hi));
+      {%- elif is_float_source %}
+  return {{ sig.from_float_signature }}(lo, hi);
+      {%- else %}
+  return {{ sig.from_float_signature }}((float)lo, (float)hi);
+      {%- endif %}
+}
+    {%- endif %}
+  {%- elif src_bf16 %}
+/**
+ * @brief Convert one raw BF16 bit pattern to {{ dst_c }}.
+ *
+ * @param[in] in Raw BF16 bit pattern.
+ * @return Converted value.
+ */
+static inline {{ dst_c }} {{ fn }}_convert(uint16_t in) {
+  const float v = bf16_float_from_bits(in);
+    {%- if do_saturate %}
+  return {{ cast_expr(dst_abbr) }}{{ gen_clamp("v", dst_abbr, src_abbr, nan_r) }};
+    {%- elif from_float and to_float %}
+  return {{ sig.from_float_signature }}(v);
+    {%- elif dst_abbr == "f32" %}
+  return v;
+    {%- else %}
+  return {{ cast_expr(dst_abbr) }}v;
+    {%- endif %}
+}
+  {%- elif dst_bf16 %}
+/**
+ * @brief Convert one {{ src_c }} value to a raw BF16 bit pattern.
+ *
+ * @param[in] in Value to convert.
+ * @return Raw BF16 bit pattern.
+ */
+static inline uint16_t {{ fn }}_convert({{ src_c }} in) {
+    {%- if from_float and to_float %}
+  return bf16_bits_from_float({{ sig.to_float_signature }}(in));
+    {%- elif is_float_source %}
+  return bf16_bits_from_float(in);
+    {%- else %}
+  return bf16_bits_from_float((float)in);
+    {%- endif %}
+}
+  {%- else %}
+/**
+ * @brief Convert one {{ src_c }} value to {{ dst_c }}.
+ *
+ * @param[in] in Value to convert.
+ * @return Converted value.
+ */
+static inline {{ dst_c }} {{ fn }}_convert({{ src_c }} in) {
+    {%- if do_saturate or nan_check_only %}
+      {%- if to_float %}
+  float v = {{ sig.to_float_signature }}(in);
+      {%- else %}
+  {{ "float" if is_float_src(src_abbr) == "true" else "double" }} v = in;
+      {%- endif %}
+  v = {{ gen_clamp("v", dst_abbr, src_abbr, nan_r) }};
+  return {{ cast_expr(dst_abbr) }}v;
+    {%- elif from_float and to_float %}
+  return {{ sig.from_float_signature }}({{ sig.to_float_signature }}(in));
+    {%- elif to_float %}
+      {%- if cast_expr(dst_abbr) != "(float)" %}
+  return {{ cast_expr(dst_abbr) }}{{ sig.to_float_signature }}(in);
+      {%- else %}
+  return {{ sig.to_float_signature }}(in);
+      {%- endif %}
+    {%- elif from_float %}
+      {%- if is_float_source %}
+  return {{ sig.from_float_signature }}(in);
+      {%- else %}
+  return {{ sig.from_float_signature }}((float)in);
+      {%- endif %}
+    {%- elif do_su8_clamp %}
+  {{ src_c }} val = in;
+  return {{ cast_expr(dst_abbr) }}{{ gen_integer_clamp("val", dst_abbr, src_abbr) }};
+    {%- else %}
+  return {{ cast_expr(dst_abbr) }}in;
+    {%- endif %}
+}
+  {%- endif %}
+{%- endmacro -%}
+
+{%- macro emit_scalar_range(fn, sig, src_abbr, dst_abbr, from_float, to_float,
+    is_float_source, special_case, is_packed) -%}
+  {%- set src_c = c_type(src_abbr) -%}
+  {%- set dst_c = c_type(dst_abbr) -%}
+  {%- set do_saturate = sig.saturate | default(false) and is_integer_dst(dst_abbr) -%}
+  {%- set nan_check_only = sig.nan_check_only | default(false) -%}
+  {%- set nan_r = 0 -%}
+  {%- set do_su8_clamp = sig.su8_downcast_clamp | default(false) -%}
+/**
+ * @brief Convert a contiguous range from {{ src_c }} to {{ dst_c }}.
+ *
+ * @param[in]  s      Source storage array.
+ * @param[out] d      Destination storage array.
+ * @param[in]  begin  First element index of the range.
+ * @param[in]  end    One past the last element index of the range.
+ */
+static void {{ fn }}_range(const {{ src_c }} *restrict s,
+                           {{ dst_c }} *restrict d, size_t begin, size_t end) {
+  {%- if src_abbr == "bf16" %}
+    {%- if dst_abbr == "fp4e2m1" %}
+  for (size_t i = begin; i < end; ++i) {
+    const uint16_t lo_raw = cast_bf16_load(&s[(2 * i)]);
+    const uint16_t hi_raw = cast_bf16_load(&s[(2 * i) + 1]);
+    d[i] = {{ fn }}_pack(lo_raw, hi_raw);
+  }
+    {%- else %}
+  for (size_t i = begin; i < end; ++i) {
+    const uint16_t raw = cast_bf16_load(&s[i]);
+    d[i] = {{ fn }}_convert(raw);
+  }
+    {%- endif %}
+  {%- elif dst_abbr == "bf16" %}
+    {%- if is_packed %}
+  for (size_t i = begin; i < end; ++i) {
+    uint16_t lo_bits = 0U;
+    uint16_t hi_bits = 0U;
+    {{ fn }}_unpack(s[i], &lo_bits, &hi_bits);
+    cast_bf16_store(&d[(i * 2)], lo_bits);
+    cast_bf16_store(&d[(i * 2) + 1], hi_bits);
+  }
+    {%- else %}
+  for (size_t i = begin; i < end; ++i) {
+    const uint16_t out_bits = {{ fn }}_convert(s[i]);
+    cast_bf16_store(&d[i], out_bits);
+  }
+    {%- endif %}
+  {%- elif do_saturate or nan_check_only %}
+    {%- if is_packed %}
+  for (size_t i = begin; i < end; ++i) {
+    float lo, hi;
+    {{ sig.to_float_signature }}(s[i], &lo, &hi);
+    lo = {{ gen_clamp("lo", dst_abbr, src_abbr, nan_r) }};
+    hi = {{ gen_clamp("hi", dst_abbr, src_abbr, nan_r) }};
+    d[(i * 2)] = {{ cast_expr(dst_abbr) }}lo;
+    d[(i * 2) + 1] = {{ cast_expr(dst_abbr) }}hi;
+  }
+    {%- elif to_float %}
+  for (size_t i = begin; i < end; ++i) {
+    float v = {{ sig.to_float_signature }}(s[i]);
+    v = {{ gen_clamp("v", dst_abbr, src_abbr, nan_r) }};
+    d[i] = {{ cast_expr(dst_abbr) }}v;
+  }
+    {%- else %}
+  for (size_t i = begin; i < end; ++i) {
+    {{ "float" if is_float_src(src_abbr) == "true" else "double" }} v = s[i];
+    v = {{ gen_clamp("v", dst_abbr, src_abbr, nan_r) }};
+    d[i] = {{ cast_expr(dst_abbr) }}v;
+  }
+    {%- endif %}
+  {%- else %}
+    {%- if is_packed %}
+  for (size_t i = begin; i < end; ++i) {
+    float lo, hi;
+    {{ sig.to_float_signature }}(s[i], &lo, &hi);
+      {%- if special_case %}
+    d[i] = {{ sig.from_float_signature }}((float)s[(2 * i)],
+                                          (float)s[(2 * i) + 1]);
+      {%- elif from_float %}
+    d[(i * 2)] = {{ sig.from_float_signature }}(lo);
+    d[(i * 2) + 1] = {{ sig.from_float_signature }}(hi);
+      {%- else %}
+        {%- if cast_expr(dst_abbr) != "(float)" %}
+    d[(i * 2)] = {{ cast_expr(dst_abbr) }}lo;
+    d[(i * 2) + 1] = {{ cast_expr(dst_abbr) }}hi;
+        {%- else %}
+    d[(i * 2)] = lo;
+    d[(i * 2) + 1] = hi;
+        {%- endif %}
+      {%- endif %}
+  }
+    {%- elif from_float and to_float %}
+      {%- if special_case %}
+  for (size_t i = begin; i < end; ++i) {
+    d[i] = {{ sig.from_float_signature }}(
+        {{ sig.to_float_signature }}(s[(2 * i)]),
+        {{ sig.to_float_signature }}(s[(2 * i) + 1]));
+  }
+      {%- else %}
+  for (size_t i = begin; i < end; ++i) {
+    d[i] = {{ sig.from_float_signature }}({{ sig.to_float_signature }}(s[i]));
+  }
+      {%- endif %}
+    {%- elif to_float %}
+  for (size_t i = begin; i < end; ++i) {
+      {%- if cast_expr(dst_abbr) != "(float)" %}
+    d[i] = {{ cast_expr(dst_abbr) }}{{ sig.to_float_signature }}(s[i]);
+      {%- else %}
+    d[i] = {{ sig.to_float_signature }}(s[i]);
+      {%- endif %}
+  }
+    {%- elif from_float %}
+      {%- if special_case %}
+  for (size_t i = begin; i < end; ++i) {
+        {%- if is_float_source %}
+    d[i] = {{ sig.from_float_signature }}(s[(2 * i)], s[(2 * i) + 1]);
+        {%- else %}
+    d[i] = {{ sig.from_float_signature }}((float)s[(2 * i)],
+                                          (float)s[(2 * i) + 1]);
+        {%- endif %}
+  }
+      {%- else %}
+  for (size_t i = begin; i < end; ++i) {
+        {%- if is_float_source %}
+    d[i] = {{ sig.from_float_signature }}(s[i]);
+        {%- else %}
+    d[i] = {{ sig.from_float_signature }}((float)s[i]);
+        {%- endif %}
+  }
+      {%- endif %}
+    {%- else %}
+      {%- if do_su8_clamp %}
+  for (size_t i = begin; i < end; ++i) {
+    {{ src_c }} val = s[i];
+    d[i] = {{ cast_expr(dst_abbr) }}{{ gen_integer_clamp("val", dst_abbr, src_abbr) }};
+  }
+      {%- else %}
+  for (size_t i = begin; i < end; ++i) {
+    d[i] = {{ cast_expr(dst_abbr) }}s[i];
+  }
+      {%- endif %}
+    {%- endif %}
+  {%- endif %}
+}
+{%- endmacro -%}
+
+{%- macro emit_scalar_map(name, fn, src_abbr, dst_abbr, src_ptr, dst_ptr,
+    packed_dst) -%}
+  {%- set src_c = c_type(src_abbr) -%}
+  {%- set dst_c = c_type(dst_abbr) -%}
+/**
+ * @brief Convert every contiguous element from {{ src_c }} to {{ dst_c }}.
+ *
+ * @param[in]  src    Source tensor.
+ * @param[out] dst    Destination tensor.
+ * @param[in,out] status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+static void {{ name }}(const Tensor *restrict src, Tensor *restrict dst,
+                       novaStatus_t *status) {
+  const {{ src_c }} *s =
+      src->data.{{ src_ptr }} + (src->offset / src->item_size);
+  {{ dst_c }} *d = dst->data.{{ dst_ptr }};
+  const size_t count = {{ "dst->size" if packed_dst else "src->size" }};
+  if (count == 0U) {
+    *status = ok();
+    return;
+  }
+  {%- if rules.funcs.parallel.enabled %}
+#ifdef NOVA_OPENMP
+  const uint32 threads =
+      get_num_threads_from({{ rules.funcs.parallel.group }}, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const ElementwiseWork work = make_elementwise_work(src);
+  const ParallelDecision decision = decide_elementwise(&work, threads);
+  if (decision.go && count > 1U) {
+    const uint32 workers =
+        decision.num_threads > 0U ? decision.num_threads : 1U;
+    const size_t chunk = (count + workers - 1U) / workers;
+#pragma omp parallel for num_threads(workers) schedule(static)
+    for (uint32 w = 0; w < workers; ++w) {
+      const size_t first = (size_t)w * chunk;
+      const size_t last = first + chunk < count ? first + chunk : count;
+      {{ fn }}_range(s, d, first, last);
+    }
+    *status = ok();
+    return;
+  }
+#endif
+  {%- endif %}
+  {{ fn }}_range(s, d, 0, count);
+  *status = ok();
+}
+{%- endmacro -%}
+
+{%- macro emit_strided_iteration(fn, src_abbr, dst_abbr, src_c, dst_c,
+    packed_src, packed_dst) -%}
+  {%- if packed_src %}
+    {%- if dst_abbr == "bf16" %}
+  uint8_t byte = src_base[cursor.offset];
+  uint16_t lo_bits = 0U;
+  uint16_t hi_bits = 0U;
+  {{ fn }}_unpack(byte, &lo_bits, &hi_bits);
+  cast_bf16_store(&d[i * 2U], lo_bits);
+  cast_bf16_store(&d[(i * 2U) + 1U], hi_bits);
+  cast_source_cursor_step(&cursor);
+    {%- else %}
+  uint8_t byte = src_base[cursor.offset];
+  {{ dst_c }} lo = {0};
+  {{ dst_c }} hi = {0};
+  {{ fn }}_unpack(byte, &lo, &hi);
+  d[i * 2U] = lo;
+  d[(i * 2U) + 1U] = hi;
+  cast_source_cursor_step(&cursor);
+    {%- endif %}
+  {%- elif packed_dst %}
+    {%- if src_abbr == "bf16" %}
+  uint16_t lo_raw = 0U;
+  uint16_t hi_raw = 0U;
+  memcpy(&lo_raw, src_base + cursor.offset, sizeof(lo_raw));
+  cast_source_cursor_step(&cursor);
+  memcpy(&hi_raw, src_base + cursor.offset, sizeof(hi_raw));
+  cast_source_cursor_step(&cursor);
+  d[i] = {{ fn }}_pack(lo_raw, hi_raw);
+    {%- else %}
+  {{ src_c }} lo_raw;
+  {{ src_c }} hi_raw;
+  memcpy(&lo_raw, src_base + cursor.offset, sizeof(lo_raw));
+  cast_source_cursor_step(&cursor);
+  memcpy(&hi_raw, src_base + cursor.offset, sizeof(hi_raw));
+  cast_source_cursor_step(&cursor);
+  d[i] = {{ fn }}_pack(lo_raw, hi_raw);
+    {%- endif %}
+  {%- else %}
+    {%- if src_abbr == "bf16" %}
+  uint16_t raw_bits = 0U;
+  memcpy(&raw_bits, src_base + cursor.offset, sizeof(raw_bits));
+  d[i] = {{ fn }}_convert(raw_bits);
+  cast_source_cursor_step(&cursor);
+    {%- elif dst_abbr == "bf16" %}
+  {{ src_c }} raw;
+  memcpy(&raw, src_base + cursor.offset, sizeof(raw));
+  const uint16_t out_bits = {{ fn }}_convert(raw);
+  cast_bf16_store(&d[i], out_bits);
+  cast_source_cursor_step(&cursor);
+    {%- else %}
+  {{ src_c }} raw;
+  memcpy(&raw, src_base + cursor.offset, sizeof(raw));
+  d[i] = {{ fn }}_convert(raw);
+  cast_source_cursor_step(&cursor);
+    {%- endif %}
+  {%- endif %}
+{%- endmacro -%}
+
+{%- macro emit_strided_map(fn, src_abbr, dst_abbr, src_ptr, dst_ptr, packed_src,
+    packed_dst) -%}
+  {%- set src_c = c_type(src_abbr) -%}
+  {%- set dst_c = c_type(dst_abbr) -%}
+/**
+ * @brief Convert every element of a strided source from {{ src_c }} to
+ *        {{ dst_c }}.
+ *
+ * @param[in]  src    Source tensor with arbitrary strides and byte offset.
+ * @param[out] dst    Dense row-major destination tensor.
+ * @param[in,out] status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+static void {{ fn }}_strided(const Tensor *restrict src, Tensor *restrict dst,
+                             novaStatus_t *status) {
+  const CollapsedView view = collapse(src);
+  const unsigned char *src_base =
+      (const unsigned char *)src->data.data + src->offset;
+  {{ dst_c }} *d = dst->data.{{ dst_ptr }};
+  const size_t count = {{ "dst->size" if packed_dst else "src->size" }};
+  if (count == 0U) {
+    *status = ok();
+    return;
+  }
+  {%- if rules.funcs.parallel.enabled %}
+#ifdef NOVA_OPENMP
+  const uint32 threads =
+      get_num_threads_from({{ rules.funcs.parallel.group }}, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const ElementwiseWork work = make_elementwise_work(src);
+  const ParallelDecision decision = decide_elementwise(&work, threads);
+  if (decision.go && count > 1U) {
+    const uint32 workers =
+        decision.num_threads > 0U ? decision.num_threads : 1U;
+    const size_t chunk = (count + workers - 1U) / workers;
+#pragma omp parallel for num_threads(workers) schedule(static)
+    for (uint32 w = 0; w < workers; ++w) {
+      const size_t first = (size_t)w * chunk;
+      const size_t last = first + chunk < count ? first + chunk : count;
+      CastSourceCursor cursor;
+      cast_source_cursor_seek(&cursor, &view, {{ "first * 2U" if packed_dst else "first" }});
+      for (size_t i = first; i < last; ++i) {
+{{ emit_strided_iteration(fn, src_abbr, dst_abbr, src_c, dst_c, packed_src, packed_dst) | trim }}
+      }
+    }
+    *status = ok();
+    return;
+  }
+#endif
+  {%- endif %}
+  CastSourceCursor cursor;
+  cast_source_cursor_seek(&cursor, &view, 0);
+  for (size_t i = 0; i < count; ++i) {
+{{ emit_strided_iteration(fn, src_abbr, dst_abbr, src_c, dst_c, packed_src, packed_dst) | trim }}
+  }
+  *status = ok();
+}
+{%- endmacro -%}
+
+{%- macro emit_avx512_cast_map(name, step_expr, count_expr) -%}
+/**
+ * @brief Cast every contiguous element using the AVX-512 @p name map.
+ *
+ * @param[in]  src     Source tensor.
+ * @param[out] dst     Destination tensor.
+ * @param[in,out] status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+static void {{ name }}(const Tensor *restrict src, Tensor *restrict dst,
+                       novaStatus_t *status) {
+  const size_t step = {{ step_expr }};
+  const size_t count = {{ count_expr }};
+  size_t rem = count % step;
+  size_t n = count - rem;
+  size_t size = count;
+#ifdef NOVA_OPENMP
+  const uint32 threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const ElementwiseWork work = make_elementwise_work(src);
+  const ParallelDecision decision = decide_elementwise(&work, threads);
+  if (decision.go) {
+    const uint32 workers =
+        decision.num_threads > 0U ? decision.num_threads : 1U;
+    const size_t blocks = n / step;
+    const size_t chunk = (blocks + workers - 1U) / workers;
+#pragma omp parallel for num_threads(workers) schedule(static)
+    for (uint32 w = 0; w < workers; ++w) {
+      const size_t first = (size_t)w * chunk;
+      const size_t last = first + chunk < blocks ? first + chunk : blocks;
+      {{ name }}_range(src, dst, first * step, last * step);
+    }
+  } else
+#endif
+  {
+    {{ name }}_range(src, dst, 0, n);
+  }
+  if (rem > 0) {
+    {{ name }}_tail(src, dst, n, size);
+  }
+  *status = ok();
+}
+{%- endmacro -%}
+
+{%- macro emit_bf16_cast_map(name, step_expr, count_expr) -%}
+/**
+ * @brief Cast every contiguous element through the @p name map.
+ *
+ * @param[in]  src     Source tensor.
+ * @param[out] dst     Destination tensor.
+ * @param[in,out] status Receives the operation status.
+ *
+ * @pre @p status must not be @c nullptr.
+ */
+static void {{ name }}(const Tensor *restrict src, Tensor *restrict dst,
+                       novaStatus_t *status) {
+  const size_t step = {{ step_expr }};
+  const size_t count = {{ count_expr }};
+  const size_t rem = count % step;
+  const size_t n = count - rem;
+  const size_t size = count;
+#ifdef NOVA_OPENMP
+  const uint32 threads = get_num_threads_from(ParallelComputeGroup, status);
+  if (status->err != novaSuccess) {
+    return;
+  }
+  const ElementwiseWork work = make_elementwise_work(src);
+  const ParallelDecision decision = decide_elementwise(&work, threads);
+  if (decision.go) {
+    const uint32 workers =
+        decision.num_threads > 0U ? decision.num_threads : 1U;
+    const size_t blocks = n / step;
+    const size_t chunk = (blocks + workers - 1U) / workers;
+#pragma omp parallel for num_threads(workers) schedule(static)
+    for (uint32 w = 0; w < workers; ++w) {
+      const size_t first = (size_t)w * chunk;
+      const size_t last = first + chunk < blocks ? first + chunk : blocks;
+      {{ name }}_range(src, dst, first * step, last * step);
+    }
+  } else
+#endif
+  {
+    {{ name }}_range(src, dst, 0, n);
+  }
+  if (rem > 0) {
+    {{ name }}_tail(src, dst, n, size);
+  }
+  *status = ok();
+}
+{%- endmacro %}

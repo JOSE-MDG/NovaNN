@@ -13,7 +13,6 @@
 
 #include <ncore/core/dtype.h>
 #include <ncore/core/fp_utils.h>
-#include <ncore/headeronly/cast.h>
 #include <ncore/headeronly/dtypes/fp8_e8m0fnu.hh>
 #include <ncore/headeronly/wrappers/generator.hh>
 #include <ncore/headeronly/wrappers/tensor.hh>
@@ -35,7 +34,7 @@ using tests::fpc::f32FromBits;
 using tests::fpc::isInfF32Bits;
 using tests::fpc::isNaNF32Bits;
 
-/// Independent decode reference: exact float32 pattern for an E8M0 byte.
+/// @brief Independent decode reference: exact float32 pattern for an E8M0 byte.
 uint32_t referenceDecodeBitsE8M0(uint8_t bits) {
   if (bits == UINT8_C(0x00)) {
     return UINT32_C(0x00400000); // The f32 subnormal 2^-127.
@@ -117,6 +116,7 @@ constexpr std::array<uint32_t, 11> kMantissaCorners{
 
 } // namespace
 
+/// @brief All 256 patterns decode to the exact float32 reference bits.
 TEST(BitPatternIdentityFloat8_e8m0fnu, AllPatternsDecodeToReferenceValue) {
   for (uint32_t b = 0; b < kE8M0Patterns; ++b) {
     const auto bits = static_cast<uint8_t>(b);
@@ -132,6 +132,7 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, AllPatternsDecodeToReferenceValue) {
   }
 }
 
+/// @brief Struct decode then re-encode is the identity for every pattern.
 TEST(BitPatternIdentityFloat8_e8m0fnu,
      StructDecodeReencodeIsIdentityForAllPatterns) {
   for (uint32_t b = 0; b < kE8M0Patterns; ++b) {
@@ -143,6 +144,7 @@ TEST(BitPatternIdentityFloat8_e8m0fnu,
   }
 }
 
+/// @brief Bit-level widening matches floating-point decode for every byte.
 TEST(BitPatternIdentityFloat8_e8m0fnu, ToF32BitsMatchesNumericDecode) {
   for (uint32_t b = 0; b < kE8M0Patterns; ++b) {
     const auto bits = static_cast<uint8_t>(b);
@@ -152,6 +154,7 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, ToF32BitsMatchesNumericDecode) {
   }
 }
 
+/// @brief Encoding a decoded float32 pattern recovers the E8M0 byte.
 TEST(BitPatternIdentityFloat8_e8m0fnu, FromF32BitsInvertsToF32Bits) {
   for (uint32_t b = 0; b < kE8M0Patterns; ++b) {
     const auto bits = static_cast<uint8_t>(b);
@@ -162,6 +165,7 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, FromF32BitsInvertsToF32Bits) {
   }
 }
 
+/// @brief Float encoding matches the independent round-to-nearest-even reference.
 TEST(BitPatternIdentityFloat8_e8m0fnu, FromFloatMatchesReferenceEncodeRne) {
   const std::array<uint32_t, 18> cornerBits{
       {
@@ -212,6 +216,7 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, FromFloatMatchesReferenceEncodeRne) {
   }
 }
 
+/// @brief Round-up encoding matches the cuBLASLt derivation.
 TEST(BitPatternIdentityFloat8_e8m0fnu, RoundupMatchesCublasltDerivation) {
   // Absolute expectations for the documented behavior.
   struct Case {
@@ -291,9 +296,10 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, RoundupMatchesCublasltDerivation) {
   }
 }
 
+/// @brief Only the Float32 and E8M0 pair exposes cast kernels.
 TEST(BitPatternIdentityFloat8_e8m0fnu, PairRegistryResolvesExactlyTwoKernels) {
-  EXPECT_NE(get_dispatched_cast_func(kFloat32, kFloat8E8M0fnu), nullptr);
-  EXPECT_NE(get_dispatched_cast_func(kFloat8E8M0fnu, kFloat32), nullptr);
+  EXPECT_TRUE(cast_supported(kFloat32, kFloat8E8M0fnu));
+  EXPECT_TRUE(cast_supported(kFloat8E8M0fnu, kFloat32));
 
   for (size_t i = 0; i < NUM_DTYPES; ++i) {
     const DType_ d = {
@@ -304,14 +310,13 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, PairRegistryResolvesExactlyTwoKernels) {
     if (d == kFloat32 || d == kFloat8E8M0fnu) {
       continue;
     }
-    EXPECT_EQ(get_dispatched_cast_func(d, kFloat8E8M0fnu), nullptr)
-        << "dtype index=" << i;
-    EXPECT_EQ(get_dispatched_cast_func(kFloat8E8M0fnu, d), nullptr)
-        << "dtype index=" << i;
+    EXPECT_FALSE(cast_supported(d, kFloat8E8M0fnu)) << "dtype index=" << i;
+    EXPECT_FALSE(cast_supported(kFloat8E8M0fnu, d)) << "dtype index=" << i;
   }
-  EXPECT_EQ(get_dispatched_cast_func(kFloat8E8M0fnu, kFloat8E8M0fnu), nullptr);
+  EXPECT_FALSE(cast_supported(kFloat8E8M0fnu, kFloat8E8M0fnu));
 }
 
+/// @brief E8M0 tensors classify as floating, never integer.
 TEST(BitPatternIdentityFloat8_e8m0fnu, TensorClassificationMatchesFormat) {
   novaStatus_t st{};
   ncore::wrappers::TensorCXX ten({4}, kFloat8E8M0fnu, kDeviceCPU, false, false,
@@ -327,8 +332,9 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, TensorClassificationMatchesFormat) {
   EXPECT_FALSE(is_quantized_unsigned_integer(&view));
 }
 
+/// @brief End-to-end casts match scalar kernels over boundary values.
 TEST(BitPatternIdentityFloat8_e8m0fnu, CastEndToEndMatchesScalarKernel) {
-  const std::array<uint32_t, 10> inputBits{
+  const std::array<uint32_t, 20> inputBits{
       {
           UINT32_C(0x00000000), // 0.0 -> 0x00.
           UINT32_C(0x80000000), // -0.0, sign ignored -> 0x00.
@@ -340,41 +346,39 @@ TEST(BitPatternIdentityFloat8_e8m0fnu, CastEndToEndMatchesScalarKernel) {
           UINT32_C(0x7F000000), // 2^127 -> 0xFE.
           UINT32_C(0x7F7FFFFF), // f32 max -> 0xFF (overflow leg).
           UINT32_C(0x7FC00000), // qNaN -> 0xFF.
+          UINT32_C(0x3F800001), // 1.0 + 1 ulp -> 0x80.
+          UINT32_C(0x3F7FFFFF), // 1.0 - 1 ulp -> 0x7F.
+          UINT32_C(0x40000000), // 2.0 -> 0x80 (exact scale 2^1).
+          UINT32_C(0x3F400000), // 0.75 -> 0x7E (below the 1.0 midpoint).
+          UINT32_C(0x7F7FFFFE), // f32 max with low mantissa bit clear.
+          UINT32_C(0xFF7FFFFF), // negative max, sign ignored.
+          UINT32_C(0x00800000), // minimum normal -> 0x01.
+          UINT32_C(0x00800001), // minimum normal + 1 ulp -> 0x02.
+          UINT32_C(0xFF800000), // -inf -> 0xFF.
+          UINT32_C(0x7F800001), // signaling NaN -> 0xFF.
       },
   };
-  constexpr size_t kCount = 10;
+  constexpr size_t kCount = inputBits.size();
 
   auto dispatchPair =
       tests::casting::makePair(kFloat32, kFloat8E8M0fnu, kCount, 1U);
-  auto wrapperPair =
-      tests::casting::makePair(kFloat32, kFloat8E8M0fnu, kCount, 1U);
   ASSERT_TRUE(dispatchPair.ok);
-  ASSERT_TRUE(wrapperPair.ok);
   for (size_t i = 0; i < kCount; ++i) {
     tests::casting::writeRaw(dispatchPair.src.mutableCTensor(), i,
                              inputBits[i]);
-    tests::casting::writeRaw(wrapperPair.src.mutableCTensor(), i, inputBits[i]);
   }
 
   const novaStatus_t dispatchSt =
       cast(&dispatchPair.src.mutableCTensor(),
            &dispatchPair.dst.mutableCTensor(), kFloat8E8M0fnu);
   ASSERT_EQ(dispatchSt.err, novaSuccess);
-  novaStatus_t wrapperSt;
-  tf32_to_fp8e8m0(&wrapperPair.src.mutableCTensor(),
-                  &wrapperPair.dst.mutableCTensor(), &wrapperSt);
-  ASSERT_EQ(wrapperSt.err, novaSuccess);
 
   for (size_t i = 0; i < kCount; ++i) {
     const float v = f32FromBits(inputBits[i]);
     const uint8_t scalar = fp8e8m0fnu_from_float(v);
     const uint8_t viaCast = static_cast<uint8_t>(
         tests::casting::readRaw(dispatchPair.dst.getCTensor(), i));
-    const uint8_t viaWrapper = static_cast<uint8_t>(
-        tests::casting::readRaw(wrapperPair.dst.getCTensor(), i));
     EXPECT_EQ(viaCast, scalar)
-        << "idx=" << i << " bits=0x" << std::hex << inputBits[i];
-    EXPECT_EQ(viaWrapper, scalar)
         << "idx=" << i << " bits=0x" << std::hex << inputBits[i];
   }
 

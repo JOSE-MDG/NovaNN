@@ -48,6 +48,7 @@ void expectPairBitwise(DType_ src, DType_ dst, size_t n, const char *label) {
 
 } // namespace
 
+/// @brief Float-to-integer casts clamp extreme values on both sides.
 TEST(GpuSaturation, FloatToIntClampsToExtremes) {
   NOVA_TEST_REQUIRE_GPU();
   constexpr std::array<double, 10> kProbes{
@@ -88,6 +89,7 @@ TEST(GpuSaturation, FloatToIntClampsToExtremes) {
   }
 }
 
+/// @brief NaN source values map to zero for every integer destination.
 TEST(GpuSaturation, FloatNaNMapsToZero) {
   NOVA_TEST_REQUIRE_GPU();
   constexpr std::array<DType_, 6> kDsts{
@@ -112,6 +114,7 @@ TEST(GpuSaturation, FloatNaNMapsToZero) {
   }
 }
 
+/// @brief Narrowing into 8-bit integers saturates as specified.
 TEST(GpuSaturation, IntNarrowSaturatesInto8Bit) {
   NOVA_TEST_REQUIRE_GPU();
   {
@@ -148,6 +151,7 @@ TEST(GpuSaturation, IntNarrowSaturatesInto8Bit) {
   }
 }
 
+/// @brief Signed8 to UnSigned8 conversion wraps modularly.
 TEST(GpuSaturation, Signed8ToUnsigned8Wraps) {
   NOVA_TEST_REQUIRE_GPU();
   auto gp = makeDevicePair(kSigned8, kUnSigned8, 3, kDefaultSeed);
@@ -166,6 +170,7 @@ TEST(GpuSaturation, Signed8ToUnsigned8Wraps) {
   EXPECT_EQ(readRaw(gp.home.getCTensor(), 2), uint64_t{127});
 }
 
+/// @brief Integer widths above 8 bits wrap beyond the 8-bit range.
 TEST(GpuSaturation, IntNarrowWrapsBeyond8Bit) {
   NOVA_TEST_REQUIRE_GPU();
   {
@@ -212,6 +217,7 @@ TEST(GpuSaturation, IntNarrowWrapsBeyond8Bit) {
   }
 }
 
+/// @brief Integer-to-float device casts match the CPU scalar path.
 TEST(GpuSaturation, IntToFloatMatchesBitwise) {
   NOVA_TEST_REQUIRE_GPU();
   expectPairBitwise(kSigned8, kFloat32, 64, "s8->f32");

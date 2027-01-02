@@ -91,6 +91,42 @@ extern float bf16_to_float(bfloat16 val);
 #endif
 
 /**
+ * @brief Decode a raw BF16 bit pattern to float without a @c bfloat16 value.
+ *
+ * The pattern is zero-extended into the high 16 bits of a float32, which
+ * preserves subnormals and quiet or signaling NaN payloads exactly.
+ *
+ * @param[in] bits  Raw 16-bit BF16 pattern.
+ * @return The float value encoded by @p bits.
+ */
+static inline float bf16_float_from_bits(uint16_t bits) {
+  const uint32_t wide = STATIC_CAST(uint32_t, bits) << 16U;
+  float out = 0.0F;
+  memcpy(&out, &wide, sizeof(out));
+  return out;
+}
+
+/**
+ * @brief Encode a float into a raw BF16 bit pattern.
+ *
+ * Uses round-to-nearest-even on the integer representation, preserving
+ * BF16 subnormals and mapping every NaN to the canonical @c 0x7FC0
+ * pattern without relying on compiler @c bfloat16 conversion edges.
+ *
+ * @param[in] val  Float value to encode.
+ * @return The raw 16-bit BF16 pattern.
+ */
+static inline uint16_t bf16_bits_from_float(float val) {
+  uint32_t bits = 0U;
+  memcpy(&bits, &val, sizeof(bits));
+  if ((bits & UINT32_C(0x7FFFFFFF)) > UINT32_C(0x7F800000)) {
+    return UINT16_C(0x7FC0);
+  }
+  const uint32_t bias = ((bits >> 16U) & UINT32_C(1)) + UINT32_C(0x7FFF);
+  return STATIC_CAST(uint16_t, (bits + bias) >> 16U);
+}
+
+/**
  * @brief Convert a single-precision float to FP8 E5M2 format.
  *
  * E5M2 has 1 sign bit, 5 exponent bits (bias = 15, same as FP16) and 2

@@ -35,7 +35,7 @@ _TEMPLATE0 = (Path("reduction") / "Sum.jinja").as_posix()
 _jinja_env = Environment(loader=DEFAULT_LOADER, keep_trailing_newline=True)
 
 _env_specs: list[EnvSpec] = [
-    EnvSpec(id=4, env=_jinja_env, name="env_4"),
+    EnvSpec(id=2, env=_jinja_env, name="env_2"),
 ]
 
 _renders: list[list[Renders]] = [
@@ -56,6 +56,6 @@ register_engine(
     EngineSpec(
         engine=_codegen_engine,
         name="Sum Implementations",
-        id=4,
+        id=2,
     )
 )
