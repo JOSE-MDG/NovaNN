@@ -1,0 +1,20 @@
+# Project renames hipify-perl does not know: NovaNN backend headers,
+# detected-property queries, transfer entry point and launcher names.
+#
+# Keys are regular expressions applied in order; values are replacements.
+'DetectCudaDeviceInfo\.hpp': DetectHipDeviceInfo.hpp
+'memory/CudaIO\.hpp': memory/HipIO.hpp
+'\bgetCudaDeviceProperties\b': getHipDeviceProperties
+'\bcudaTransfer\b': hipTransfer
+'\bcudaGetLastError\b': hipGetLastError
+'\bcudaMemsetAsync\b': hipMemsetAsync
+'\blaunchCudaContiguousKernel\b': launchHipContiguousKernel
+'\blaunchCudaDtypeCastingKernel\b': launchHipDtypeCastingKernel
+'\blaunchCudaFillKernel\b': launchHipFillKernel
+'\blaunchCudaRngFillU32Kernel\b': launchHipRngFillU32Kernel
+'\blaunchCudaRngFillU64Kernel\b': launchHipRngFillU64Kernel
+'\blaunchCudaUniformKernel\b': launchHipUniformKernel
+'\blaunchCudaStridedCopyKernel\b': launchHipStridedCopyKernel
+'\b__CUDA_ARCH__\b': __HIP_DEVICE_COMPILE__
+'\bCUDA\b': HIP
+'\bCuda\b': Hip
