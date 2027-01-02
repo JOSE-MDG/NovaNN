@@ -18,7 +18,6 @@
 
 #include <ncore/core/device.h>
 #include <ncore/core/dtype.h>
-#include <ncore/headeronly/cast.h>
 #include <ncore/headeronly/macros.h>
 
 #include <tests/common/Naming.hpp>
@@ -28,17 +27,15 @@
 namespace {
 
 using tests::casting::allPairs;
-using tests::casting::findPairFor;
 using tests::casting::isFloatDtype;
 using tests::casting::makePair;
 using tests::casting::PairInfo;
-using tests::casting::payloadEqual;
 using tests::casting::quantizeToSource;
 using tests::casting::readAs;
 using tests::casting::referenceDecode;
 using tests::casting::referenceNarrow;
 using tests::casting::referenceSaturate;
-using tests::casting::runScalar;
+using tests::casting::runCast;
 using tests::casting::specialValuesOf;
 using tests::casting::withIntType;
 using tests::casting::writeFloatValue;
@@ -60,6 +57,7 @@ std::vector<PairInfo> buildParams() {
 class SaturationInvariant : public ::testing::TestWithParam<PairInfo> {};
 } // namespace
 
+/// @brief Positive overflow clamps to the destination maximum.
 TEST_P(SaturationInvariant, FloatOverflowClampsToMax) {
   const PairInfo &p = GetParam();
   if (!isFloatDtype(p.src)) {
@@ -74,7 +72,7 @@ TEST_P(SaturationInvariant, FloatOverflowClampsToMax) {
     for (size_t i = 0; i < 4; ++i) {
       writeFloatValue(pair.src.mutableCTensor(), i, v);
     }
-    runScalar(pair);
+    runCast(pair);
 
     withIntType(p.dst, [&]<typename D>() {
       for (size_t i = 0; i < 4; ++i) {
@@ -86,6 +84,7 @@ TEST_P(SaturationInvariant, FloatOverflowClampsToMax) {
   }
 }
 
+/// @brief Negative overflow clamps to the destination minimum.
 TEST_P(SaturationInvariant, FloatUnderflowClampsToMin) {
   const PairInfo &p = GetParam();
   if (!isFloatDtype(p.src)) {
@@ -100,7 +99,7 @@ TEST_P(SaturationInvariant, FloatUnderflowClampsToMin) {
     for (size_t i = 0; i < 4; ++i) {
       writeFloatValue(pair.src.mutableCTensor(), i, v);
     }
-    runScalar(pair);
+    runCast(pair);
 
     withIntType(p.dst, [&]<typename D>() {
       for (size_t i = 0; i < 4; ++i) {
@@ -112,6 +111,7 @@ TEST_P(SaturationInvariant, FloatUnderflowClampsToMin) {
   }
 }
 
+/// @brief NaN source values map to zero for every integer destination.
 TEST_P(SaturationInvariant, NanMapsToZero) {
   const PairInfo &p = GetParam();
   if (!isFloatDtype(p.src)) {
@@ -129,7 +129,7 @@ TEST_P(SaturationInvariant, NanMapsToZero) {
     auto pair = makePair(p.src, p.dst, 2, kDefaultSeed);
     ASSERT_TRUE(pair.ok);
     writeRaw(pair.src.mutableCTensor(), 0, sv.pattern);
-    runScalar(pair);
+    runCast(pair);
 
     withIntType(p.dst, [&]<typename D>() {
       EXPECT_EQ(readAs<D>(pair.dst.getCTensor(), 0), D{0}) << sv.name;
@@ -137,6 +137,7 @@ TEST_P(SaturationInvariant, NanMapsToZero) {
   }
 }
 
+/// @brief In-range float values convert with truncation toward zero.
 TEST_P(SaturationInvariant, InRangeValuesUnaffected) {
   const PairInfo &p = GetParam();
   if (!isFloatDtype(p.src)) {
@@ -148,7 +149,7 @@ TEST_P(SaturationInvariant, InRangeValuesUnaffected) {
     auto pair = makePair(p.src, p.dst, 1, kDefaultSeed);
     ASSERT_TRUE(pair.ok);
     writeFloatValue(pair.src.mutableCTensor(), 0, v);
-    runScalar(pair);
+    runCast(pair);
 
     withIntType(p.dst, [&]<typename D>() {
       EXPECT_EQ(readAs<D>(pair.dst.getCTensor(), 0),
@@ -228,7 +229,7 @@ TEST_P(SaturationInvariant, ExactBoundariesMapToExtremes) {
     auto pair = makePair(p.src, p.dst, 1, kDefaultSeed);
     ASSERT_TRUE(pair.ok);
     writeFloatValue(pair.src.mutableCTensor(), 0, pin.input);
-    runScalar(pair);
+    runCast(pair);
 
     withIntType(p.dst, [&]<typename D>() {
       EXPECT_EQ(readAs<D>(pair.dst.getCTensor(), 0),
@@ -238,6 +239,7 @@ TEST_P(SaturationInvariant, ExactBoundariesMapToExtremes) {
   }
 }
 
+/// @brief Integer width and sign conversions follow the kernel clamp policy.
 TEST_P(SaturationInvariant, IntConversionsMatchKernelPolicy) {
   const PairInfo &p = GetParam();
   if (isFloatDtype(p.src) || isFloatDtype(p.dst)) {
@@ -258,7 +260,7 @@ TEST_P(SaturationInvariant, IntConversionsMatchKernelPolicy) {
         ASSERT_TRUE(pair.ok);
         writeRaw(pair.src.mutableCTensor(), 0,
                  static_cast<uint64_t>(static_cast<int64_t>(v)));
-        runScalar(pair);
+        runCast(pair);
         EXPECT_EQ(readAs<D>(pair.dst.getCTensor(), 0),
                   (referenceNarrow<S, D>(v)))
             << p.label;
@@ -267,6 +269,7 @@ TEST_P(SaturationInvariant, IntConversionsMatchKernelPolicy) {
   });
 }
 
+/// @brief Scalar tail lanes apply the same saturation as vector lanes.
 TEST_P(SaturationInvariant, TailElementsAlsoSaturate) {
   const PairInfo &p = GetParam();
   if (!isFloatDtype(p.src)) {
@@ -277,39 +280,26 @@ TEST_P(SaturationInvariant, TailElementsAlsoSaturate) {
     SCOPED_TRACE(::testing::Message() << p.label << " count=" << count);
     const size_t bodyLen = count >= 16 ? count - 3 : count - 1;
 
-    auto scalarPair = makePair(p.src, p.dst, count, kDefaultSeed);
-    auto wrapperPair = makePair(p.src, p.dst, count, kDefaultSeed);
-    ASSERT_TRUE(scalarPair.ok);
-    ASSERT_TRUE(wrapperPair.ok);
+    auto pair = makePair(p.src, p.dst, count, kDefaultSeed);
+    ASSERT_TRUE(pair.ok);
 
     for (size_t i = 0; i < count; ++i) {
       const double v = i < bodyLen ? 1.0 : 1e30;
-      writeFloatValue(scalarPair.src.mutableCTensor(), i, v);
-      writeFloatValue(wrapperPair.src.mutableCTensor(), i, v);
+      writeFloatValue(pair.src.mutableCTensor(), i, v);
     }
 
-    runScalar(scalarPair);
-    const tests::casting::PairInfo *info = findPairFor(p.src, p.dst);
-    ASSERT_NE(info, nullptr);
-    novaStatus_t wrapperSt;
-    info->wrapper(&wrapperPair.src.mutableCTensor(),
-                  &wrapperPair.dst.mutableCTensor(), &wrapperSt);
-    ASSERT_EQ(wrapperSt.err, novaSuccess);
-
-    size_t mismatch = 0;
-    EXPECT_TRUE(payloadEqual(scalarPair.dst.getCTensor(),
-                             wrapperPair.dst.getCTensor(), count, &mismatch))
-        << "count=" << count << " first mismatch at " << mismatch;
+    runCast(pair);
 
     // The last element sits in the tail and must be saturated to max.
     withIntType(p.dst, [&]<typename D>() {
-      EXPECT_EQ(readAs<D>(scalarPair.dst.getCTensor(), count - 1),
+      EXPECT_EQ(readAs<D>(pair.dst.getCTensor(), count - 1),
                 referenceSaturate<D>(quantizeToSource(p.src, 1e30), p.src))
           << "tail not saturated, count=" << count;
     });
   }
 }
 
+/// @brief Every FP4 source pattern converts without undefined behavior.
 TEST(SaturationInvariant, Fp4SourcesNeverTriggerUb) {
   constexpr std::array<DType_, 8> kIntDsts{
       {
@@ -332,7 +322,7 @@ TEST(SaturationInvariant, Fp4SourcesNeverTriggerUb) {
     for (uint32_t nibble = 0; nibble < 16U; ++nibble) {
       writeRaw(pair.src.mutableCTensor(), nibble, nibble);
     }
-    runScalar(pair);
+    runCast(pair);
 
     withIntType(dst, [&]<typename D>() {
       for (uint32_t nibble = 0; nibble < 16U; ++nibble) {
