@@ -43,11 +43,12 @@ using tests::rng::kDefaultSeed;
 
 } // namespace
 
+/// @brief Every supported pair resolves on the active GPU backend.
 TEST(GpuDispatch, AllSupportedPairsResolve) {
   const auto &pairs = allPairs();
   ASSERT_EQ(pairs.size(), kExpectedCastPairCount);
   for (const auto &p : pairs) {
-    EXPECT_NE(get_dispatched_cast_func(p.src, p.dst), nullptr) << p.label;
+    EXPECT_TRUE(cast_supported(p.src, p.dst)) << p.label;
   }
 }
 
@@ -107,6 +108,7 @@ TEST(GpuDispatch, TailSizesMatchBitwise) {
   }
 }
 
+/// @brief Packed FP4 device tensors expose the expected logical width ratio.
 TEST(GpuDispatch, Fp4DevicePairWidthsMatch) {
   NOVA_TEST_REQUIRE_GPU();
   auto up = makeDevicePair(kFloat4E2M1fn, kFloat32, 10, kDefaultSeed);
@@ -125,6 +127,7 @@ TEST(GpuDispatch, Fp4DevicePairWidthsMatch) {
   expectHomeEqualRef(pk, "fp4 pack");
 }
 
+/// @brief Mismatched device shapes report @ref novaShapeMismatch.
 TEST(GpuDispatch, ShapeMismatchReportsStatus) {
 #if !defined(NOVA_HAS_CUDA) && !defined(NOVA_HAS_HIP)
   GTEST_SKIP() << "no GPU backend compiled in";
@@ -139,6 +142,7 @@ TEST(GpuDispatch, ShapeMismatchReportsStatus) {
 #endif
 }
 
+/// @brief Empty device tensors succeed without launching work.
 TEST(GpuDispatch, EmptyTensorsSucceed) {
 #if !defined(NOVA_HAS_CUDA) && !defined(NOVA_HAS_HIP)
   GTEST_SKIP() << "no GPU backend compiled in";
@@ -153,6 +157,7 @@ TEST(GpuDispatch, EmptyTensorsSucceed) {
 #endif
 }
 
+/// @brief Identity and quantized device pairs report @ref novaCastNotSupported.
 TEST(GpuDispatch, UnsupportedPairsReportStatus) {
   novaStatus_t st{};
   TensorCXX src({4}, kFloat32, kDeviceCPU, false, false, &st);
