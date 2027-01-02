@@ -11,8 +11,8 @@
  * @ref ncore::dispatch::launch().
  *
  * @see CastingDispatchImpl.cpp  Dispatcher implementation.
- * @see DtypeCastingKernel.cu   CUDA kernel implementation.
- * @see DtypeCastingKernel.hip  HIP kernel implementation.
+ * @see DtypeCastingKernel.cu   CUDA kernel implementation (also the HIP
+ *                              source translated by the hipify build step).
  */
 
 #pragma once
@@ -41,8 +41,11 @@ extern "C" {
  * @return @ref novaSuccess on success, or an error status describing
  *         the failure.
  *
- * @pre A compute device (CUDA or HIP) must be available and
- *      initialized.
+ * @pre  @p src and @p dst must be non-null, allocated on the same GPU
+ *       device, have matching logical shapes and a supported dtype pair.
+ * @pre  @p dst must be dense, contiguous and have no byte offset.
+ * @pre  A compute device (CUDA or HIP) must be available and
+ *       initialized.
  * @post On success, @p dst holds the cast values.
  *
  * @warning Without a valid compute device this fails with
