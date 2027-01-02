@@ -1,24 +1,20 @@
 /**
  * @file Dispatch_test.cpp
- * @brief Tests for the load-time cast dispatch machinery.
- *
- * Unsupported pairs are exercised only through @c get_dispatched_cast_func().
- * @c cast() is never called with a null resolved pointer.
+ * @brief Tests for cast pair availability and public entry dispatch.
  */
 
 #include <gtest/gtest.h>
 
 #include <array>
-#include <cstdint>
 #include <cstring>
 #include <vector>
 
 #include <ncore/core/device.h>
 #include <ncore/core/dtype.h>
 #include <ncore/core/status.h>
-#include <ncore/headeronly/cast.h>
 #include <ncore/headeronly/macros.h>
 #include <ncore/headeronly/wrappers/tensor.hh>
+#include <ncore/native/cpu/dtype/cast.h>
 #include <ncore/tensor.h>
 
 #include <tests/common/Dtypes.hpp>
@@ -28,11 +24,9 @@
 namespace {
 
 using tests::casting::allPairs;
-using tests::casting::findPairFor;
 using tests::casting::kExpectedCastPairCount;
 using tests::casting::kFamilySamples;
 using tests::casting::makePair;
-using tests::casting::payloadEqual;
 using tests::casting::readRaw;
 using tests::casting::writeRaw;
 using tests::common::kDocumentedDtypeSizes;
@@ -40,27 +34,38 @@ using tests::common::kQuantizedDtypes;
 
 } // namespace
 
-TEST(Dispatch, AllSupportedPairsResolveToNonNull) {
+/// @brief Every supported pair resolves to contiguous variants and a strided map.
+TEST(Dispatch, AllSupportedPairsExposeTables) {
   const auto &pairs = allPairs();
   ASSERT_EQ(pairs.size(), kExpectedCastPairCount);
 
   for (const auto &p : pairs) {
-    EXPECT_NE(get_dispatched_cast_func(p.src, p.dst), nullptr) << p.label;
+    SCOPED_TRACE(p.label);
+    EXPECT_TRUE(cast_supported(p.src, p.dst));
+    const CastCpuVariants *variants = cast_cpu_variants(p.src.tag, p.dst.tag);
+    ASSERT_NE(variants, nullptr);
+    ASSERT_NE(variants->contiguous, nullptr);
+    EXPECT_GT(variants->count, size_t{0});
+    EXPECT_EQ(variants->contiguous[variants->count - 1].base.isa, SimdIsaNone);
+    EXPECT_NE(variants->strided, nullptr);
   }
 }
 
-TEST(Dispatch, DiagonalPairsAreNull) {
+/// @brief Identity dtype pairs are absent from the cast tables.
+TEST(Dispatch, DiagonalPairsAreUnsupported) {
   for (size_t i = 0; i < NUM_DTYPES; ++i) {
     const DType_ d = {
         .tag = static_cast<DTypeTag>(i),
         .abbr = nullptr,
         .repr = nullptr,
     };
-    EXPECT_EQ(get_dispatched_cast_func(d, d), nullptr) << "dtype index=" << i;
+    EXPECT_FALSE(cast_supported(d, d)) << "dtype index=" << i;
+    EXPECT_EQ(cast_cpu_variants(d.tag, d.tag), nullptr) << "dtype index=" << i;
   }
 }
 
-TEST(Dispatch, QuantizedPairsAreNull) {
+/// @brief Quantized dtype pairs expose no cast maps in either direction.
+TEST(Dispatch, QuantizedPairsAreUnsupported) {
   for (const DType_ q : kQuantizedDtypes) {
     for (size_t i = 0; i < NUM_DTYPES; ++i) {
       const DType_ d = {
@@ -68,44 +73,25 @@ TEST(Dispatch, QuantizedPairsAreNull) {
           .abbr = nullptr,
           .repr = nullptr,
       };
-      EXPECT_EQ(get_dispatched_cast_func(q, d), nullptr)
+      EXPECT_FALSE(cast_supported(q, d))
           << "row q=" << static_cast<int>(q.tag) << " d=" << i;
-      EXPECT_EQ(get_dispatched_cast_func(d, q), nullptr)
+      EXPECT_FALSE(cast_supported(d, q))
           << "col d=" << i << " q=" << static_cast<int>(q.tag);
     }
   }
 }
 
-TEST(Dispatch, ResolvedPointerMatchesDispatchWrapper) {
-  for (const auto &sample : kFamilySamples) {
-    SCOPED_TRACE(sample.label);
-    const tests::casting::PairInfo *pair = findPairFor(sample.src, sample.dst);
-    ASSERT_NE(pair, nullptr) << sample.label;
-
-    CastFn resolved = get_dispatched_cast_func(sample.src, sample.dst);
-    ASSERT_NE(resolved, nullptr);
-
-    auto viaWrapper = makePair(sample.src, sample.dst, 4, 1U);
-    auto viaResolved = makePair(sample.src, sample.dst, 4, 1U);
-    ASSERT_TRUE(viaWrapper.ok);
-    ASSERT_TRUE(viaResolved.ok);
-
-    novaStatus_t wrapperSt;
-    novaStatus_t resolvedSt;
-    pair->wrapper(&viaWrapper.src.mutableCTensor(),
-                  &viaWrapper.dst.mutableCTensor(), &wrapperSt);
-    resolved(&viaResolved.src.mutableCTensor(),
-             &viaResolved.dst.mutableCTensor(), &resolvedSt);
-    ASSERT_EQ(wrapperSt.err, novaSuccess) << sample.label;
-    ASSERT_EQ(resolvedSt.err, novaSuccess) << sample.label;
-
-    size_t mismatch = 0;
-    EXPECT_TRUE(payloadEqual(viaWrapper.dst.getCTensor(),
-                             viaResolved.dst.getCTensor(), 4, &mismatch))
-        << sample.label << " first mismatch at " << mismatch;
-  }
+/// @brief Unsupported cast requests report @ref novaCastNotSupported.
+TEST(Dispatch, UnsupportedPairsReturnCastNotSupported) {
+  auto pair = makePair(kFloat32, kFloat32, 4, 1U);
+  ASSERT_TRUE(pair.ok);
+  EXPECT_EQ(
+      cast(&pair.src.mutableCTensor(), &pair.dst.mutableCTensor(), kFloat32)
+          .err,
+      novaCastNotSupported);
 }
 
+/// @brief One representative pair per cast family writes the expected bytes.
 TEST(Dispatch, CastWritesExpectedValuesPerFamily) {
   for (const auto &sample : kFamilySamples) {
     SCOPED_TRACE(sample.label);
@@ -122,6 +108,7 @@ TEST(Dispatch, CastWritesExpectedValuesPerFamily) {
   }
 }
 
+/// @brief Casting preserves destination metadata and logical size.
 TEST(Dispatch, CastPreservesMetadataAndLogicalSize) {
   {
     SCOPED_TRACE("f32->f16");
@@ -159,6 +146,7 @@ TEST(Dispatch, CastPreservesMetadataAndLogicalSize) {
   }
 }
 
+/// @brief Every dtype byte size matches its storage C type size.
 TEST(Dispatch, DtypeSizeMatchesStorageTypeSizeof) {
   for (size_t i = 0; i < NUM_DTYPES; ++i) {
     EXPECT_EQ(dtype_size(DType_{static_cast<DTypeTag>(i), nullptr, nullptr}),
@@ -167,6 +155,7 @@ TEST(Dispatch, DtypeSizeMatchesStorageTypeSizeof) {
   }
 }
 
+/// @brief Only the packed FP4 dtype reports a packing factor of two.
 TEST(Dispatch, PackingFactorIsTwoOnlyForFloat4) {
   for (size_t i = 0; i < NUM_DTYPES; ++i) {
     const DType_ d = {
