@@ -1,8 +1,8 @@
-"""Generate scalar dtype casting functions for the CPU backend.
+"""Generate the CPU dtype-casting leaf.
 
-Reads a JSON rules file defining every dtype cast pair, renders each
-rule through a Jinja2 template, and writes the combined C output and
-header files to the appropriate locations in the source tree.
+Reads the merged dtype-casting rules, renders the Jinja2 template, and
+writes the self-contained CPU leaf (static maps, dispatch tables and the
+single public entry point) to the source tree.
 """
 
 from pathlib import Path
@@ -28,20 +28,8 @@ _TARGET_PATH0 = (
     PROJECT_ROOT / "ncore" / "native" / "cpu" / "dtype" / "DTypeCasting.c"
 )
 
-_TARGET_PATH1 = (
-    PROJECT_ROOT
-    / "ncore"
-    / "include"
-    / "ncore"
-    / "native"
-    / "cpu"
-    / "dtype"
-    / "casting.h"
-)
-
 # Jinja2 environment
 _TEMPLATE0 = (Path("dtype_casting") / "DTypeCasting.jinja").as_posix()
-_TEMPLATE1 = (Path("dtype_casting") / "DTypeCasting.h.jinja").as_posix()
 
 _jinja_env = Environment(loader=DEFAULT_LOADER, keep_trailing_newline=True)
 _jinja_env.filters["split"] = lambda s, sep=None: s.split(sep)
@@ -59,12 +47,6 @@ _renders: list[list[Renders]] = [
             formatter=ClangFormatter(target=_TARGET_PATH0),
             rules_path=_RULES_PATH,
         ),
-        Renders(
-            template_name=_TEMPLATE1,
-            render_path=_TARGET_PATH1,
-            formatter=ClangFormatter(target=_TARGET_PATH1),
-            rules_path=_RULES_PATH,
-        ),
     ]
 ]
 
@@ -74,7 +56,7 @@ _codegen_engine.add_rendering_templates(_env_specs, _renders)
 register_engine(
     EngineSpec(
         engine=_codegen_engine,
-        name="Dtype Casting Implementations and Declarations",
+        name="Dtype Casting Implementations",
         id=0,
     )
 )
