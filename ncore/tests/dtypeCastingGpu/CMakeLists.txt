@@ -53,6 +53,8 @@ if(TEST_SOURCES)
 
     if(NOVA_HAS_HIP)
         nova_configure_hip_target(ncore_dtype_casting_gpu_tests)
+        nova_configure_hip_includes_target(ncore_dtype_casting_gpu_tests)
+        nova_configure_hip_runtime_target(ncore_dtype_casting_gpu_tests)
     endif()
 
     add_dependencies(ncore_dtype_casting_gpu_tests nova::codegen)
