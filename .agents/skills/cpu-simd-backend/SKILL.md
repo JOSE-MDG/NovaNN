@@ -17,11 +17,11 @@ One reference for CPU operation work. It describes the dispatch that already exi
 
 ## Repository map (verified 2026-11-30)
 
-- `ncore/src/core/dtype.c`: `cast()` checks `in_device(src)`, then returns a GPU launch status or indexes `cast_dispatch[src->dtype][target_dtype]`. The entry point does not choose SIMD variants.
-- `ncore/src/core/tables/cast_tables.c`: generated `CastVariant` tables embed `SimdIsa` in `.base.isa`, ordered from highest capability to fallback.
+- `ncore/src/core/dtype.c`: `cast()` validates once, then routes host tensors to `cast_cpu_impl()` and device tensors to `launchDtypeCastingKernel()`. The public entry does not choose SIMD variants.
+- `ncore/include/ncore/native/cpu/dtype/cast.h`: hand-written CPU leaf contract (`CastVariant`, `CastCpuVariants`, `cast_cpu_impl`, `cast_cpu_variants`).
+- `ncore/native/cpu/dtype/DTypeCasting.c`: generated static `CastVariant` tables embedding `SimdIsa` in `.base.isa` (ordered from highest capability to fallback), with `target(isa)` variants, scalar tail helpers and portable strided maps.
 - `ncore/include/ncore/simd/simd.h`: `SimdIsa` bits, composite aliases and `SimdIsaAll`.
 - `ncore/src/core/simd.c`: pure CPUID decode, including AVX10 version gated by the presence bit, plus the feature and XCR0 state checks that fail closed on unknown bits.
-- `ncore/native/cpu/dtype/DTypeCasting.c`: `__attribute__((target(isa), noinline))` variants and scalar tail helpers.
 - `ncore/include/ncore/headeronly/heuristics/kernels/`: GPU launch heuristics (`ElementWiseParams`, `GemmParams`, and so on). They are not the CPU dispatch. Do not call `resolveLaunchConfig` for CPU kernels.
 - `cmake/Modules/CPU.cmake`: optional OpenMP behind `NOVA_OPENMP`; `ncore/src/core/threading/decide.c`: the project's own worker-pool decisions. Both threading systems exist, so an operation must state which one it uses.
 - Files with a `DO NOT EDIT - GENERATED CODE` banner come from `tools/codegen/`. Edit the template and rules, then regenerate with `uv run tools/codegen/generate.py gen --all --keep-going --run-formatters`.
