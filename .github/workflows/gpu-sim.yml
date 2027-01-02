@@ -96,9 +96,7 @@ jobs:
           persist-credentials: false
 
       # The host C and C++ code is built with GCC 15 as in the CUDA job. The
-      # HIP code is compiled by ROCm's clang. With Clang as the host compiler
-      # the build failed on runners whose CPU lacks AVX-512 (the AVX-512
-      # intrinsics in DTypeCasting.c are compiled without avx512f).
+      # HIP code is compiled by ROCm's clang.
       - name: Install build dependencies
         run: scripts/ci/run_gpu_tests.sh hip deps
 
